@@ -802,7 +802,67 @@ func modelBoundRPCMethod(method string) bool {
 	}
 }
 
-// markRetryableFailure 记录可换号的失败：认证失败时确认账户会话，其余失败以收到失败的时刻为检查时刻按额度或 30 秒冷却该账户
+const (
+	transientOverloadCooldown       = 1500 * time.Millisecond
+	pinnedTransientOverloadAttempts = 2
+	maxUnpinnedOverloadAttempts     = 12
+	maxUnpinnedOverloadBudget       = 45 * time.Second
+)
+
+// isTransientOverloadError 判断上游错误是否为模型级瞬时过载（HTTP 502/503/504/529 或 gRPC UNAVAILABLE），
+// 避免把上游高峰期误判为账户自身故障并施加 30 秒冷却。
+func isTransientOverloadError(err error) bool {
+	var rpcError *RPCError
+	if !errors.As(err, &rpcError) {
+		return false
+	}
+	switch rpcError.StatusCode {
+	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout, 529:
+		return true
+	default:
+		return rpcError.Code == 14
+	}
+}
+
+func transientOverloadBackoff(attempt int, err error) time.Duration {
+	var rpcError *RPCError
+	if errors.As(err, &rpcError) && rpcError.RetryDelay > 0 && rpcError.RetryDelay <= 10*time.Second {
+		return rpcError.RetryDelay
+	}
+	steps := [...]time.Duration{
+		1200 * time.Millisecond,
+		2400 * time.Millisecond,
+		4000 * time.Millisecond,
+		6000 * time.Millisecond,
+		8500 * time.Millisecond,
+	}
+	idx := attempt
+	if idx < 0 {
+		idx = 0
+	}
+	if idx >= len(steps) {
+		idx = len(steps) - 1
+	}
+	base := steps[idx]
+	jitter := time.Duration(time.Now().UnixNano()%1000) * (base / 4) / 1000
+	return base + jitter
+}
+
+func sleepWithContext(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return ctx.Err()
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+// markRetryableFailure 记录可换号的失败：认证失败时确认账户会话，瞬时过载仅短冷却避免锁死账号池，其余失败按额度或 30 秒冷却该账户
 func (s *PooledService) markRetryableFailure(ctx context.Context, lease *AccountLease, modelAccessScope string, err error) error {
 	accountID := lease.Account().ID
 	if DefinitiveAuthenticationFailure(err) {
@@ -812,6 +872,11 @@ func (s *PooledService) markRetryableFailure(ctx context.Context, lease *Account
 		return nil
 	}
 	now := time.Now()
+	if isTransientOverloadError(err) {
+		cooldown := QuotaCooldown{Until: now.Add(transientOverloadCooldown), Reason: err.Error()}
+		_, _, markErr := s.pool.MarkQuotaCooldownIfGeneration(accountID, modelAccessScope, lease.ModelAccessGeneration(), now, cooldown)
+		return markErr
+	}
 	cooldown, ok := QuotaCooldownForError(err, now)
 	if !ok {
 		cooldown = QuotaCooldown{Until: now.Add(30 * time.Second), Reason: err.Error()}
@@ -941,10 +1006,21 @@ func (s *PooledService) CountTokens(ctx context.Context, request TokenCountReque
 // - 全部候选冷却且超出排队上限时返回 AllCoolingError
 func withAccountAttempts[T any](ctx context.Context, s *PooledService, selection AccountSelection, scope string, call func(context.Context, string) (T, error)) (T, error) {
 	_, leased := AccountLeaseFromContext(ctx)
-	limit := accountAttemptLimit(s.pool, leased || selection.AccountID != "")
+	pinned := leased || selection.AccountID != ""
+	limit := accountAttemptLimit(s.pool, pinned)
+	maxAttempts := limit
+	if !leased {
+		if pinned {
+			maxAttempts = max(limit, pinnedTransientOverloadAttempts)
+		} else {
+			maxAttempts = min(max(limit*2, 6), maxUnpinnedOverloadAttempts)
+		}
+	}
+	startedAt := time.Now()
+	overloadRetries := 0
 	var result T
 	var requestErr error
-	for attempt := 0; attempt < limit; attempt++ {
+	for attempt := 0; attempt < maxAttempts; attempt++ {
 		lease, owned, err := acquireQueuedLease(ctx, s.pool, selection)
 		if err != nil {
 			if requestErr != nil && errors.Is(err, ErrNoEligibleAccount) {
@@ -956,6 +1032,7 @@ func withAccountAttempts[T any](ctx context.Context, s *PooledService, selection
 		result, requestErr = call(ContextWithAccountLease(ctx, lease), accountID)
 		cooldownScope := lease.CooldownScope(scope)
 		retryable := retryableAccountError(requestErr)
+		overload := isTransientOverloadError(requestErr)
 		var stateErr error
 		if requestErr == nil {
 			stateErr = errors.Join(
@@ -966,7 +1043,7 @@ func withAccountAttempts[T any](ctx context.Context, s *PooledService, selection
 			stateErr = lease.ConfirmAuthenticationFailure(ctx, requestErr)
 		} else if denial := RestrictionDenial(requestErr); denial != nil {
 			stateErr = s.pool.MarkRestricted(accountID, denial)
-		} else if retryable {
+		} else if retryable && !(pinned && overload) {
 			stateErr = s.markRetryableFailure(ctx, lease, cooldownScope, requestErr)
 		}
 		var releaseErr error
@@ -978,6 +1055,20 @@ func withAccountAttempts[T any](ctx context.Context, s *PooledService, selection
 		}
 		requestErr = errors.Join(requestErr, stateErr, releaseErr)
 		if stateErr != nil || releaseErr != nil {
+			return result, requestErr
+		}
+		if !overload {
+			if attempt+1 >= limit {
+				return result, requestErr
+			}
+			continue
+		}
+		if attempt+1 >= maxAttempts || (!pinned && time.Since(startedAt) >= maxUnpinnedOverloadBudget) {
+			return result, requestErr
+		}
+		delay := transientOverloadBackoff(overloadRetries, requestErr)
+		overloadRetries++
+		if err := sleepWithContext(ctx, delay); err != nil {
 			return result, requestErr
 		}
 	}
@@ -1054,12 +1145,21 @@ func (s *PooledService) Generate(ctx context.Context, request GenerateRequest) (
 	if RequestNeedsBuild(request) || request.Unary && opts.BuildNativeNonstream {
 		selection.PreferredChannel = ChannelBuild
 	}
-	pinned := selection.AccountID != "" || selection.ResourceID != ""
-	if _, ok := AccountLeaseFromContext(ctx); ok {
-		pinned = true
+	_, leased := AccountLeaseFromContext(ctx)
+	pinned := leased || selection.AccountID != "" || selection.ResourceID != ""
+	limit := accountAttemptLimit(s.pool, pinned)
+	maxAttempts := limit
+	if !leased {
+		if pinned {
+			maxAttempts = max(limit, pinnedTransientOverloadAttempts)
+		} else {
+			maxAttempts = min(max(limit*2, 6), maxUnpinnedOverloadAttempts)
+		}
 	}
+	startedAt := time.Now()
+	overloadRetries := 0
 	var requestErr error
-	for attempt := 0; attempt < accountAttemptLimit(s.pool, pinned); attempt++ {
+	for attempt := 0; attempt < maxAttempts; attempt++ {
 		lease, owned, err := resolveAccountLease(ctx, s.pool, selection)
 		if err != nil {
 			if requestErr != nil && errors.Is(err, ErrNoEligibleAccount) {
@@ -1080,14 +1180,29 @@ func (s *PooledService) Generate(ctx context.Context, request GenerateRequest) (
 		}
 		requestErr = err
 		retryable := retryableAccountError(err)
+		overload := isTransientOverloadError(err)
 		var stateErr error
-		if owned && retryable {
+		if owned && retryable && !(pinned && overload) {
 			stateErr = s.markRetryableFailure(ctx, lease, lease.CooldownScope(modelID), err)
 		}
 		if owned {
 			requestErr = errors.Join(requestErr, stateErr, lease.Release())
 		}
 		if !retryable || !owned || stateErr != nil {
+			return nil, requestErr
+		}
+		if !overload {
+			if attempt+1 >= limit {
+				return nil, requestErr
+			}
+			continue
+		}
+		if attempt+1 >= maxAttempts || (!pinned && time.Since(startedAt) >= maxUnpinnedOverloadBudget) {
+			return nil, requestErr
+		}
+		delay := transientOverloadBackoff(overloadRetries, requestErr)
+		overloadRetries++
+		if err := sleepWithContext(ctx, delay); err != nil {
 			return nil, requestErr
 		}
 	}

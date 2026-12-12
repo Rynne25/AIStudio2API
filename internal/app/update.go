@@ -31,7 +31,7 @@ import (
 )
 
 // releaseRepo 为 GitHub 仓库网页根地址，在线更新的跳转、Atom 订阅与发行包下载均基于此地址
-const releaseRepo = "https://github.com/Mag1cFall/AIStudio2API"
+const releaseRepo = "https://github.com/Rynne25/AIStudio2API"
 
 // releaseCheckInterval 为成功读取最新发行版本后的缓存时长
 const releaseCheckInterval = time.Hour
