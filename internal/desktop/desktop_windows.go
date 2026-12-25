@@ -133,6 +133,9 @@ type winWindow struct {
 func New(show, _ bool, webviewDir string, stop func(urgent bool)) *App {
 	_ = w32.SetProcessDpiAwarenessContext(^uintptr(3))
 	id := "wails-app-" + singleInstanceID
+	if suffix := strings.TrimSpace(os.Getenv("AISTUDIO_INSTANCE_SUFFIX")); suffix != "" {
+		id += "-" + suffix
+	}
 	siClass := id + "-sic"
 	siTitle := id + "-siw"
 	mutexName := id + "-sim"

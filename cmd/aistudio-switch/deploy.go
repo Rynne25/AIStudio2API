@@ -31,6 +31,7 @@ type autoDeployer struct {
 	lastSig       string
 	pendingSig    string
 	pendingStable int
+	failedSig     string
 	lastError     string
 	lastDeployAt  time.Time
 }
@@ -116,7 +117,7 @@ func (d *autoDeployer) tick(ctx context.Context) {
 		return
 	}
 	d.mu.Lock()
-	if d.deploying || sig == d.lastSig {
+	if d.deploying || sig == d.lastSig || sig == d.failedSig {
 		d.pendingSig = ""
 		d.pendingStable = 0
 		d.mu.Unlock()
@@ -139,7 +140,10 @@ func (d *autoDeployer) tick(ctx context.Context) {
 	d.mu.Unlock()
 
 	if err := d.Deploy(ctx, d.watchBinary, sig); err != nil {
-		slog.Warn("auto-deploy failed", "binary", d.watchBinary, "error", err)
+		d.mu.Lock()
+		d.failedSig = sig
+		d.mu.Unlock()
+		slog.Warn("auto-deploy failed (won't retry same binary)", "binary", d.watchBinary, "error", err)
 	}
 }
 
@@ -200,6 +204,7 @@ func (d *autoDeployer) Deploy(ctx context.Context, sourceExe, sig string) error 
 	}
 	d.mu.Lock()
 	d.lastSig = sig
+	d.failedSig = ""
 	d.lastDeployAt = time.Now()
 	d.lastError = ""
 	d.mu.Unlock()
@@ -235,6 +240,7 @@ func (d *autoDeployer) startSlotProcess(slot slotID, exe, httpAddr, tlsAddr, pre
 		"ANTIGRAVITY_MITM_ENABLED=true",
 		"ANTIGRAVITY_MITM_LISTEN="+tlsAddr,
 		"ANTIGRAVITY_MITM_HOSTS_AUTO=false",
+		"AISTUDIO_INSTANCE_SUFFIX="+string(slot),
 	)
 	hideProcessWindow(cmd)
 	if err := cmd.Start(); err != nil {
