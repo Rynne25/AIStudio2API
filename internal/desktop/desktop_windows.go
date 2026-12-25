@@ -155,10 +155,10 @@ func New(show, _ bool, webviewDir string, stop func(urgent bool)) *App {
 		siClass:    siClass,
 		siTitle:    siTitle,
 		uiReady:    make(chan struct{}),
-		locale:     i18n.Console,
+		locale:     "vi",
 	}
 	if _, ok := trayLabels[shell.locale]; !ok {
-		shell.locale = "en"
+		shell.locale = "vi"
 	}
 	if !shell.webview && show {
 		shell.installing = true

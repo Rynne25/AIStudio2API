@@ -37,6 +37,7 @@ const singleInstanceID = "io.github.mag1cfall.aistudio2api"
 
 // trayLabels 为各界面语言的托盘菜单文字：显示窗口、在浏览器中打开、开机自启动、退出
 var trayLabels = map[string][4]string{
+	"vi":    {"Hiện cửa sổ", "Mở trong trình duyệt", "Khởi động cùng Windows", "Thoát"},
 	"zh-CN": {"显示窗口", "在浏览器中打开", "开机自启动", "退出"},
 	"zh-TW": {"顯示視窗", "在瀏覽器中開啟", "開機自動啟動", "結束"},
 	"en":    {"Show Window", "Open in Browser", "Start at Login", "Quit"},

@@ -19,7 +19,7 @@ import (
 const Source = "zh-CN"
 
 // Locales 是界面与命令行支持的语言
-var Locales = []string{"zh-CN", "zh-TW", "en", "ja", "ko", "fr", "de"}
+var Locales = []string{"vi", "zh-CN", "zh-TW", "en", "ja", "ko", "fr", "de"}
 
 // separators 是整句没有匹配时依次尝试的列表切分符，各段分别翻译
 var separators = []string{"\n", " | ", "; ", "；"}

@@ -10,6 +10,7 @@ export type { TranslationKey }
 type Messages = Record<TranslationKey, string>
 
 const localeLabels: Record<Locale, string> = {
+  vi: 'Tiếng Việt',
   'zh-CN': '简体中文',
   'zh-TW': '繁體中文',
   en: 'English',
@@ -23,6 +24,7 @@ type LocaleModule = { messages: Messages }
 
 // localeModules 按需加载各语言的界面文案，每种语言打包为单独的文件
 const localeModules: Record<Locale, () => Promise<LocaleModule>> = {
+  vi: () => import('@/locales/vi'),
   'zh-CN': () => import('@/locales/zh-CN'),
   'zh-TW': () => import('@/locales/zh-TW'),
   en: () => import('@/locales/en'),
@@ -66,27 +68,12 @@ export const availableLocales = (Object.keys(localeLabels) as Locale[]).map((cod
   label: localeLabels[code],
 }))
 
-// matchLocale 返回与语言标签最接近的界面语言，简体中文变体为 zh-CN，繁体中文变体为 zh-TW，其余按语言主标签选择，与 internal/i18n 的 Match 相同
-function matchLocale(tag: string): Locale | undefined {
-  const lower = tag.toLowerCase()
-  if (['zh-tw', 'zh-hk', 'zh-mo'].includes(lower) || lower.startsWith('zh-hant')) return 'zh-TW'
-  if (lower === 'zh' || lower.startsWith('zh-')) return 'zh-CN'
-  const primary = lower.split('-')[0] as Locale
-  return Object.hasOwn(localeLabels, primary) ? primary : undefined
-}
-
-// browserLocale 按浏览器首选语言返回界面语言，都不支持时为英文
-function browserLocale(): Locale {
-  for (const tag of navigator.languages) {
-    const match = matchLocale(tag)
-    if (match) return match
-  }
-  return 'en'
-}
+// defaultLocale 默认使用越南语
+const defaultLocale: Locale = 'vi'
 
 const savedLocale = window.localStorage.getItem(storageKey('user_lang')) as Locale | null
 const locale = ref<Locale>(
-  savedLocale !== null && Object.hasOwn(localeLabels, savedLocale) ? savedLocale : browserLocale(),
+  savedLocale !== null && Object.hasOwn(localeLabels, savedLocale) ? savedLocale : defaultLocale,
 )
 document.documentElement.lang = locale.value
 
