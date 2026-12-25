@@ -50,7 +50,7 @@ function Start-Slot([string]$SlotName, [string]$SourceExe) {
     if (-not (Test-Path $cfg.Exe)) {
         throw "Slot binary missing: $($cfg.Exe)"
     }
-    $cmd = "cmd.exe /c `"set LISTEN_ADDR=$($cfg.Http)&& set PREVIEW_LISTEN_ADDR=$($cfg.Preview)&& set ANTIGRAVITY_MITM_ENABLED=true&& set ANTIGRAVITY_MITM_LISTEN=$($cfg.Tls)&& set ANTIGRAVITY_MITM_HOSTS_AUTO=false&& `"$($cfg.Exe)`" -open-ui=false`""
+    $cmd = "cmd.exe /s /c `"set LISTEN_ADDR=$($cfg.Http)&& set PREVIEW_LISTEN_ADDR=$($cfg.Preview)&& set ANTIGRAVITY_MITM_ENABLED=true&& set ANTIGRAVITY_MITM_LISTEN=$($cfg.Tls)&& set ANTIGRAVITY_MITM_HOSTS_AUTO=false&& `"$($cfg.Exe)`" -open-ui=false`""
     $res = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
         CommandLine      = $cmd
         CurrentDirectory = $RuntimeDir
@@ -65,7 +65,7 @@ function Wait-SlotDrain([string]$SlotName, [int]$TimeoutSec) {
     $deadline = (Get-Date).AddSeconds($TimeoutSec)
     while ((Get-Date) -lt $deadline) {
         $d = Invoke-RestMethod -Uri "$switchAdmin/drain?slot=$SlotName" -TimeoutSec 3
-        Write-Host "Draining slot $SlotName: active=$($d.totalActive) (http=$($d.httpActive), tls=$($d.tlsActive))"
+        Write-Host "Draining slot ${SlotName}: active=$($d.totalActive) (http=$($d.httpActive), tls=$($d.tlsActive))"
         if ($d.drained) { return $true }
         Start-Sleep -Seconds 2
     }
