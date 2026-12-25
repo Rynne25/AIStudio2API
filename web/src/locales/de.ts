@@ -2266,6 +2266,7 @@ export const messages: Record<TranslationKey, string> = {
   'state.cancelled': 'Abgebrochen',
   'state.failed': 'Fehlgeschlagen',
   'nav.usage': 'Nutzung',
+  'nav.antigravity': 'Antigravity',
   'common.undo': 'Rückgängig',
   'accounts.deletedNamed': 'Konto {name} gelöscht',
   'accounts.deletedCount': '{count} Konten gelöscht',

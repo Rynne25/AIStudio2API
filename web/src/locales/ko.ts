@@ -2199,6 +2199,7 @@ export const messages: Record<TranslationKey, string> = {
   'state.cancelled': '취소됨',
   'state.failed': '실패',
   'nav.usage': '사용량',
+  'nav.antigravity': 'Antigravity',
   'common.undo': '실행취소',
   'accounts.deletedNamed': '{name} 계정을 삭제했습니다',
   'accounts.deletedCount': '계정 {count}개를 삭제했습니다',

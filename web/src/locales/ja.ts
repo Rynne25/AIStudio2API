@@ -2215,6 +2215,7 @@ export const messages: Record<TranslationKey, string> = {
   'state.cancelled': 'キャンセル済み',
   'state.failed': '失敗',
   'nav.usage': '使用量',
+  'nav.antigravity': 'Antigravity',
   'common.undo': '元に戻す',
   'accounts.deletedNamed': 'アカウント {name} を削除しました',
   'accounts.deletedCount': '{count} 件のアカウントを削除しました',

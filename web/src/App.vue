@@ -66,6 +66,7 @@ const panelModules = {
   models: cachedLoader(() => import('@/components/ModelsTable.vue')),
   requests: cachedLoader(() => import('@/components/RequestsPanel.vue')),
   usage: cachedLoader(() => import('@/components/UsagePanel.vue')),
+  antigravity: cachedLoader(() => import('@/components/AntigravityPanel.vue')),
   settings: cachedLoader(() => import('@/components/SettingsPanel.vue')),
   version: cachedLoader(() => import('@/components/VersionPanel.vue')),
 }
@@ -88,6 +89,7 @@ function prefetchTab(tab: TabID): void {
 }
 
 const UsagePanel = lazyPanel(panelModules.usage.load)
+const AntigravityPanel = lazyPanel(panelModules.antigravity.load)
 const VersionPanel = lazyPanel(panelModules.version.load)
 const AccessPanel = lazyPanel(panelModules.access.load)
 const AccountsPanel = lazyPanel(panelModules.accounts.load)
@@ -101,6 +103,7 @@ const validTabs: TabID[] = [
   'models',
   'requests',
   'usage',
+  'antigravity',
   'settings',
   'version',
 ]
@@ -126,6 +129,7 @@ const panelNames: Record<string, string> = {
   models: 'ModelsTable',
   requests: 'RequestsPanel',
   usage: 'UsagePanel',
+  antigravity: 'AntigravityPanel',
   settings: 'SettingsPanel',
   version: 'VersionPanel',
 }
@@ -250,6 +254,7 @@ const navigation: { id: TabID; label: TranslationKey; icon: IconName }[] = [
   { id: 'models', label: 'nav.models', icon: 'models' },
   { id: 'requests', label: 'nav.requests', icon: 'requests' },
   { id: 'usage', label: 'nav.usage', icon: 'usage' },
+  { id: 'antigravity', label: 'nav.antigravity', icon: 'security' },
   { id: 'settings', label: 'nav.settings', icon: 'settings' },
   { id: 'playground', label: 'nav.playground', icon: 'playground' },
   { id: 'version', label: 'nav.version', icon: 'version' },
@@ -680,6 +685,10 @@ onUnmounted(() => {
             :models="catalogModels"
             :accounts="accounts"
             :cooldowns="cooldowns"
+          />
+          <AntigravityPanel
+            v-else-if="currentTab === 'antigravity'"
+            @notice="showNotice"
           />
           <SettingsPanel
             v-else-if="currentTab === 'settings'"

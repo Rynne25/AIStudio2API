@@ -108,6 +108,16 @@ var configFields = []configField{
 	textField("USER_MESSAGE_REWRITE", func(c *Config) *string { return &c.UserMessageRewrite }, lowerTrim),
 	boolField("THINKING_GUARD", func(c *Config) *bool { return &c.ThinkingGuard }),
 	textField("SILLYTAVERN_API_KEYS", func(c *Config) *string { return &c.SillyTavernAPIKeys }, strings.TrimSpace),
+	boolField("ANTIGRAVITY_MITM_ENABLED", func(c *Config) *bool { return &c.AntigravityMITMEnabled }),
+	textField("ANTIGRAVITY_MITM_LISTEN", func(c *Config) *string { return &c.AntigravityMITMListen }, strings.TrimSpace),
+	textField("ANTIGRAVITY_MITM_DIR", func(c *Config) *string { return &c.AntigravityMITMDir }, strings.TrimSpace),
+	boolField("ANTIGRAVITY_MITM_HOSTS_AUTO", func(c *Config) *bool { return &c.AntigravityMITMHostsAuto }),
+	boolField("ANTIGRAVITY_MITM_FAILSAFE", func(c *Config) *bool { return &c.AntigravityMITMFailsafe }),
+	boolField("ANTIGRAVITY_MITM_FAILSAFE_429", func(c *Config) *bool { return &c.AntigravityMITMFailsafe429 }),
+	boolField("ANTIGRAVITY_MITM_BYPASS", func(c *Config) *bool { return &c.AntigravityMITMBypass }),
+	boolField("ANTIGRAVITY_MITM_INSECURE_UPSTREAM", func(c *Config) *bool { return &c.AntigravityMITMInsecureUpstream }),
+	boolField("TOKEN_SAVER_ENABLED", func(c *Config) *bool { return &c.TokenSaverEnabled }),
+	textField("TOKEN_SAVER_CONFIG", func(c *Config) *string { return &c.TokenSaverConfig }, strings.TrimSpace),
 }
 
 var configFieldByKey = func() map[string]configField {
@@ -267,7 +277,17 @@ type Config struct {
 	// BuildChatAccounts 是专用于 -build 对话模型的账户 ID，逗号分隔；为空时 -build 与其余模型共用全部账户
 	BuildChatAccounts string
 	// SillyTavernAPIKeys 是 For SillyTavern 各项生效的 API key，逗号分隔，其中没有一个在 PROXY_API_KEY 中时对全部 key 生效
-	SillyTavernAPIKeys string
+	SillyTavernAPIKeys              string
+	AntigravityMITMEnabled          bool
+	AntigravityMITMListen           string
+	AntigravityMITMDir              string
+	AntigravityMITMHostsAuto        bool
+	AntigravityMITMFailsafe         bool
+	AntigravityMITMFailsafe429      bool
+	AntigravityMITMBypass           bool
+	AntigravityMITMInsecureUpstream bool
+	TokenSaverEnabled               bool
+	TokenSaverConfig                string
 }
 
 var workerDefaultKeys = []string{"WARM_WORKER_LIMIT", "MAX_ACTIVE_WORKERS"}
@@ -316,7 +336,12 @@ func Default() Config {
 		UpstreamChannels:       []string{"playground"},
 		WAABackend:             WAABackendSpiderMonkey,
 		CamoufoxBrowserMode:    CamoufoxBrowserModeIsolated,
-		MediaOutput:            MediaOutputInline,
+		MediaOutput:                     MediaOutputInline,
+		AntigravityMITMListen:           ":443",
+		AntigravityMITMDir:              "runtime/mitm",
+		AntigravityMITMFailsafe:         true,
+		TokenSaverEnabled:               true,
+		TokenSaverConfig:                "runtime/token-saver/config.json",
 	}
 }
 
@@ -591,6 +616,21 @@ var configChecks = []configCheck{
 	{[]string{"LOG_MAX_TOTAL_MB"}, func(c Config) error {
 		if c.LogMaxTotalMB < 2*LogFileMB {
 			return fmt.Errorf("LOG_MAX_TOTAL_MB 不能小于 %d", 2*LogFileMB)
+		}
+		return nil
+	}},
+	{[]string{"ANTIGRAVITY_MITM_LISTEN"}, func(c Config) error {
+		return validateListenAddr("ANTIGRAVITY_MITM_LISTEN", c.AntigravityMITMListen)
+	}},
+	{[]string{"ANTIGRAVITY_MITM_DIR"}, func(c Config) error {
+		if strings.TrimSpace(c.AntigravityMITMDir) == "" {
+			return fmt.Errorf("ANTIGRAVITY_MITM_DIR 不能为空")
+		}
+		return nil
+	}},
+	{[]string{"TOKEN_SAVER_CONFIG"}, func(c Config) error {
+		if strings.TrimSpace(c.TokenSaverConfig) == "" {
+			return fmt.Errorf("TOKEN_SAVER_CONFIG 不能为空")
 		}
 		return nil
 	}},

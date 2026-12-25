@@ -2104,6 +2104,7 @@ export const messages = {
   'state.cancelled': '已取消',
   'state.failed': '失败',
   'nav.usage': '用量',
+  'nav.antigravity': 'Antigravity',
   'common.undo': '撤销',
   'accounts.deletedNamed': '已删除账户 {name}',
   'accounts.deletedCount': '已删除 {count} 个账户',

@@ -2110,6 +2110,7 @@ export const messages: Record<TranslationKey, string> = {
   'state.cancelled': '已取消',
   'state.failed': '失敗',
   'nav.usage': '用量',
+  'nav.antigravity': 'Antigravity',
   'common.undo': '復原',
   'accounts.deletedNamed': '已刪除帳號 {name}',
   'accounts.deletedCount': '已刪除 {count} 個帳號',

@@ -49,6 +49,8 @@ type Config struct {
 	States StateStore
 	// VoicesDir 是 Voice Design 自定义声音的保存目录
 	VoicesDir string
+	// Antigravity exposes native Antigravity MITM and Token Saver controls under /api/antigravity/.
+	Antigravity AntigravityAdmin
 }
 
 // ResponseModes 是生成请求的响应方式设置
@@ -83,6 +85,13 @@ var idSequence atomic.Uint64
 
 // NewHandler 创建公开协议与管理端 HTTP 处理器
 func NewHandler(service aistudio.Service, config Config) http.Handler {
+	root, _ := NewHandlerWithInternal(service, config)
+	return root
+}
+
+// NewHandlerWithInternal also returns an in-process public handler bypassing external auth/origin/body limits
+// for local callers such as the native Antigravity MITM gateway.
+func NewHandlerWithInternal(service aistudio.Service, config Config) (http.Handler, http.Handler) {
 	s := &server{
 		service: service, config: config, responseStates: newResponseStateStore(config.States), uploads: newGeminiUploads(), caches: newGeminiCaches(),
 		thoughtSignatures: newThoughtSignatureStore(), pairing: &pairingTokens{}, loginViews: &loginViews{}, accountTasks: &accountTasks{},
@@ -175,6 +184,7 @@ func NewHandler(service aistudio.Service, config Config) http.Handler {
 	control.HandleFunc("GET /api/status", s.handleStatus)
 	control.HandleFunc("GET /api/models", s.handleAdminModels)
 	s.registerAdmin(control)
+	s.registerAntigravity(control)
 	s.registerLedger(control)
 	s.registerPrompts(control)
 	s.registerUpdates(control)
@@ -208,6 +218,10 @@ func NewHandler(service aistudio.Service, config Config) http.Handler {
 	// 9. requestBodyMiddleware：为已鉴权 POST 记录截断后的明文请求与响应正文
 	// 10. waitLaunchMiddleware：阻塞至生成服务启动完成（已发布目录可答复的模型查询除外），最后进入 public 路由
 	publicHandler := bodyLimitMiddleware(browserOriginMiddleware(keys, liveTokenMiddleware(s.liveInteractions, authMiddleware(keyState, accountContextMiddleware(requestEncodingMiddleware(requestBodyMiddleware(config.Ledger, waitLaunchMiddleware(config.WaitLaunch, s.catalogRead, public))))))))
+	internalHandler := requestLoggingMiddleware(config.Admin, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		markAccessLogAuthorized(r.Context(), "mitm")
+		accountContextMiddleware(requestBodyMiddleware(config.Ledger, waitLaunchMiddleware(config.WaitLaunch, s.catalogRead, public))).ServeHTTP(w, r)
+	}))
 	loggedHandler := requestLoggingMiddleware(config.Admin, corsMiddleware(publicHandler))
 	root.Handle("/v1/", loggedHandler)
 	root.Handle("/v1beta/", loggedHandler)
@@ -221,7 +235,7 @@ func NewHandler(service aistudio.Service, config Config) http.Handler {
 	root.HandleFunc("POST /api/pairing/accounts", s.handlePairingAccount)
 	root.HandleFunc("PUT /api/pairing/accounts/{account}/cookies", s.handlePairingRenewal)
 	root.HandleFunc("GET /api/i18n/{locale}", s.handleI18nMessages)
-	return root
+	return root, internalHandler
 }
 
 // geminiOr 返回把以 Gemini API 方式鉴权的请求交给 gemini、其余交给 openai 的处理函数，供 /v1 下两个协议共用的路径

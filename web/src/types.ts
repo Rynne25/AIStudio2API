@@ -7,6 +7,7 @@ export type TabID =
   | 'models'
   | 'requests'
   | 'usage'
+  | 'antigravity'
   | 'settings'
   | 'playground'
   | 'version'
@@ -820,4 +821,110 @@ export interface SystemInstructionPreset {
   id: string
   title: string
   text: string
+}
+
+export interface AntigravityMITMConfig {
+  enabled: boolean
+  listenAddr: string
+  dir: string
+  hostsAutoManage: boolean
+  failsafeEnabled: boolean
+  failsafeOn429: boolean
+  bypassMode: boolean
+  insecureUpstream: boolean
+}
+
+export interface AntigravityGatewayStats {
+  running: boolean
+  listenAddr: string
+  totalRequests: number
+  localRequests: number
+  passthroughRequests: number
+  errors: number
+  lastError?: string
+  activeHosts?: string[]
+  externalHosts: boolean
+  managedHosts: boolean
+  caCertPath?: string
+  trustHint?: string
+}
+
+export interface AntigravityImportSummary {
+  copied: string[]
+  skipped: string[]
+  missing: string[]
+}
+
+export interface AntigravityHostsStatus {
+  path: string
+  managedActive: boolean
+  externalEntries: boolean
+  externalLines?: string[]
+  activeHosts?: string[]
+}
+
+export interface TokenSaverConfig {
+  enabled: boolean
+  rtkEnabled: boolean
+  toolSchemaCompactEnabled: boolean
+  compactEnabled: boolean
+  toolDedupEnabled: boolean
+  toolDedupMode: 'cache-safe' | 'recency'
+  ponytailEnabled: boolean
+  ponytailLevel: '' | 'lite' | 'full' | 'ultra'
+  shortCallSkipEnabled: boolean
+  shortCallMinChars: number
+  epochThresholdTokens: number
+  keepRecentTurns: number
+  keepThoughtTurns: number
+  keepRecentMediaTurns: number
+  mediaInlineLimitBytes: number
+  mediaTargetBytes: number
+  compactStrategy: 'hybrid' | 'aggressive'
+  eventsPath: string
+  injectCodemodeHint: boolean
+}
+
+export interface TokenSaverLayerAggregate {
+  requests: number
+  hits: number
+  tokensSaved: number
+  bytesSaved: number
+}
+
+export interface TokenSaverStats {
+  totalRequests: number
+  totalTokensBefore: number
+  totalTokensAfter: number
+  totalTokensSaved: number
+  savedPct: number
+  totalOutputTokensSaved: number
+  byLayer: Record<string, TokenSaverLayerAggregate>
+}
+
+export interface TokenSaverEvent {
+  eventId: string
+  provider: string
+  model: string
+  format: string
+  shortSkipReason?: string
+  tokensBeforeEst: number
+  tokensAfterEst: number
+  tokensSaved: number
+  bytesBefore: number
+  bytesAfter: number
+  bytesSaved: number
+  savedPct: number
+  compressMs: number
+  layers: string[]
+  ts: string
+}
+
+export interface AntigravityStatus {
+  mitm: AntigravityMITMConfig
+  gateway: AntigravityGatewayStats
+  caExists: boolean
+  tokenSaver: TokenSaverConfig
+  stats: TokenSaverStats
+  events: TokenSaverEvent[]
 }

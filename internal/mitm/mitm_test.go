@@ -1,0 +1,629 @@
+package mitm
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/json"
+	"encoding/pem"
+	"io"
+	"math/big"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+func TestCertStoreCreateReloadAndLeafSAN(t *testing.T) {
+	dir := t.TempDir()
+	cs, err := NewCertStore(dir)
+	if err != nil {
+		t.Fatalf("NewCertStore: %v", err)
+	}
+	if cs.CACert() == nil || !cs.CACert().IsCA {
+		t.Fatalf("expected valid CA cert")
+	}
+	if !strings.Contains(cs.InstallCATrustHint(), "certutil -addstore -f Root") {
+		t.Fatalf("unexpected trust hint: %s", cs.InstallCATrustHint())
+	}
+
+	// Verify reload preserves the exact same CA cert.
+	serialBefore := cs.CACert().SerialNumber.String()
+	cs2, err := NewCertStore(dir)
+	if err != nil {
+		t.Fatalf("reload NewCertStore: %v", err)
+	}
+	if cs2.CACert().SerialNumber.String() != serialBefore {
+		t.Fatalf("reloaded CA serial changed: %s != %s", cs2.CACert().SerialNumber, serialBefore)
+	}
+
+	// Verify leaf cert SAN and caching.
+	hello := &tls.ClientHelloInfo{ServerName: "daily-cloudcode-pa.googleapis.com"}
+	leaf1, err := cs2.GetCertificate(hello)
+	if err != nil {
+		t.Fatalf("GetCertificate: %v", err)
+	}
+	leaf2, err := cs2.GetCertificate(hello)
+	if err != nil {
+		t.Fatalf("GetCertificate cached: %v", err)
+	}
+	if leaf1 != leaf2 {
+		t.Fatalf("expected cached leaf pointer to match")
+	}
+	wantDNS := []string{"daily-cloudcode-pa.googleapis.com", "*.daily-cloudcode-pa.googleapis.com"}
+	if len(leaf1.Leaf.DNSNames) != 2 || leaf1.Leaf.DNSNames[0] != wantDNS[0] || leaf1.Leaf.DNSNames[1] != wantDNS[1] {
+		t.Fatalf("unexpected SANs: %v", leaf1.Leaf.DNSNames)
+	}
+
+	pool := x509.NewCertPool()
+	pool.AddCert(cs2.CACert())
+	if _, err := leaf1.Leaf.Verify(x509.VerifyOptions{
+		DNSName: "daily-cloudcode-pa.googleapis.com",
+		Roots:   pool,
+	}); err != nil {
+		t.Fatalf("leaf failed verification against CA: %v", err)
+	}
+
+	// Verify external PKCS#8 CA PEM reload (e.g. openssl/9router generated).
+	extDir := t.TempDir()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(42),
+		Subject:               pkix.Name{CommonName: "Mock 9Router Root CA"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(365 * 24 * time.Hour),
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkcs8, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(extDir, "rootCA.crt"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(extDir, "rootCA.key"), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: pkcs8}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	extCS, err := NewCertStore(extDir)
+	if err != nil {
+		t.Fatalf("load PKCS#8 CA: %v", err)
+	}
+	if extCS.CACert().SerialNumber.Int64() != 42 {
+		t.Fatalf("expected external CA serial 42, got %s", extCS.CACert().SerialNumber)
+	}
+}
+
+func TestModelResolver(t *testing.T) {
+	r, err := NewModelResolver("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.SetData(
+		map[string]string{
+			"gemini-4-argon-extra":  "aistudio2api/gemini-4-neon(extra)",
+			"gemini-4-hydrogen-med": "ag/gemini-4-hydrogen-medium",
+			"gemini-4-hydrogen-medium": "aistudio2api/gemini-4-hydrogen(medium)",
+			"claude-opus-5-5":       "ag/claude-opus-5-5",
+		},
+		[]CustomModel{
+			{
+				ID:             "9r-gemini-4-neon",
+				DisplayName:    "Gemini 4 Neon",
+				TargetModel:    "aistudio2api/gemini-4-neon",
+				ThinkingLevels: []string{"low", "medium", "high", "xhigh"},
+				Enabled:        true,
+			},
+		},
+		nil,
+		PlaceholderMap{
+			"MODEL_PLACEHOLDER_M906": "9r-gemini-4-neon-xhigh",
+		},
+	)
+
+	// Placeholder -> custom model -> normalized xhigh.
+	res := r.Resolve("models/MODEL_PLACEHOLDER_M906", nil)
+	if !res.IsLocal || res.Model != "gemini-4-neon" || res.ThinkingLevel != "xhigh" {
+		t.Fatalf("placeholder resolution mismatch: %+v", res)
+	}
+
+	// Alias with -xhigh <-> -extra swap and (extra) -> xhigh normalization.
+	res = r.Resolve("gemini-4-argon-xhigh", nil)
+	if !res.IsLocal || res.Model != "gemini-4-neon" || res.ThinkingLevel != "xhigh" {
+		t.Fatalf("extra swap mismatch: %+v", res)
+	}
+
+	// Thinking level 100 -> xhigh.
+	res = r.Resolve("gemini-4-argon", 100)
+	if !res.IsLocal || res.Model != "gemini-4-neon" || res.ThinkingLevel != "xhigh" {
+		t.Fatalf("level 100 normalization mismatch: %+v", res)
+	}
+
+	// Synonym gemini-default -> gemini-4-hydrogen-medium.
+	res = r.Resolve("gemini-default", nil)
+	if !res.IsLocal || res.Model != "gemini-4-hydrogen" || res.ThinkingLevel != "medium" {
+		t.Fatalf("synonym resolution mismatch: %+v", res)
+	}
+
+	// tab_* bypass.
+	res = r.Resolve("tab_flash_lite", nil)
+	if res.IsLocal || res.MappedTarget != "" {
+		t.Fatalf("expected tab_* bypass, got %+v", res)
+	}
+
+	// Unmapped / non-local passthrough.
+	res = r.Resolve("claude-opus-5-5", nil)
+	if res.IsLocal {
+		t.Fatalf("expected claude passthrough, got %+v", res)
+	}
+	res = r.Resolve("gemini-4-carbon", nil)
+	if res.IsLocal {
+		t.Fatalf("expected carbon passthrough, got %+v", res)
+	}
+
+	// thinkingBudget -1 omits budget.
+	if _, budget, omit := NormalizeThinkingValue(-1); !omit || budget != nil {
+		t.Fatalf("expected -1 to omit budget, got budget=%v omit=%v", budget, omit)
+	}
+}
+
+func TestCatalogMutation(t *testing.T) {
+	dir := t.TempDir()
+	r, err := NewModelResolver(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.SetData(
+		nil,
+		[]CustomModel{
+			{
+				ID:             "9r-neon",
+				DisplayName:    "Gemini 4 Neon",
+				TargetModel:    "aistudio2api/gemini-4-neon",
+				TagTitle:       "AIStudio",
+				SupportsImages: true,
+				ThinkingLevels: []string{"low", "xhigh"},
+				Enabled:        true,
+			},
+			{
+				ID:          "9r-disabled",
+				DisplayName: "Hidden Custom",
+				TargetModel: "aistudio2api/disabled",
+				Enabled:     false,
+			},
+		},
+		[]string{"legacy-model"},
+		PlaceholderMap{},
+	)
+
+	input := `{
+		"models": {
+			"existing": {
+				"displayName": "Gemini 4 Neon (Low)",
+				"model": "MODEL_PLACEHOLDER_M900",
+				"modelOrAlias": {"model": "MODEL_PLACEHOLDER_M900"},
+				"supportedMimeTypes": {"text/plain": true, "image/png": true}
+			},
+			"legacy-model-low": {"displayName": "Legacy Low"},
+			"legacy-model-high": {"displayName": "Legacy High"}
+		},
+		"groupedModels": {
+			"legacy-model": {"displayName": "Legacy"}
+		},
+		"agentModelSorts": [
+			{"displayName": "Default", "groups": [{"modelIds": ["existing", "legacy-model-low"]}]}
+		]
+	}`
+
+	out, err := r.MutateCatalog([]byte(input))
+	if err != nil {
+		t.Fatalf("MutateCatalog: %v", err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatal(err)
+	}
+	models := got["models"].(map[string]any)
+	if _, exists := models["legacy-model-low"]; exists {
+		t.Fatalf("expected hidden legacy-model-low removed")
+	}
+	if _, exists := models["9r-disabled"]; exists {
+		t.Fatalf("expected disabled custom model omitted")
+	}
+	low := models["9r-neon-low"].(map[string]any)
+	if low["model"] != "MODEL_PLACEHOLDER_M901" {
+		t.Fatalf("expected placeholder M901 (skipping occupied M900), got %v", low["model"])
+	}
+	if low["displayName"] != "Gemini 4 Neon (Low) [AIStudio]" {
+		t.Fatalf("expected collision suffix, got %v", low["displayName"])
+	}
+	xhigh := models["9r-neon-xhigh"].(map[string]any)
+	if int(xhigh["thinkingLevel"].(float64)) != 100 || xhigh["model"] != "MODEL_PLACEHOLDER_M902" {
+		t.Fatalf("unexpected xhigh entry: %+v", xhigh)
+	}
+	grouped := got["groupedModels"].(map[string]any)
+	if _, exists := grouped["legacy-model"]; exists {
+		t.Fatalf("expected hidden grouped model removed")
+	}
+	if _, exists := grouped["9r-neon"]; !exists {
+		t.Fatalf("expected 9r-neon grouped entry")
+	}
+	sorts := got["agentModelSorts"].([]any)
+	firstGroup := sorts[0].(map[string]any)["groups"].([]any)[0].(map[string]any)["modelIds"].([]any)
+	if len(firstGroup) != 3 || firstGroup[1] != "9r-neon-low" || firstGroup[2] != "9r-neon-xhigh" {
+		t.Fatalf("unexpected agentModelSorts modelIds: %v", firstGroup)
+	}
+
+	// Verify placeholder-map.json was persisted atomically.
+	var saved PlaceholderMap
+	if err := LoadJSONFile(filepath.Join(dir, placeholderFileName), &saved); err != nil {
+		t.Fatalf("load persisted placeholder map: %v", err)
+	}
+	if saved["MODEL_PLACEHOLDER_M901"] != "9r-neon-low" || saved["MODEL_PLACEHOLDER_M902"] != "9r-neon-xhigh" {
+		t.Fatalf("unexpected persisted placeholder map: %v", saved)
+	}
+}
+
+func TestHostsManager(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "hosts")
+	initial := "127.0.0.1 localhost\r\n10.0.0.5 internal.example\r\n"
+	if err := os.WriteFile(path, []byte(initial), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	hm := NewHostsManager(path)
+	st, err := hm.Apply(false)
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if !st.ManagedActive || st.ExternalEntries || len(st.ActiveHosts) != 2 {
+		t.Fatalf("unexpected hosts status: %+v", st)
+	}
+	// Idempotent apply.
+	if _, err := hm.Apply(false); err != nil {
+		t.Fatalf("second Apply: %v", err)
+	}
+	data, _ := os.ReadFile(path)
+	if strings.Count(string(data), hostsMarkerStart) != 1 {
+		t.Fatalf("expected single marker block, got:\n%s", data)
+	}
+	if !strings.Contains(string(data), "\r\n") {
+		t.Fatalf("expected CRLF line endings")
+	}
+
+	// Remove keeps unrelated lines intact.
+	if err := hm.Remove(); err != nil {
+		t.Fatalf("Remove: %v", err)
+	}
+	after, _ := os.ReadFile(path)
+	if strings.Contains(string(after), hostsMarkerStart) || !strings.Contains(string(after), "internal.example") {
+		t.Fatalf("unexpected hosts after remove:\n%s", after)
+	}
+
+	// Coexist with bare 9router entries when takeOver=false.
+	bare9Router := initial + "127.0.0.1 daily-cloudcode-pa.googleapis.com\r\n"
+	if err := os.WriteFile(path, []byte(bare9Router), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st, err = hm.Apply(false)
+	if err != nil {
+		t.Fatalf("Apply coexist: %v", err)
+	}
+	if !st.ExternalEntries || st.ManagedActive {
+		t.Fatalf("expected external coexistence without clobbering, got %+v", st)
+	}
+	coexist, _ := os.ReadFile(path)
+	if string(coexist) != bare9Router {
+		t.Fatalf("expected bare 9router hosts untouched, got:\n%s", coexist)
+	}
+}
+
+func TestEnvelopeAndPassthroughRewrite(t *testing.T) {
+	// Gzip decode by magic bytes without Content-Encoding header.
+	var gz bytes.Buffer
+	zw := gzip.NewWriter(&gz)
+	_, _ = zw.Write([]byte(`{"model":"gemini-4-neon","request":{"contents":[],"generationConfig":{"thinkingConfig":{"thinkingLevel":100,"thinkingBudget":-1}}}}`))
+	_ = zw.Close()
+
+	decoded, err := DecodeBody(gz.Bytes(), "", maxRequestBodyBytes)
+	if err != nil {
+		t.Fatalf("DecodeBody gzip magic: %v", err)
+	}
+	unwrapped, err := UnwrapEnvelope(decoded, Resolution{Model: "gemini-4-neon", ThinkingLevel: "xhigh"})
+	if err != nil {
+		t.Fatalf("UnwrapEnvelope: %v", err)
+	}
+	var inner map[string]any
+	if err := json.Unmarshal(unwrapped, &inner); err != nil {
+		t.Fatal(err)
+	}
+	tc := inner["generationConfig"].(map[string]any)["thinkingConfig"].(map[string]any)
+	if tc["thinkingLevel"] != "xhigh" {
+		t.Fatalf("expected xhigh thinkingLevel, got %v", tc["thinkingLevel"])
+	}
+	if _, hasBudget := tc["thinkingBudget"]; hasBudget {
+		t.Fatalf("expected -1 thinkingBudget to be omitted")
+	}
+
+	// Non-stream response wrap.
+	rec := httptest.NewRecorder()
+	ew := NewEnvelopeWriter(rec, false, false)
+	_, _ = ew.Write([]byte(`{"candidates":[],"usageMetadata":{"candidatesTokenCount":42}}`))
+	if err := ew.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	if ew.CompletionTokens() != 42 {
+		t.Fatalf("expected 42 completion tokens, got %d", ew.CompletionTokens())
+	}
+	if !strings.HasPrefix(rec.Body.String(), `{"response":`) {
+		t.Fatalf("expected wrapped JSON response, got %s", rec.Body.String())
+	}
+
+	// SSE stream wrap + error passthrough.
+	sseRec := httptest.NewRecorder()
+	sew := NewEnvelopeWriter(sseRec, true, false)
+	_, _ = sew.Write([]byte("data: {\"candidates\":[],\"usageMetadata\":{\"candidatesTokenCount\":7}}\n\n"))
+	_, _ = sew.Write([]byte("data: {\"error\":{\"code\":429,\"message\":\"quota\"}}\n\n"))
+	if err := sew.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	out := sseRec.Body.String()
+	if !strings.Contains(out, `data: {"response":{"candidates":[`) {
+		t.Fatalf("expected wrapped SSE chunk, got %q", out)
+	}
+	if !strings.Contains(out, `data: {"error":{"code":429,"message":"quota"}}`) {
+		t.Fatalf("expected unwrapped SSE error, got %q", out)
+	}
+
+	// SSE early thinking keepalive.
+	kaRec := httptest.NewRecorder()
+	kaEW := &EnvelopeWriter{
+		w:                kaRec,
+		flusher:          kaRec,
+		stream:           true,
+		keepaliveEnabled: true,
+		keepaliveDelay:   15 * time.Millisecond,
+		header:           make(http.Header),
+		statusCode:       http.StatusOK,
+	}
+	kaEW.startKeepalive()
+	time.Sleep(45 * time.Millisecond)
+	if err := kaEW.Finish(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(kaRec.Body.String(), `"thought":true`) {
+		t.Fatalf("expected keepalive thought chunk, got %q", kaRec.Body.String())
+	}
+
+	// Passthrough MINIMAL/XHIGH rewrite with neon exception.
+	in := `{"metadata":{"ideVersion":"1.0.0"},"request":{"generationConfig":{"thinkingConfig":{"thinkingLevel":"XHIGH"}}}}`
+	rewrittenCarbon := RewritePassthroughBody([]byte(in), "gemini-4-carbon")
+	if !strings.Contains(string(rewrittenCarbon), `"ideVersion":"2.40.1"`) || !strings.Contains(string(rewrittenCarbon), `"thinkingLevel":"HIGH"`) {
+		t.Fatalf("unexpected carbon rewrite: %s", rewrittenCarbon)
+	}
+	rewrittenNeon := RewritePassthroughBody([]byte(in), "gemini-4-neon")
+	if !strings.Contains(string(rewrittenNeon), `"thinkingLevel":"XHIGH"`) {
+		t.Fatalf("expected neon to preserve XHIGH, got %s", rewrittenNeon)
+	}
+	minIn := `{"request":{"generationConfig":{"thinkingConfig":{"thinkingLevel":"MINIMAL"}}}}`
+	if !strings.Contains(string(RewritePassthroughBody([]byte(minIn), "gemini-4-neon")), `"thinkingLevel":"LOW"`) {
+		t.Fatalf("expected MINIMAL -> LOW rewrite")
+	}
+}
+
+func TestImportFrom9Router(t *testing.T) {
+	src := t.TempDir()
+	dst := t.TempDir()
+	if err := os.WriteFile(filepath.Join(src, "aliases.json"), []byte(`{"antigravity":{"a":"b"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, "custom-models.json"), []byte(`{"antigravity":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	srcBefore, _ := os.ReadFile(filepath.Join(src, "aliases.json"))
+
+	sum, err := ImportFrom9Router(src, dst, false)
+	if err != nil {
+		t.Fatalf("ImportFrom9Router: %v", err)
+	}
+	if len(sum.Copied) != 2 || len(sum.Missing) != 5 {
+		t.Fatalf("unexpected summary: %+v", sum)
+	}
+	// Second import without overwrite skips existing files.
+	sum2, err := ImportFrom9Router(src, dst, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sum2.Skipped) != 2 {
+		t.Fatalf("expected 2 skipped files, got %+v", sum2)
+	}
+	srcAfter, _ := os.ReadFile(filepath.Join(src, "aliases.json"))
+	if !bytes.Equal(srcBefore, srcAfter) {
+		t.Fatalf("source directory file was modified")
+	}
+}
+
+type mockTokenSaver struct {
+	mu      sync.Mutex
+	applied int
+	evID    string
+	tokens  int
+}
+
+func (m *mockTokenSaver) Apply(body []byte, model string, stream bool, bypassHeader string, userAgent string) ([]byte, string, int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.applied++
+	return body, "ev-1", 12
+}
+
+func (m *mockTokenSaver) RecordUsage(eventID string, completionTokens int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.evID = eventID
+	m.tokens = completionTokens
+}
+
+func TestGatewayEndToEndTLS(t *testing.T) {
+	dir := t.TempDir()
+	hostsFile := filepath.Join(t.TempDir(), "hosts")
+
+	// Mock Google upstream TLS server.
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.Contains(r.URL.Path, ":fetchAvailableModels"):
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"models":{"upstream-m":{"displayName":"Upstream","model":"MODEL_PLACEHOLDER_M10"}}}`))
+		default:
+			body, _ := io.ReadAll(r.Body)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"upstream":true,"host":"` + r.Host + `","body":` + string(body) + `}`))
+		}
+	}))
+	defer upstream.Close()
+
+	saver := &mockTokenSaver{}
+	var seenModel, seenMethod string
+	gemini := func(w http.ResponseWriter, r *http.Request, model, method string) {
+		seenModel = model
+		seenMethod = method
+		w.Header().Set("Content-Type", "application/json")
+		if method == "countTokens" {
+			_, _ = w.Write([]byte(`{"totalTokens":123}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"candidates":[{"content":{"role":"model","parts":[{"text":"hi"}]}}],"usageMetadata":{"candidatesTokenCount":19}}`))
+	}
+
+	cfg := Config{
+		ListenAddr:       "127.0.0.1:0",
+		Dir:              dir,
+		HostsAutoManage:  false,
+		HostsPath:        hostsFile,
+		InsecureUpstream: true,
+	}
+	gw, err := NewGateway(cfg, gemini, saver)
+	if err != nil {
+		t.Fatalf("NewGateway: %v", err)
+	}
+	gw.upstreamOverride = upstream.URL
+	gw.upstream = upstream.Client()
+	gw.resolver.SetData(
+		map[string]string{
+			"gemini-4-argon-high": "aistudio2api/gemini-4-neon(high)",
+			"claude-opus-5-5":     "ag/claude-opus-5-5",
+		},
+		[]CustomModel{
+			{
+				ID:             "9r-neon",
+				DisplayName:    "Gemini 4 Neon",
+				TargetModel:    "aistudio2api/gemini-4-neon",
+				ThinkingLevels: []string{"high"},
+				Enabled:        true,
+			},
+		},
+		nil,
+		PlaceholderMap{},
+	)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := gw.Start(ctx); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer func() { _ = gw.Stop(context.Background()) }()
+
+	// Build HTTPS client trusting gw's Root CA and dialing gw.Addr().
+	pool := x509.NewCertPool()
+	pool.AddCert(gw.certs.CACert())
+	client := &http.Client{
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{
+				RootCAs:    pool,
+				ServerName: "daily-cloudcode-pa.googleapis.com",
+			},
+		},
+	}
+
+	// 1. :fetchAvailableModels injects custom model.
+	req, _ := http.NewRequest(http.MethodPost, "https://"+gw.Addr()+"/v1internal:fetchAvailableModels", strings.NewReader(`{}`))
+	req.Host = "daily-cloudcode-pa.googleapis.com"
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("fetchAvailableModels: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "9r-neon-high") {
+		t.Fatalf("expected injected 9r-neon-high, status=%d body=%s", resp.StatusCode, body)
+	}
+
+	// 2. Local :generateContent route + TokenSaver usage recording.
+	req, _ = http.NewRequest(http.MethodPost, "https://"+gw.Addr()+"/v1internal:generateContent", strings.NewReader(`{"model":"gemini-4-argon-high","request":{"contents":[]}}`))
+	req.Host = "daily-cloudcode-pa.googleapis.com"
+	resp, err = client.Do(req)
+	if err != nil {
+		t.Fatalf("generateContent: %v", err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(string(body), `{"response":`) {
+		t.Fatalf("unexpected local response: status=%d body=%s", resp.StatusCode, body)
+	}
+	if seenModel != "gemini-4-neon" || seenMethod != "generateContent" {
+		t.Fatalf("unexpected handler args: model=%s method=%s", seenModel, seenMethod)
+	}
+	saver.mu.Lock()
+	if saver.applied != 1 || saver.evID != "ev-1" || saver.tokens != 19 {
+		t.Fatalf("unexpected token saver state: applied=%d ev=%s tokens=%d", saver.applied, saver.evID, saver.tokens)
+	}
+	saver.mu.Unlock()
+
+	// 3. Local :countTokens route (does not invoke TokenSaver).
+	req, _ = http.NewRequest(http.MethodPost, "https://"+gw.Addr()+"/v1internal:countTokens", strings.NewReader(`{"model":"gemini-4-argon-high","request":{"contents":[]}}`))
+	req.Host = "daily-cloudcode-pa.googleapis.com"
+	resp, err = client.Do(req)
+	if err != nil {
+		t.Fatalf("countTokens: %v", err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || seenMethod != "countTokens" || !strings.Contains(string(body), `"totalTokens":123`) {
+		t.Fatalf("unexpected countTokens response: status=%d method=%s body=%s", resp.StatusCode, seenMethod, body)
+	}
+
+	// 4. Passthrough unmapped model hits mock upstream.
+	req, _ = http.NewRequest(http.MethodPost, "https://"+gw.Addr()+"/v1internal:generateContent", strings.NewReader(`{"model":"claude-opus-5-5","request":{"generationConfig":{"thinkingConfig":{"thinkingLevel":"XHIGH"}}}}`))
+	req.Host = "daily-cloudcode-pa.googleapis.com"
+	resp, err = client.Do(req)
+	if err != nil {
+		t.Fatalf("passthrough: %v", err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"upstream":true`) || !strings.Contains(string(body), `"thinkingLevel":"HIGH"`) {
+		t.Fatalf("unexpected passthrough response: status=%d body=%s", resp.StatusCode, body)
+	}
+
+	st := gw.Status()
+	if st.TotalRequests != 4 || st.LocalRequests != 2 || st.PassthroughRequests != 2 {
+		t.Fatalf("unexpected stats: %+v", st)
+	}
+}

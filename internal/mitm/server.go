@@ -1,0 +1,677 @@
+package mitm
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"golang.org/x/net/http2"
+)
+
+// GeminiHandler invokes AIStudio2API's in-process Gemini handler without a localhost HTTP hop.
+type GeminiHandler func(w http.ResponseWriter, r *http.Request, model, method string)
+
+// TokenSaverHook connects optional token optimization middleware without creating circular imports.
+type TokenSaverHook interface {
+	Apply(body []byte, model string, stream bool, bypassHeader string, userAgent string) (out []byte, eventID string, savedTokens int)
+	RecordUsage(eventID string, completionTokens int)
+}
+
+// GatewayStats snapshots lightweight runtime counters for status endpoints and UI.
+type GatewayStats struct {
+	Running             bool     `json:"running"`
+	ListenAddr          string   `json:"listenAddr"`
+	TotalRequests       int64    `json:"totalRequests"`
+	LocalRequests       int64    `json:"localRequests"`
+	PassthroughRequests int64    `json:"passthroughRequests"`
+	Errors              int64    `json:"errors"`
+	LastError           string   `json:"lastError,omitempty"`
+	ActiveHosts         []string `json:"activeHosts,omitempty"`
+	ExternalHosts       bool     `json:"externalHosts"`
+	ManagedHosts        bool     `json:"managedHosts"`
+	CACertPath          string   `json:"caCertPath,omitempty"`
+	TrustHint           string   `json:"trustHint,omitempty"`
+}
+
+// Gateway terminates TLS for Antigravity Cloud Code domains, serving mapped local models in-process
+// and transparently forwarding unmapped traffic to real Google upstream servers.
+type Gateway struct {
+	mu            sync.RWMutex
+	cfg           Config
+	certs         *CertStore
+	resolver      *ModelResolver
+	hosts         *HostsManager
+	dns           *UpstreamDNS
+	upstream      *http.Client
+	geminiHandler GeminiHandler
+	tokenSaver    TokenSaverHook
+	server        *http.Server
+	listener      net.Listener
+	running       bool
+
+	// upstreamOverride allows unit tests to point passthrough requests at httptest.NewTLSServer.
+	upstreamOverride string
+
+	totalReqs       atomic.Int64
+	localReqs       atomic.Int64
+	passthroughReqs atomic.Int64
+	errorCount      atomic.Int64
+	lastErrMu       sync.RWMutex
+	lastErr         string
+}
+
+// NewGateway initializes cert store, model resolver, hosts manager, and loopback-safe upstream transport.
+func NewGateway(cfg Config, geminiHandler GeminiHandler, tokenSaver TokenSaverHook) (*Gateway, error) {
+	cfg = cfg.WithDefaults()
+	certs, err := NewCertStore(cfg.Dir)
+	if err != nil {
+		return nil, err
+	}
+	resolver, err := NewModelResolver(cfg.Dir)
+	if err != nil {
+		return nil, err
+	}
+	dns := NewUpstreamDNS(cfg.UpstreamDNS)
+	upstream := &http.Client{
+		Transport: dns.NewUpstreamTransport(cfg.InsecureUpstream),
+		// Do not automatically follow redirects across Google hosts.
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	return &Gateway{
+		cfg:           cfg,
+		certs:         certs,
+		resolver:      resolver,
+		hosts:         NewHostsManager(cfg.HostsPath),
+		dns:           dns,
+		upstream:      upstream,
+		geminiHandler: geminiHandler,
+		tokenSaver:    tokenSaver,
+	}, nil
+}
+
+// Start binds the TLS listener (HTTP/2 + HTTP/1.1) and optionally manages hosts if HostsAutoManage is true.
+func (g *Gateway) Start(ctx context.Context) error {
+	g.mu.Lock()
+	if g.running {
+		g.mu.Unlock()
+		return nil
+	}
+	cfg := g.cfg
+	certs := g.certs
+	hosts := g.hosts
+	g.mu.Unlock()
+
+	if cfg.HostsAutoManage {
+		if _, err := hosts.Apply(false); err != nil {
+			g.setLastError(err)
+			return fmt.Errorf("mitm: apply hosts: %w", err)
+		}
+	}
+
+	tlsCfg := &tls.Config{
+		GetCertificate: certs.GetCertificate,
+		NextProtos:     []string{"h2", "http/1.1"},
+		MinVersion:     tls.VersionTLS12,
+	}
+	var lc net.ListenConfig
+	rawLn, err := lc.Listen(ctx, "tcp", cfg.ListenAddr)
+	if err != nil {
+		g.setLastError(err)
+		return fmt.Errorf("mitm: listen %s: %w", cfg.ListenAddr, err)
+	}
+	srv := &http.Server{
+		Handler:           g,
+		TLSConfig:         tlsCfg,
+		ReadHeaderTimeout: 30 * time.Second,
+	}
+	if err := http2.ConfigureServer(srv, &http2.Server{}); err != nil {
+		_ = rawLn.Close()
+		g.setLastError(err)
+		return fmt.Errorf("mitm: configure http2: %w", err)
+	}
+	tlsLn := tls.NewListener(rawLn, tlsCfg)
+
+	g.mu.Lock()
+	g.server = srv
+	g.listener = tlsLn
+	g.running = true
+	g.mu.Unlock()
+
+	go func() {
+		if err := srv.Serve(tlsLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			g.setLastError(err)
+			slog.Warn("mitm gateway stopped unexpectedly", "error", err)
+		}
+		g.mu.Lock()
+		if g.server == srv {
+			g.running = false
+		}
+		g.mu.Unlock()
+	}()
+	return nil
+}
+
+// Addr returns the bound listener address (useful when listening on 127.0.0.1:0).
+func (g *Gateway) Addr() string {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	if g.listener == nil {
+		return ""
+	}
+	return g.listener.Addr().String()
+}
+
+// Stop gracefully shuts down the TLS listener and removes managed hosts markers if auto-managed.
+func (g *Gateway) Stop(ctx context.Context) error {
+	g.mu.Lock()
+	srv := g.server
+	cfg := g.cfg
+	hosts := g.hosts
+	g.server = nil
+	g.listener = nil
+	g.running = false
+	g.mu.Unlock()
+
+	var shutdownErr error
+	if srv != nil {
+		shutdownErr = srv.Shutdown(ctx)
+	}
+	if cfg.HostsAutoManage {
+		if err := hosts.Remove(); err != nil && shutdownErr == nil {
+			shutdownErr = err
+		}
+	}
+	return shutdownErr
+}
+
+// Status returns current listener, request counters, CA path, and hosts status.
+func (g *Gateway) Status() GatewayStats {
+	g.mu.RLock()
+	running := g.running
+	addr := g.cfg.ListenAddr
+	if g.listener != nil {
+		addr = g.listener.Addr().String()
+	}
+	certs := g.certs
+	hosts := g.hosts
+	g.mu.RUnlock()
+
+	g.lastErrMu.RLock()
+	lastErr := g.lastErr
+	g.lastErrMu.RUnlock()
+
+	stats := GatewayStats{
+		Running:             running,
+		ListenAddr:          addr,
+		TotalRequests:       g.totalReqs.Load(),
+		LocalRequests:       g.localReqs.Load(),
+		PassthroughRequests: g.passthroughReqs.Load(),
+		Errors:              g.errorCount.Load(),
+		LastError:           lastErr,
+		CACertPath:          certs.CACertPath(),
+		TrustHint:           certs.InstallCATrustHint(),
+	}
+	if hs, err := hosts.Status(); err == nil {
+		stats.ActiveHosts = hs.ActiveHosts
+		stats.ExternalHosts = hs.ExternalEntries
+		stats.ManagedHosts = hs.ManagedActive
+	}
+	return stats
+}
+
+// UpdateConfig updates runtime flags and refreshes upstream transport when DNS or TLS settings change.
+func (g *Gateway) UpdateConfig(cfg Config) error {
+	cfg = cfg.WithDefaults()
+	g.mu.Lock()
+	old := g.cfg
+	g.cfg = cfg
+	g.hosts = NewHostsManager(cfg.HostsPath)
+	g.mu.Unlock()
+
+	if old.Dir != cfg.Dir {
+		certs, err := NewCertStore(cfg.Dir)
+		if err != nil {
+			return err
+		}
+		resolver, err := NewModelResolver(cfg.Dir)
+		if err != nil {
+			return err
+		}
+		g.mu.Lock()
+		g.certs = certs
+		g.resolver = resolver
+		g.mu.Unlock()
+	}
+	if old.InsecureUpstream != cfg.InsecureUpstream || !slicesEqual(old.UpstreamDNS, cfg.UpstreamDNS) {
+		dns := NewUpstreamDNS(cfg.UpstreamDNS)
+		upstream := &http.Client{
+			Transport: dns.NewUpstreamTransport(cfg.InsecureUpstream),
+			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		}
+		g.mu.Lock()
+		g.dns = dns
+		g.upstream = upstream
+		g.mu.Unlock()
+	}
+	return nil
+}
+
+// ReloadMappings reloads all mapping JSON files from disk.
+func (g *Gateway) ReloadMappings() error {
+	g.mu.RLock()
+	resolver := g.resolver
+	g.mu.RUnlock()
+	return resolver.Reload()
+}
+
+// Import9Router copies CA and config JSON files from Import9RouterDir into Dir without touching the source.
+func (g *Gateway) Import9Router(overwrite bool) (ImportSummary, error) {
+	g.mu.RLock()
+	srcDir := g.cfg.Import9RouterDir
+	dstDir := g.cfg.Dir
+	certs := g.certs
+	resolver := g.resolver
+	g.mu.RUnlock()
+
+	summary, err := ImportFrom9Router(srcDir, dstDir, overwrite)
+	if err != nil {
+		return summary, err
+	}
+	if err := certs.EnsureCACert(); err != nil {
+		return summary, err
+	}
+	if err := resolver.Reload(); err != nil {
+		return summary, err
+	}
+	return summary, nil
+}
+
+// ApplyHosts adds AIStudio2API's marked entries to the hosts file.
+func (g *Gateway) ApplyHosts(takeOver bool) (HostsStatus, error) {
+	g.mu.RLock()
+	hosts := g.hosts
+	g.mu.RUnlock()
+	return hosts.Apply(takeOver)
+}
+
+// RemoveHosts removes only AIStudio2API's marked entries from the hosts file.
+func (g *Gateway) RemoveHosts() error {
+	g.mu.RLock()
+	hosts := g.hosts
+	g.mu.RUnlock()
+	return hosts.Remove()
+}
+
+// ServeHTTP handles Antigravity endpoints on intercepted hosts and transparently forwards everything else.
+func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	g.totalReqs.Add(1)
+
+	g.mu.RLock()
+	cfg := g.cfg
+	resolver := g.resolver
+	g.mu.RUnlock()
+
+	if cfg.BypassMode || !IsInterceptedHost(r.Host) || r.Method != http.MethodPost {
+		g.handlePassthrough(w, r, nil, "")
+		return
+	}
+
+	reqPath := r.URL.Path
+	switch {
+	case strings.Contains(reqPath, ":fetchAvailableModels"):
+		g.handleFetchAvailableModels(w, r, resolver)
+	case strings.Contains(reqPath, ":countTokens"):
+		g.handleModelEndpoint(w, r, resolver, cfg, "countTokens", false)
+	case strings.Contains(reqPath, ":streamGenerateContent"):
+		g.handleModelEndpoint(w, r, resolver, cfg, "streamGenerateContent", true)
+	case strings.Contains(reqPath, ":generateContent"):
+		g.handleModelEndpoint(w, r, resolver, cfg, "generateContent", false)
+	default:
+		g.handlePassthrough(w, r, nil, "")
+	}
+}
+
+func (g *Gateway) handleFetchAvailableModels(w http.ResponseWriter, r *http.Request, resolver *ModelResolver) {
+	g.passthroughReqs.Add(1)
+
+	rawBody, err := readLimitedBody(r.Body, maxRequestBodyBytes)
+	if err != nil {
+		g.writeError(w, http.StatusBadRequest, err)
+		return
+	}
+
+	resp, err := g.doUpstream(r, r.Host, rawBody, true)
+	if err != nil {
+		g.writeError(w, http.StatusBadGateway, err)
+		return
+	}
+	defer resp.Body.Close()
+
+	respRaw, err := readLimitedBody(resp.Body, maxCatalogBodyBytes)
+	if err != nil {
+		g.writeError(w, http.StatusBadGateway, err)
+		return
+	}
+	decoded, err := DecodeBody(respRaw, resp.Header.Get("Content-Encoding"), maxCatalogBodyBytes)
+	if err != nil {
+		g.writeError(w, http.StatusBadGateway, err)
+		return
+	}
+
+	if resp.StatusCode == http.StatusOK {
+		mutated, mutErr := resolver.MutateCatalog(decoded)
+		if mutErr != nil {
+			g.setLastError(mutErr)
+			slog.Warn("mitm catalog mutation failed, returning upstream catalog", "error", mutErr)
+		} else {
+			decoded = mutated
+		}
+	}
+
+	copyResponseHeaders(w.Header(), resp.Header)
+	w.Header().Del("Content-Encoding")
+	w.Header().Set("Content-Length", fmt.Sprintf("%d", len(decoded)))
+	if w.Header().Get("Content-Type") == "" {
+		w.Header().Set("Content-Type", "application/json")
+	}
+	w.WriteHeader(resp.StatusCode)
+	_, _ = w.Write(decoded)
+}
+
+func (g *Gateway) handleModelEndpoint(w http.ResponseWriter, r *http.Request, resolver *ModelResolver, cfg Config, method string, stream bool) {
+	rawBody, err := readLimitedBody(r.Body, maxRequestBodyBytes)
+	if err != nil {
+		g.writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	decoded, err := DecodeBody(rawBody, r.Header.Get("Content-Encoding"), maxRequestBodyBytes)
+	if err != nil {
+		g.writeError(w, http.StatusBadRequest, err)
+		return
+	}
+
+	var parsed map[string]any
+	if len(bytes.TrimSpace(decoded)) > 0 {
+		if err := json.Unmarshal(decoded, &parsed); err != nil {
+			g.handlePassthrough(w, r, decoded, "")
+			return
+		}
+	}
+
+	rawModel := ExtractModelFromRequest(r.URL.Path, parsed)
+	thinkingLevel := ExtractThinkingLevel(parsed)
+	res := resolver.Resolve(rawModel, thinkingLevel)
+
+	if !res.IsLocal || g.geminiHandler == nil {
+		g.handlePassthrough(w, r, decoded, res.OriginalModel)
+		return
+	}
+
+	g.localReqs.Add(1)
+	innerBody, err := UnwrapEnvelope(decoded, res)
+	if err != nil {
+		g.writeError(w, http.StatusBadRequest, err)
+		return
+	}
+
+	var eventID string
+	if g.tokenSaver != nil && method != "countTokens" {
+		out, evID, _ := g.tokenSaver.Apply(innerBody, res.Model, stream, r.Header.Get("X-AIStudio2API-Bypass-TokenSaver"), r.Header.Get("User-Agent"))
+		if len(out) > 0 {
+			innerBody = out
+		}
+		eventID = evID
+	}
+
+	localReq := r.Clone(r.Context())
+	localReq.Body = io.NopCloser(bytes.NewReader(innerBody))
+	localReq.ContentLength = int64(len(innerBody))
+	localReq.Header = r.Header.Clone()
+	localReq.Header.Del("Content-Encoding")
+	localReq.Header.Set("Content-Type", "application/json")
+	localReq.Header.Set("Content-Length", fmt.Sprintf("%d", len(innerBody)))
+
+	isSSE := stream && strings.EqualFold(r.URL.Query().Get("alt"), "sse")
+	failsafe := resolver.Failsafe()
+	fsEnabled := cfg.FailsafeEnabled || failsafe.Enabled
+	fsOn429 := cfg.FailsafeOn429 || failsafe.FallbackOn429
+
+	// Buffer status when failsafe fallback might swap to upstream passthrough.
+	if fsEnabled && !isSSE {
+		buf := newBufferedWriter()
+		ew := NewEnvelopeWriter(buf, false, false)
+		g.geminiHandler(ew, localReq, res.Model, method)
+		code := ew.StatusCode()
+		if code == http.StatusNotFound || (fsOn429 && code == http.StatusTooManyRequests) {
+			g.handlePassthrough(w, r, decoded, res.OriginalModel)
+			return
+		}
+		if err := ew.Finish(); err != nil {
+			g.writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		if g.tokenSaver != nil && eventID != "" && ew.CompletionTokens() > 0 {
+			g.tokenSaver.RecordUsage(eventID, ew.CompletionTokens())
+		}
+		buf.copyTo(w)
+		return
+	}
+
+	ew := NewEnvelopeWriter(w, isSSE, isSSE)
+	g.geminiHandler(ew, localReq, res.Model, method)
+	if err := ew.Finish(); err != nil {
+		g.setLastError(err)
+	}
+	if g.tokenSaver != nil && eventID != "" && ew.CompletionTokens() > 0 {
+		g.tokenSaver.RecordUsage(eventID, ew.CompletionTokens())
+	}
+}
+
+func (g *Gateway) handlePassthrough(w http.ResponseWriter, r *http.Request, preReadBody []byte, model string) {
+	g.passthroughReqs.Add(1)
+
+	body := preReadBody
+	if body == nil && r.Body != nil {
+		raw, err := readLimitedBody(r.Body, maxRequestBodyBytes)
+		if err != nil {
+			g.writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		if decoded, decErr := DecodeBody(raw, r.Header.Get("Content-Encoding"), maxRequestBodyBytes); decErr == nil {
+			body = decoded
+		} else {
+			body = raw
+		}
+	}
+
+	targetHost := r.Host
+	if strings.Contains(r.URL.Path, ":generateContent") || strings.Contains(r.URL.Path, ":streamGenerateContent") {
+		targetHost = RewritePassthroughHost(r.Host)
+		body = RewritePassthroughBody(body, model)
+	}
+
+	resp, err := g.doUpstream(r, targetHost, body, false)
+	if err != nil {
+		g.writeError(w, http.StatusBadGateway, err)
+		return
+	}
+	defer resp.Body.Close()
+
+	copyResponseHeaders(w.Header(), resp.Header)
+	w.WriteHeader(resp.StatusCode)
+
+	flusher, canFlush := w.(http.Flusher)
+	buf := make([]byte, 32*1024)
+	for {
+		n, readErr := resp.Body.Read(buf)
+		if n > 0 {
+			if _, writeErr := w.Write(buf[:n]); writeErr != nil {
+				return
+			}
+			if canFlush {
+				flusher.Flush()
+			}
+		}
+		if readErr != nil {
+			return
+		}
+	}
+}
+
+func (g *Gateway) doUpstream(orig *http.Request, targetHost string, body []byte, isCatalog bool) (*http.Response, error) {
+	g.mu.RLock()
+	client := g.upstream
+	override := g.upstreamOverride
+	g.mu.RUnlock()
+
+	var targetURL *url.URL
+	if override != "" {
+		parsed, err := url.Parse(override)
+		if err != nil {
+			return nil, err
+		}
+		targetURL = &url.URL{
+			Scheme:   parsed.Scheme,
+			Host:     parsed.Host,
+			Path:     orig.URL.Path,
+			RawQuery: orig.URL.RawQuery,
+		}
+	} else {
+		host := normalizeHost(targetHost)
+		if host == "" {
+			host = InterceptedHosts[0]
+		}
+		targetURL = &url.URL{
+			Scheme:   "https",
+			Host:     host,
+			Path:     orig.URL.Path,
+			RawQuery: orig.URL.RawQuery,
+		}
+	}
+
+	var bodyReader io.Reader
+	if len(body) > 0 {
+		bodyReader = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(orig.Context(), orig.Method, targetURL.String(), bodyReader)
+	if err != nil {
+		return nil, err
+	}
+	RewritePassthroughHeaders(req.Header, orig.Header, false)
+	if len(body) > 0 {
+		req.ContentLength = int64(len(body))
+		req.Header.Set("Content-Length", fmt.Sprintf("%d", len(body)))
+	}
+	if isCatalog {
+		req.Header.Del("If-None-Match")
+		req.Header.Del("If-Modified-Since")
+		req.Header.Set("Accept-Encoding", "gzip, br")
+	}
+	if override == "" {
+		req.Host = normalizeHost(targetHost)
+	}
+	return client.Do(req)
+}
+
+func (g *Gateway) writeError(w http.ResponseWriter, status int, err error) {
+	g.errorCount.Add(1)
+	g.setLastError(err)
+	msg := "mitm gateway error"
+	if err != nil {
+		msg = err.Error()
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"error": map[string]any{
+			"code":    status,
+			"message": msg,
+		},
+	})
+}
+
+func (g *Gateway) setLastError(err error) {
+	if err == nil {
+		return
+	}
+	g.lastErrMu.Lock()
+	g.lastErr = err.Error()
+	g.lastErrMu.Unlock()
+}
+
+func readLimitedBody(r io.Reader, limit int64) ([]byte, error) {
+	if r == nil {
+		return nil, nil
+	}
+	data, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("mitm: body exceeds %d bytes", limit)
+	}
+	return data, nil
+}
+
+func copyResponseHeaders(dst, src http.Header) {
+	for k, vals := range src {
+		lk := strings.ToLower(k)
+		if lk == "connection" || lk == "keep-alive" || lk == "transfer-encoding" || lk == "upgrade" || lk == "proxy-connection" || lk == "te" {
+			continue
+		}
+		for _, v := range vals {
+			dst.Add(k, v)
+		}
+	}
+}
+
+func slicesEqual(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+type bufferedWriter struct {
+	header http.Header
+	status int
+	buf    bytes.Buffer
+}
+
+func newBufferedWriter() *bufferedWriter {
+	return &bufferedWriter{header: make(http.Header), status: http.StatusOK}
+}
+
+func (b *bufferedWriter) Header() http.Header         { return b.header }
+func (b *bufferedWriter) WriteHeader(code int)        { b.status = code }
+func (b *bufferedWriter) Write(p []byte) (int, error) { return b.buf.Write(p) }
+func (b *bufferedWriter) copyTo(w http.ResponseWriter) {
+	for k, vals := range b.header {
+		for _, v := range vals {
+			w.Header().Add(k, v)
+		}
+	}
+	w.WriteHeader(b.status)
+	_, _ = w.Write(b.buf.Bytes())
+}

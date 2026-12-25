@@ -359,7 +359,15 @@ func runServer(ctx context.Context, cfg config.Config, manager *runtimeManager, 
 	}
 	manager.previewAddress = previewListener.Addr().String()
 	manager.settings.Store(requestSettingsOf(manager.currentConfig()))
-	apiHandler := api.NewHandler(manager, api.Config{
+	agCtrl, agErr := newAntigravityController(manager.configPath, cfg, manager)
+	if agErr != nil {
+		manager.requests.log("service", "WARN", "初始化 Antigravity MITM 控制器失败", "error", agErr)
+	}
+	var agAdmin api.AntigravityAdmin
+	if agCtrl != nil {
+		agAdmin = agCtrl
+	}
+	apiHandler, internalHandler := api.NewHandlerWithInternal(manager, api.Config{
 		APIKeys: manager.currentAPIKey, APIKeyState: manager.currentAPIKeyState, Admin: manager, Ledger: manager.ledger, Prompts: manager.prompts, Updates: updater,
 		AdminAuthEnabled: cfg.AdminAuthEnabled, AdminUsername: cfg.AdminUsername, AdminPassword: cfg.AdminPassword,
 		AdminSessionPath: filepath.Join("runtime", "admin-sessions.json"),
@@ -367,7 +375,11 @@ func runServer(ctx context.Context, cfg config.Config, manager *runtimeManager, 
 		ResponseModes: manager.responseModes, WaitLaunch: manager.WaitLaunch,
 		SearchSettings: manager.searchSettings, FileSharing: manager.fileSharing, EgressProxy: manager.egressProxy, States: manager.states,
 		PickPath: manager.pickPath, VoicesDir: filepath.Join("runtime", "voices"),
+		Antigravity: agAdmin,
 	})
+	if agCtrl != nil {
+		agCtrl.setInternalHandler(internalHandler)
+	}
 	reqCtx, cancelRequests := context.WithCancel(context.Background())
 	defer cancelRequests()
 	baseContext := func(net.Listener) context.Context { return reqCtx }
@@ -394,6 +406,11 @@ func runServer(ctx context.Context, cfg config.Config, manager *runtimeManager, 
 	address := "http://" + browserAddress(listener.Addr().String())
 	manager.requests.logStage("service", "INFO", api.LogStage{Name: stage.Name, State: "completed"}, "管理服务就绪", "addr", address, "duration", time.Since(startedAt))
 	onReady(address)
+	if agCtrl != nil {
+		if err := agCtrl.StartIfEnabled(ctx); err != nil {
+			manager.requests.log("service", "WARN", "启动 Antigravity MITM 网关失败", "error", err)
+		}
+	}
 	if cfg.AutoStart {
 		go autoStartService(ctx, manager)
 	}
@@ -412,6 +429,11 @@ func runServer(ctx context.Context, cfg config.Config, manager *runtimeManager, 
 	}
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
+	if agCtrl != nil {
+		if err := agCtrl.Stop(shutdownCtx); err != nil {
+			slog.Warn("关闭 Antigravity MITM 网关失败", "error", err)
+		}
+	}
 	for _, current := range []*http.Server{server, previewServer} {
 		if err := current.Shutdown(shutdownCtx); err != nil {
 			current.Close()

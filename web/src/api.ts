@@ -10,6 +10,10 @@ import type {
   AccountRefresh,
   AccountTask,
   AdminEvent,
+  AntigravityHostsStatus,
+  AntigravityImportSummary,
+  AntigravityMITMConfig,
+  AntigravityStatus,
   CamoufoxLocalReport,
   CamoufoxVersionReport,
   ChromeImportInput,
@@ -33,6 +37,8 @@ import type {
   ServiceStatus,
   UpdateStatus,
   QuotaReport,
+  TokenSaverConfig,
+  TokenSaverEvent,
   UsagePair,
   UsageRecordPage,
   UsageReport,
@@ -369,6 +375,43 @@ export const api = {
     requestCommand(`/api/prompts/system-instructions/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     }),
+  antigravityStatus: () => requestJSON<AntigravityStatus>('/api/antigravity/status'),
+  updateAntigravityMITM: (cfg: AntigravityMITMConfig) =>
+    requestJSON<AntigravityStatus>('/api/antigravity/mitm', {
+      method: 'PUT',
+      body: jsonBody(cfg),
+    }),
+  startAntigravityMITM: () =>
+    requestJSON<AntigravityStatus>('/api/antigravity/mitm/start', { method: 'POST' }),
+  stopAntigravityMITM: () =>
+    requestJSON<AntigravityStatus>('/api/antigravity/mitm/stop', { method: 'POST' }),
+  reloadAntigravityMITM: () =>
+    requestJSON<{ ok: boolean }>('/api/antigravity/mitm/reload', { method: 'POST' }),
+  importAntigravity9Router: (overwrite = false) =>
+    requestJSON<AntigravityImportSummary>('/api/antigravity/mitm/import', {
+      method: 'POST',
+      body: jsonBody({ overwrite }),
+    }),
+  applyAntigravityHosts: (takeOver = false) =>
+    requestJSON<AntigravityHostsStatus>('/api/antigravity/mitm/hosts/apply', {
+      method: 'POST',
+      body: jsonBody({ takeOver }),
+    }),
+  removeAntigravityHosts: () =>
+    requestJSON<{ ok: boolean }>('/api/antigravity/mitm/hosts/remove', { method: 'POST' }),
+  trustAntigravityCA: () =>
+    requestJSON<{ ok: boolean }>('/api/antigravity/mitm/ca/trust', { method: 'POST' }),
+  updateTokenSaverConfig: (cfg: TokenSaverConfig) =>
+    requestJSON<TokenSaverConfig>('/api/antigravity/tokensaver', {
+      method: 'PUT',
+      body: jsonBody(cfg),
+    }),
+  tokenSaverEvents: async (limit = 50) =>
+    (
+      await requestJSON<{ events: TokenSaverEvent[] }>(
+        `/api/antigravity/tokensaver/events?limit=${encodeURIComponent(String(limit))}`,
+      )
+    ).events,
 }
 
 // openAdminEvents 建立唯一的管理状态 SSE 连接
