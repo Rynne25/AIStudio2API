@@ -627,3 +627,99 @@ func TestGatewayEndToEndTLS(t *testing.T) {
 		t.Fatalf("unexpected stats: %+v", st)
 	}
 }
+
+func TestGatewaySSEFailsafeFallback(t *testing.T) {
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("data: {\"response\":{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"from-upstream\"}]}}]}}\r\n\r\n"))
+	}))
+	defer upstream.Close()
+
+	var localStatus int
+	gemini := func(w http.ResponseWriter, r *http.Request, model, method string) {
+		if localStatus == http.StatusOK {
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"from-local\"}]}}]}\r\n\r\n"))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(localStatus)
+		_, _ = w.Write([]byte(`{"error":{"code":` + strings.TrimSpace(http.StatusText(localStatus)) + `}}`))
+	}
+
+	gw, err := NewGateway(Config{
+		ListenAddr:       "127.0.0.1:0",
+		Dir:              t.TempDir(),
+		HostsAutoManage:  false,
+		HostsPath:        filepath.Join(t.TempDir(), "hosts"),
+		FailsafeEnabled:  true,
+		FailsafeOn429:    false,
+		InsecureUpstream: true,
+	}, gemini, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gw.upstreamOverride = upstream.URL
+	gw.upstream = upstream.Client()
+	gw.resolver.SetData(map[string]string{"gemini-4-argon-high": "aistudio2api/gemini-4-neon(high)"}, nil, nil, PlaceholderMap{})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := gw.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = gw.Stop(context.Background()) }()
+
+	pool := x509.NewCertPool()
+	pool.AddCert(gw.certs.CACert())
+	client := &http.Client{
+		Transport: &http.Transport{
+			TLSClientConfig: &tls.Config{RootCAs: pool, ServerName: "daily-cloudcode-pa.googleapis.com"},
+		},
+	}
+
+	send := func() (int, string) {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodPost, "https://"+gw.Addr()+"/v1internal:streamGenerateContent?alt=sse", strings.NewReader(`{"model":"gemini-4-argon-high","request":{"contents":[]}}`))
+		req.Host = "daily-cloudcode-pa.googleapis.com"
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		return resp.StatusCode, string(b)
+	}
+
+	// 1. SSE 404 falls back seamlessly to upstream passthrough.
+	localStatus = http.StatusNotFound
+	code, body := send()
+	if code != http.StatusOK || !strings.Contains(body, "from-upstream") {
+		t.Fatalf("expected 404 SSE fallback to upstream, got code=%d body=%s", code, body)
+	}
+
+	// 2. SSE 429 stays local when FailsafeOn429 is false.
+	localStatus = http.StatusTooManyRequests
+	code, body = send()
+	if code != http.StatusTooManyRequests {
+		t.Fatalf("expected 429 SSE to stay local when FailsafeOn429=false, got code=%d body=%s", code, body)
+	}
+
+	// 3. SSE 429 falls back when FailsafeOn429 is enabled.
+	cfg := gw.cfg
+	cfg.FailsafeOn429 = true
+	gw.UpdateConfig(cfg)
+	code, body = send()
+	if code != http.StatusOK || !strings.Contains(body, "from-upstream") {
+		t.Fatalf("expected 429 SSE fallback when FailsafeOn429=true, got code=%d body=%s", code, body)
+	}
+
+	// 4. SSE 200 streams directly from local handler.
+	localStatus = http.StatusOK
+	code, body = send()
+	if code != http.StatusOK || !strings.Contains(body, "from-local") || !strings.Contains(body, `"response":`) {
+		t.Fatalf("expected wrapped local SSE stream, got code=%d body=%s", code, body)
+	}
+}

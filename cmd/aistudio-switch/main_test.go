@@ -1,0 +1,180 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func startEchoServer(t *testing.T, tag string) (string, func()) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(conn net.Conn) {
+				defer conn.Close()
+				buf := make([]byte, 256)
+				n, err := conn.Read(buf)
+				if err != nil {
+					return
+				}
+				_, _ = conn.Write([]byte(tag + ":" + string(buf[:n])))
+			}(c)
+		}
+	}()
+	return ln.Addr().String(), func() { _ = ln.Close() }
+}
+
+func startHealthServer(t *testing.T, status int) (string, func()) {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(`{"status":"ok"}`))
+	}))
+	addr := strings.TrimPrefix(srv.URL, "http://")
+	return addr, srv.Close
+}
+
+func TestSwitcherZeroDowntimeAndDrain(t *testing.T) {
+	aHTTP, stopA := startHealthServer(t, http.StatusOK)
+	defer stopA()
+	bHTTP, stopB := startHealthServer(t, http.StatusOK)
+	defer stopB()
+	aTLS, stopATLS := startEchoServer(t, "A")
+	defer stopATLS()
+	bTLS, stopBTLS := startEchoServer(t, "B")
+	defer stopBTLS()
+
+	sw, err := newSwitcher(aHTTP, aTLS, bHTTP, bTLS, slotA)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tlsLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go sw.serveTCP(ctx, tlsLn, true)
+
+	// Open an active connection to Slot A and hold it open across the switch.
+	connA, err := net.DialTimeout("tcp", tlsLn.Addr().String(), 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connA.Close()
+	time.Sleep(50 * time.Millisecond)
+
+	admin := httptest.NewServer(sw.adminHandler())
+	defer admin.Close()
+
+	// Switch to B while connA is still open on A.
+	resp, err := http.Post(admin.URL+"/switch", "application/json", bytes.NewBufferString(`{"target":"b"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on switch, got %d", resp.StatusCode)
+	}
+
+	// Slot A must report active connection (not drained yet).
+	drainResp, err := http.Get(admin.URL + "/drain?slot=a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var drain struct {
+		TotalActive int64 `json:"totalActive"`
+		Drained     bool  `json:"drained"`
+	}
+	if err := json.NewDecoder(drainResp.Body).Decode(&drain); err != nil {
+		t.Fatal(err)
+	}
+	drainResp.Body.Close()
+	if drain.TotalActive != 1 || drain.Drained {
+		t.Fatalf("expected slot A active=1 drained=false, got %+v", drain)
+	}
+
+	// New connection must go to Slot B.
+	connB, err := net.DialTimeout("tcp", tlsLn.Addr().String(), 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connB.Close()
+	_, _ = connB.Write([]byte("ping"))
+	gotB, err := io.ReadAll(connB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(gotB) != "B:ping" {
+		t.Fatalf("expected B:ping on new connection, got %q", string(gotB))
+	}
+
+	// Existing connection on Slot A must still finish cleanly on A.
+	_, _ = connA.Write([]byte("hello"))
+	gotA, err := io.ReadAll(connA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(gotA) != "A:hello" {
+		t.Fatalf("expected A:hello on existing connection, got %q", string(gotA))
+	}
+	_ = connA.Close()
+
+	deadline := time.Now().Add(1 * time.Second)
+	for {
+		drainResp2, err := http.Get(admin.URL + "/drain?slot=a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.NewDecoder(drainResp2.Body).Decode(&drain); err != nil {
+			drainResp2.Body.Close()
+			t.Fatal(err)
+		}
+		drainResp2.Body.Close()
+		if drain.Drained || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !drain.Drained {
+		t.Fatalf("expected slot A drained after connA closed, got %+v", drain)
+	}
+}
+
+func TestSwitcherRefusesUnhealthyTarget(t *testing.T) {
+	aHTTP, stopA := startHealthServer(t, http.StatusOK)
+	defer stopA()
+	bHTTP, stopB := startHealthServer(t, http.StatusServiceUnavailable)
+	defer stopB()
+	aTLS, stopATLS := startEchoServer(t, "A")
+	defer stopATLS()
+	bTLS, stopBTLS := startEchoServer(t, "B")
+	defer stopBTLS()
+
+	sw, err := newSwitcher(aHTTP, aTLS, bHTTP, bTLS, slotA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sw.switchTo(context.Background(), slotB, false); err == nil {
+		t.Fatal("expected error switching to unhealthy slot B")
+	}
+	if sw.activeSlot().id != slotA {
+		t.Fatalf("expected active slot to remain a, got %s", sw.activeSlot().id)
+	}
+}

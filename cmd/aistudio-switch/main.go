@@ -1,0 +1,326 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
+)
+
+type slotID string
+
+const (
+	slotA slotID = "a"
+	slotB slotID = "b"
+)
+
+type slotState struct {
+	id         slotID
+	httpAddr   string
+	tlsAddr    string
+	httpActive atomic.Int64
+	tlsActive  atomic.Int64
+	totalConns atomic.Int64
+	dialErrors atomic.Int64
+}
+
+type switcher struct {
+	slots      map[slotID]*slotState
+	active     atomic.Pointer[slotState]
+	startedAt  time.Time
+	mu         sync.RWMutex
+	lastSwitch time.Time
+	httpClient *http.Client
+}
+
+func newSwitcher(aHTTP, aTLS, bHTTP, bTLS string, initial slotID) (*switcher, error) {
+	if initial != slotA && initial != slotB {
+		return nil, fmt.Errorf("invalid initial slot %q (must be a or b)", initial)
+	}
+	sa := &slotState{id: slotA, httpAddr: aHTTP, tlsAddr: aTLS}
+	sb := &slotState{id: slotB, httpAddr: bHTTP, tlsAddr: bTLS}
+	s := &switcher{
+		slots:      map[slotID]*slotState{slotA: sa, slotB: sb},
+		startedAt:  time.Now(),
+		httpClient: &http.Client{Timeout: 3 * time.Second},
+	}
+	s.active.Store(s.slots[initial])
+	return s, nil
+}
+
+func (s *switcher) activeSlot() *slotState {
+	return s.active.Load()
+}
+
+func (s *switcher) probeSlot(ctx context.Context, st *slotState) error {
+	healthURL := "http://" + st.httpAddr + "/health"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, healthURL, nil)
+	if err != nil {
+		return fmt.Errorf("build health request: %w", err)
+	}
+	resp, err := s.httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("health check %s failed: %w", healthURL, err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("health check %s returned HTTP %d", healthURL, resp.StatusCode)
+	}
+
+	dialer := net.Dialer{Timeout: 3 * time.Second}
+	conn, err := dialer.DialContext(ctx, "tcp", st.tlsAddr)
+	if err != nil {
+		return fmt.Errorf("tls port %s unreachable: %w", st.tlsAddr, err)
+	}
+	_ = conn.Close()
+	return nil
+}
+
+func (s *switcher) switchTo(ctx context.Context, target slotID, skipHealth bool) error {
+	st, ok := s.slots[target]
+	if !ok {
+		return fmt.Errorf("unknown slot %q", target)
+	}
+	if !skipHealth {
+		if err := s.probeSlot(ctx, st); err != nil {
+			return err
+		}
+	}
+	s.active.Store(st)
+	s.mu.Lock()
+	s.lastSwitch = time.Now()
+	s.mu.Unlock()
+	slog.Info("switched active slot", "slot", string(st.id), "http", st.httpAddr, "tls", st.tlsAddr)
+	return nil
+}
+
+type slotSnapshot struct {
+	HTTPAddr   string `json:"httpAddr"`
+	TLSAddr    string `json:"tlsAddr"`
+	HTTPActive int64  `json:"httpActive"`
+	TLSActive  int64  `json:"tlsActive"`
+	TotalConns int64  `json:"totalConns"`
+	DialErrors int64  `json:"dialErrors"`
+}
+
+type statusSnapshot struct {
+	ActiveSlot string                  `json:"activeSlot"`
+	StartedAt  string                  `json:"startedAt"`
+	LastSwitch string                  `json:"lastSwitch,omitempty"`
+	Slots      map[string]slotSnapshot `json:"slots"`
+}
+
+func (s *switcher) status() statusSnapshot {
+	s.mu.RLock()
+	ls := s.lastSwitch
+	s.mu.RUnlock()
+	snap := statusSnapshot{
+		ActiveSlot: string(s.activeSlot().id),
+		StartedAt:  s.startedAt.UTC().Format(time.RFC3339),
+		Slots:      make(map[string]slotSnapshot, 2),
+	}
+	if !ls.IsZero() {
+		snap.LastSwitch = ls.UTC().Format(time.RFC3339)
+	}
+	for id, st := range s.slots {
+		snap.Slots[string(id)] = slotSnapshot{
+			HTTPAddr:   st.httpAddr,
+			TLSAddr:    st.tlsAddr,
+			HTTPActive: st.httpActive.Load(),
+			TLSActive:  st.tlsActive.Load(),
+			TotalConns: st.totalConns.Load(),
+			DialErrors: st.dialErrors.Load(),
+		}
+	}
+	return snap
+}
+
+func (s *switcher) proxyConn(client net.Conn, isTLS bool) {
+	defer client.Close()
+	st := s.activeSlot()
+	target := st.httpAddr
+	counter := &st.httpActive
+	if isTLS {
+		target = st.tlsAddr
+		counter = &st.tlsActive
+	}
+
+	upstream, err := net.DialTimeout("tcp", target, 5*time.Second)
+	if err != nil {
+		st.dialErrors.Add(1)
+		slog.Warn("upstream dial failed", "slot", string(st.id), "target", target, "error", err)
+		return
+	}
+	defer upstream.Close()
+
+	st.totalConns.Add(1)
+	counter.Add(1)
+	defer counter.Add(-1)
+
+	pipeBidirectional(client, upstream)
+}
+
+func pipeBidirectional(a, b net.Conn) {
+	var wg sync.WaitGroup
+	wg.Add(2)
+	copyHalf := func(dst, src net.Conn) {
+		defer wg.Done()
+		_, _ = io.Copy(dst, src)
+		if cw, ok := dst.(interface{ CloseWrite() error }); ok {
+			_ = cw.CloseWrite()
+		}
+	}
+	go copyHalf(b, a)
+	go copyHalf(a, b)
+	wg.Wait()
+}
+
+func (s *switcher) serveTCP(ctx context.Context, ln net.Listener, isTLS bool) {
+	go func() {
+		<-ctx.Done()
+		_ = ln.Close()
+	}()
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			if ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
+				return
+			}
+			slog.Warn("tcp accept error", "tls", isTLS, "error", err)
+			time.Sleep(10 * time.Millisecond)
+			continue
+		}
+		go s.proxyConn(conn, isTLS)
+	}
+}
+
+func (s *switcher) adminHandler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"status":     "ok",
+			"activeSlot": string(s.activeSlot().id),
+		})
+	})
+	mux.HandleFunc("GET /status", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, s.status())
+	})
+	mux.HandleFunc("GET /drain", func(w http.ResponseWriter, r *http.Request) {
+		id := slotID(strings.ToLower(strings.TrimSpace(r.URL.Query().Get("slot"))))
+		st, ok := s.slots[id]
+		if !ok {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "slot must be a or b"})
+			return
+		}
+		ha := st.httpActive.Load()
+		ta := st.tlsActive.Load()
+		writeJSON(w, http.StatusOK, map[string]any{
+			"slot":        string(id),
+			"httpActive":  ha,
+			"tlsActive":   ta,
+			"totalActive": ha + ta,
+			"drained":     (ha + ta) == 0,
+		})
+	})
+	mux.HandleFunc("POST /switch", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Target     string `json:"target"`
+			SkipHealth bool   `json:"skipHealth"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+			return
+		}
+		target := slotID(strings.ToLower(strings.TrimSpace(req.Target)))
+		if err := s.switchTo(r.Context(), target, req.SkipHealth); err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, s.status())
+	})
+	return mux
+}
+
+func writeJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func main() {
+	httpListen := flag.String("http-listen", "127.0.0.1:2048", "front-end HTTP API/UI listen address")
+	tlsListen := flag.String("tls-listen", ":443", "front-end TCP TLS passthrough listen address")
+	adminListen := flag.String("admin-listen", "127.0.0.1:2049", "loopback admin control listen address")
+	slotAHTTP := flag.String("slot-a-http", "127.0.0.1:2148", "slot A HTTP backend address")
+	slotATLS := flag.String("slot-a-tls", "127.0.0.1:2443", "slot A MITM TLS backend address")
+	slotBHTTP := flag.String("slot-b-http", "127.0.0.1:2149", "slot B HTTP backend address")
+	slotBTLS := flag.String("slot-b-tls", "127.0.0.1:2444", "slot B MITM TLS backend address")
+	initial := flag.String("initial-slot", "a", "initial active slot (a or b)")
+	flag.Parse()
+
+	sw, err := newSwitcher(*slotAHTTP, *slotATLS, *slotBHTTP, *slotBTLS, slotID(strings.ToLower(*initial)))
+	if err != nil {
+		slog.Error("invalid switcher configuration", "error", err)
+		os.Exit(1)
+	}
+
+	httpLn, err := net.Listen("tcp", *httpListen)
+	if err != nil {
+		slog.Error("listen http front-end failed", "addr", *httpListen, "error", err)
+		os.Exit(1)
+	}
+	tlsLn, err := net.Listen("tcp", *tlsListen)
+	if err != nil {
+		_ = httpLn.Close()
+		slog.Error("listen tls front-end failed", "addr", *tlsListen, "error", err)
+		os.Exit(1)
+	}
+	adminLn, err := net.Listen("tcp", *adminListen)
+	if err != nil {
+		_ = httpLn.Close()
+		_ = tlsLn.Close()
+		slog.Error("listen admin failed", "addr", *adminListen, "error", err)
+		os.Exit(1)
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	adminSrv := &http.Server{
+		Handler:           sw.adminHandler(),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+
+	go sw.serveTCP(ctx, httpLn, false)
+	go sw.serveTCP(ctx, tlsLn, true)
+	go func() {
+		if err := adminSrv.Serve(adminLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			slog.Error("admin server error", "error", err)
+			stop()
+		}
+	}()
+
+	slog.Info("aistudio-switch ready",
+		"http", httpLn.Addr().String(),
+		"tls", tlsLn.Addr().String(),
+		"admin", adminLn.Addr().String(),
+		"activeSlot", string(sw.activeSlot().id),
+	)
+
+	<-ctx.Done()
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = adminSrv.Shutdown(shutdownCtx)
+}

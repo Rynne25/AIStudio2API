@@ -473,6 +473,25 @@ func (g *Gateway) handleModelEndpoint(w http.ResponseWriter, r *http.Request, re
 		return
 	}
 
+	if fsEnabled && isSSE {
+		gate := newSSEFailsafeWriter(w, fsOn429)
+		// Disable pre-commit keepalive so a delayed 404/429 does not commit HTTP 200 before fallback.
+		ew := NewEnvelopeWriter(gate, true, false)
+		g.geminiHandler(ew, localReq, res.Model, method)
+		if gate.triggeredFallback() {
+			_ = ew.Finish()
+			g.handlePassthrough(w, r, decoded, res.OriginalModel)
+			return
+		}
+		if err := ew.Finish(); err != nil {
+			g.setLastError(err)
+		}
+		if g.tokenSaver != nil && eventID != "" && ew.CompletionTokens() > 0 {
+			g.tokenSaver.RecordUsage(eventID, ew.CompletionTokens())
+		}
+		return
+	}
+
 	ew := NewEnvelopeWriter(w, isSSE, isSSE)
 	g.geminiHandler(ew, localReq, res.Model, method)
 	if err := ew.Finish(); err != nil {
@@ -675,3 +694,64 @@ func (b *bufferedWriter) copyTo(w http.ResponseWriter) {
 	w.WriteHeader(b.status)
 	_, _ = w.Write(b.buf.Bytes())
 }
+
+// sseFailsafeWriter intercepts pre-commit status codes for SSE streams so 404 (or 429 when enabled)
+// can cleanly fall back to upstream passthrough while HTTP 200 streams immediately with zero buffering.
+type sseFailsafeWriter struct {
+	w         http.ResponseWriter
+	flusher   http.Flusher
+	fallback429 bool
+	header    http.Header
+	committed bool
+	fallback  bool
+}
+
+func newSSEFailsafeWriter(w http.ResponseWriter, fallback429 bool) *sseFailsafeWriter {
+	flusher, _ := w.(http.Flusher)
+	return &sseFailsafeWriter{
+		w:           w,
+		flusher:     flusher,
+		fallback429: fallback429,
+		header:      make(http.Header),
+	}
+}
+
+func (s *sseFailsafeWriter) Header() http.Header { return s.header }
+
+func (s *sseFailsafeWriter) WriteHeader(code int) {
+	if s.committed || s.fallback {
+		return
+	}
+	if code == http.StatusNotFound || (s.fallback429 && code == http.StatusTooManyRequests) {
+		s.fallback = true
+		return
+	}
+	for k, vals := range s.header {
+		for _, v := range vals {
+			s.w.Header().Add(k, v)
+		}
+	}
+	s.w.WriteHeader(code)
+	s.committed = true
+}
+
+func (s *sseFailsafeWriter) Write(p []byte) (int, error) {
+	if s.fallback {
+		return len(p), nil
+	}
+	if !s.committed {
+		s.WriteHeader(http.StatusOK)
+	}
+	return s.w.Write(p)
+}
+
+func (s *sseFailsafeWriter) Flush() {
+	if s.fallback {
+		return
+	}
+	if s.flusher != nil {
+		s.flusher.Flush()
+	}
+}
+
+func (s *sseFailsafeWriter) triggeredFallback() bool { return s.fallback }
