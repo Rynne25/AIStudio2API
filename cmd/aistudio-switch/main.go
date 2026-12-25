@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -43,6 +44,7 @@ type switcher struct {
 	mu         sync.RWMutex
 	lastSwitch time.Time
 	httpClient *http.Client
+	deployer   *autoDeployer
 }
 
 func newSwitcher(aHTTP, aTLS, bHTTP, bTLS string, initial slotID) (*switcher, error) {
@@ -120,6 +122,7 @@ type statusSnapshot struct {
 	StartedAt  string                  `json:"startedAt"`
 	LastSwitch string                  `json:"lastSwitch,omitempty"`
 	Slots      map[string]slotSnapshot `json:"slots"`
+	AutoDeploy *autoDeploySnapshot     `json:"autoDeploy,omitempty"`
 }
 
 func (s *switcher) status() statusSnapshot {
@@ -133,6 +136,10 @@ func (s *switcher) status() statusSnapshot {
 	}
 	if !ls.IsZero() {
 		snap.LastSwitch = ls.UTC().Format(time.RFC3339)
+	}
+	if s.deployer != nil {
+		ds := s.deployer.snapshot()
+		snap.AutoDeploy = &ds
 	}
 	for id, st := range s.slots {
 		snap.Slots[string(id)] = slotSnapshot{
@@ -250,7 +257,37 @@ func (s *switcher) adminHandler() http.Handler {
 		}
 		writeJSON(w, http.StatusOK, s.status())
 	})
+	mux.HandleFunc("POST /deploy", func(w http.ResponseWriter, r *http.Request) {
+		if s.deployer == nil || s.deployer.watchBinary == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "watch-binary not configured"})
+			return
+		}
+		if err := s.deployer.Deploy(r.Context(), s.deployer.watchBinary, ""); err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, s.status())
+	})
 	return mux
+}
+
+func setupLogger(logFile string) func() {
+	if strings.TrimSpace(logFile) == "" {
+		return func() {}
+	}
+	if err := os.MkdirAll(filepath.Dir(logFile), 0o755); err != nil {
+		return func() {}
+	}
+	// Simple size cap (2 MiB) so background switcher logs never bloat disk.
+	if info, err := os.Stat(logFile); err == nil && info.Size() > 2*1024*1024 {
+		_ = os.Rename(logFile, logFile+".1")
+	}
+	f, err := os.OpenFile(logFile, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return func() {}
+	}
+	slog.SetDefault(slog.New(slog.NewTextHandler(f, &slog.HandlerOptions{Level: slog.LevelInfo})))
+	return func() { _ = f.Close() }
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {
@@ -268,12 +305,22 @@ func main() {
 	slotBHTTP := flag.String("slot-b-http", "127.0.0.1:2149", "slot B HTTP backend address")
 	slotBTLS := flag.String("slot-b-tls", "127.0.0.1:2444", "slot B MITM TLS backend address")
 	initial := flag.String("initial-slot", "a", "initial active slot (a or b)")
+	runtimeDir := flag.String("runtime-dir", "", "runtime directory containing aistudio2api-a/b.exe for auto-deploy")
+	watchBinary := flag.String("watch-binary", "", "binary path to watch for automatic zero-downtime blue-green deploy")
+	logFile := flag.String("log-file", "", "optional log file path (for -H windowsgui builds)")
 	flag.Parse()
+
+	closeLog := setupLogger(*logFile)
+	defer closeLog()
 
 	sw, err := newSwitcher(*slotAHTTP, *slotATLS, *slotBHTTP, *slotBTLS, slotID(strings.ToLower(*initial)))
 	if err != nil {
 		slog.Error("invalid switcher configuration", "error", err)
 		os.Exit(1)
+	}
+	if strings.TrimSpace(*runtimeDir) != "" && strings.TrimSpace(*watchBinary) != "" {
+		sw.deployer = newAutoDeployer(sw, *runtimeDir, *watchBinary)
+		sw.deployer.seedBaseline()
 	}
 
 	httpLn, err := net.Listen("tcp", *httpListen)
@@ -305,6 +352,9 @@ func main() {
 
 	go sw.serveTCP(ctx, httpLn, false)
 	go sw.serveTCP(ctx, tlsLn, true)
+	if sw.deployer != nil {
+		go sw.deployer.runWatcher(ctx)
+	}
 	go func() {
 		if err := adminSrv.Serve(adminLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			slog.Error("admin server error", "error", err)

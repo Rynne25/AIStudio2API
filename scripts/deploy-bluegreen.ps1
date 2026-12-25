@@ -51,9 +51,11 @@ function Start-Slot([string]$SlotName, [string]$SourceExe) {
         throw "Slot binary missing: $($cfg.Exe)"
     }
     $cmd = "cmd.exe /s /c `"set LISTEN_ADDR=$($cfg.Http)&& set PREVIEW_LISTEN_ADDR=$($cfg.Preview)&& set ANTIGRAVITY_MITM_ENABLED=true&& set ANTIGRAVITY_MITM_LISTEN=$($cfg.Tls)&& set ANTIGRAVITY_MITM_HOSTS_AUTO=false&& `"$($cfg.Exe)`" -open-ui=false`""
+    $startup = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }
     $res = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
-        CommandLine      = $cmd
-        CurrentDirectory = $RuntimeDir
+        CommandLine               = $cmd
+        CurrentDirectory          = $RuntimeDir
+        ProcessStartupInformation = $startup
     }
     if ($res.ReturnValue -ne 0) {
         throw "Failed to launch slot $SlotName (ReturnValue=$($res.ReturnValue))"
@@ -101,10 +103,12 @@ switch ($Mode) {
             Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
         }
         Start-Sleep -Seconds 1
-        $swCmd = "`"$RuntimeDir\aistudio-switch.exe`" -initial-slot=a -http-listen=127.0.0.1:2048 -tls-listen=:443 -admin-listen=127.0.0.1:2049"
+        $swCmd = "`"$RuntimeDir\aistudio-switch.exe`" -initial-slot=a -http-listen=127.0.0.1:2048 -tls-listen=:443 -admin-listen=127.0.0.1:2049 -runtime-dir=`"$RuntimeDir`" -watch-binary=`"$NewBinary`" -log-file=`"$RuntimeDir\runtime\logs\aistudio-switch.log`""
+        $startup = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }
         $res = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
-            CommandLine      = $swCmd
-            CurrentDirectory = $RuntimeDir
+            CommandLine               = $swCmd
+            CurrentDirectory          = $RuntimeDir
+            ProcessStartupInformation = $startup
         }
         if ($res.ReturnValue -ne 0) { throw "Failed to start switcher: $($res.ReturnValue)" }
 
