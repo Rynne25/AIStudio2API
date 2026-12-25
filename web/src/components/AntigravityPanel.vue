@@ -15,26 +15,34 @@ const emit = defineEmits<{
 
 const { errorText } = useI18n()
 
-const layerOrder = ['COMPACT', 'RTK', 'TOOL_SCHEMA', 'DEDUP', 'PONYTAIL'] as const
-
 const status = ref<AntigravityStatus | null>(null)
 const loading = ref(true)
 const loadError = ref('')
 const busyAction = ref('')
-const importOverwrite = ref(false)
 const savingMITM = ref(false)
 const savingSaver = ref(false)
+const importOverwrite = ref(false)
 const mitmReady = ref(false)
 const saverReady = ref(false)
 
+const layerOrder = ['COMPACT', 'RTK', 'TOOL_SCHEMA', 'DEDUP', 'PONYTAIL'] as const
+const layerLabels: Record<string, string> = {
+  COMPACT: 'Gom ngữ cảnh cũ',
+  RTK: 'Nén đầu ra công cụ',
+  TOOL_SCHEMA: 'Thu gọn lược đồ công cụ',
+  DEDUP: 'Loại trùng lịch sử',
+  PONYTAIL: 'Cắt gọn phản hồi mẫu',
+}
+
 const mitmForm = reactive<AntigravityMITMConfig>({
-  enabled: false,
+  enabled: true,
   listenAddr: ':443',
-  dir: '',
-  hostsAutoManage: false,
-  failsafeEnabled: false,
+  dir: 'runtime/mitm',
+  hostsAutoManage: true,
+  failsafeEnabled: true,
   failsafeOn429: false,
   bypassMode: false,
+  hideNativeModels: false,
   insecureUpstream: false,
 })
 
@@ -45,7 +53,7 @@ const saverForm = reactive<TokenSaverConfig>({
   compactEnabled: true,
   toolDedupEnabled: true,
   toolDedupMode: 'cache-safe',
-  ponytailEnabled: true,
+  ponytailEnabled: false,
   ponytailLevel: 'full',
   shortCallSkipEnabled: false,
   shortCallMinChars: 1500,
@@ -60,28 +68,42 @@ const saverForm = reactive<TokenSaverConfig>({
   injectCodemodeHint: true,
 })
 
-const nf = new Intl.NumberFormat()
+const nf = new Intl.NumberFormat('vi-VN')
 
 const gatewayRunning = computed(() => Boolean(status.value?.gateway.running))
 const hostsState = computed(() => {
   const gw = status.value?.gateway
   if (!gw) return { label: '—', tone: 'text-gray-400 border-line bg-raised' }
   if (gw.managedHosts)
-    return { label: 'Managed', tone: 'text-green-300 border-green-500/40 bg-green-500/10' }
+    return { label: 'Tự quản lý', tone: 'text-emerald-300 border-emerald-400/35 bg-emerald-500/12' }
   if (gw.externalHosts)
-    return { label: 'External 9Router', tone: 'text-amber-300 border-amber-500/40 bg-amber-500/10' }
-  return { label: 'Clean', tone: 'text-gray-300 border-line bg-raised' }
+    return { label: '9Router bên ngoài', tone: 'text-amber-300 border-amber-400/35 bg-amber-500/12' }
+  return { label: 'Chưa ghi', tone: 'text-gray-300 border-line bg-raised' }
+})
+
+const autoUpdateInfo = computed(() => status.value?.system?.autoUpdate)
+const autoStartInfo = computed(() => status.value?.system?.autoStart)
+
+const maxLayerSaved = computed(() => {
+  let max = 1
+  for (const name of layerOrder) {
+    const val = status.value?.stats.byLayer?.[name]?.tokensSaved ?? 0
+    if (val > max) max = val
+  }
+  return max
 })
 
 const layerRows = computed(() =>
   layerOrder.map((name) => {
     const agg = status.value?.stats.byLayer?.[name]
+    const tokensSaved = agg?.tokensSaved ?? 0
     return {
       name,
+      label: layerLabels[name] ?? name,
       requests: agg?.requests ?? 0,
       hits: agg?.hits ?? 0,
-      tokensSaved: agg?.tokensSaved ?? 0,
-      bytesSaved: agg?.bytesSaved ?? 0,
+      tokensSaved,
+      barPct: Math.min(100, Math.round((tokensSaved / maxLayerSaved.value) * 100)),
     }
   }),
 )
@@ -105,7 +127,14 @@ function applyStatus(next: AntigravityStatus, resetForms = false): void {
 }
 
 function formatNum(value: number | undefined): string {
-  return nf.format(value ?? 0)
+  return nf.format(Math.round(value ?? 0))
+}
+
+function formatCompact(value: number | undefined): string {
+  const n = value ?? 0
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`
+  return nf.format(Math.round(n))
 }
 
 function formatPct(value: number | undefined): string {
@@ -114,15 +143,14 @@ function formatPct(value: number | undefined): string {
 
 function formatTime(ts: string): string {
   const d = new Date(ts)
-  return Number.isNaN(d.getTime()) ? ts : d.toLocaleTimeString()
+  return Number.isNaN(d.getTime()) ? ts : d.toLocaleTimeString('vi-VN')
 }
 
 async function refresh(resetForms = false): Promise<void> {
   if (!status.value) loading.value = true
+  loadError.value = ''
   try {
-    const next = await api.antigravityStatus()
-    applyStatus(next, resetForms)
-    loadError.value = ''
+    applyStatus(await api.antigravityStatus(), resetForms)
   } catch (reason) {
     loadError.value = errorText(reason)
   } finally {
@@ -133,13 +161,13 @@ async function refresh(resetForms = false): Promise<void> {
 async function runAction(
   name: string,
   fn: () => Promise<string>,
-  after?: 'refresh' | 'none',
+  mode: 'none' | 'refresh' = 'refresh',
 ): Promise<void> {
   busyAction.value = name
   try {
     const message = await fn()
-    if (after === 'refresh') await refresh(false)
     emit('notice', message, 'success')
+    if (mode === 'refresh') await refresh(false)
   } catch (reason) {
     emit('notice', errorText(reason), 'error')
   } finally {
@@ -147,92 +175,65 @@ async function runAction(
   }
 }
 
-async function startMITM(): Promise<void> {
-  await runAction(
+const startMITM = () =>
+  runAction(
     'start',
     async () => {
       applyStatus(await api.startAntigravityMITM(), false)
-      return 'Đã khởi động MITM gateway.'
+      return 'Đã khởi động cổng MITM.'
     },
     'none',
   )
-}
 
-async function stopMITM(): Promise<void> {
-  await runAction(
+const stopMITM = () =>
+  runAction(
     'stop',
     async () => {
       applyStatus(await api.stopAntigravityMITM(), false)
-      return 'Đã dừng MITM gateway.'
+      return 'Đã dừng cổng MITM.'
     },
     'none',
   )
-}
 
-async function reloadMITM(): Promise<void> {
-  await runAction(
-    'reload',
-    async () => {
-      await api.reloadAntigravityMITM()
-      return 'Đã tải lại ánh xạ MITM.'
-    },
-    'refresh',
-  )
-}
+const reloadMITM = () =>
+  runAction('reload', async () => {
+    await api.reloadAntigravityMITM()
+    return 'Đã tải lại ánh xạ mô hình.'
+  })
 
-async function importFrom9Router(): Promise<void> {
-  await runAction(
-    'import',
-    async () => {
-      const res = await api.importAntigravity9Router(importOverwrite.value)
-      return `Import xong: chép ${res.copied.length}, bỏ qua ${res.skipped.length}, thiếu ${res.missing.length}.`
-    },
-    'refresh',
-  )
-}
+const importFrom9Router = () =>
+  runAction('import', async () => {
+    const res = await api.importAntigravity9Router(importOverwrite.value)
+    return `Đã nhập từ 9Router: chép ${res.copied.length}, bỏ qua ${res.skipped.length}, thiếu ${res.missing.length}.`
+  })
 
-async function applyHosts(): Promise<void> {
-  await runAction(
-    'hostsApply',
-    async () => {
-      const res = await api.applyAntigravityHosts(false)
-      if (res.externalEntries && !res.managedActive) {
-        return 'Phát hiện mục hosts từ 9Router, giữ nguyên để tránh xung đột.'
-      }
-      return 'Đã áp dụng hosts MITM.'
-    },
-    'refresh',
-  )
-}
+const applyHosts = () =>
+  runAction('hostsApply', async () => {
+    const res = await api.applyAntigravityHosts(false)
+    if (res.externalEntries && !res.managedActive) {
+      return 'Phát hiện mục hosts của 9Router bên ngoài, giữ nguyên để tránh xung đột.'
+    }
+    return 'Đã áp dụng cấu hình hosts.'
+  })
 
-async function removeHosts(): Promise<void> {
-  await runAction(
-    'hostsRemove',
-    async () => {
-      await api.removeAntigravityHosts()
-      return 'Đã gỡ mục hosts do AIStudio2API quản lý.'
-    },
-    'refresh',
-  )
-}
+const removeHosts = () =>
+  runAction('hostsRemove', async () => {
+    await api.removeAntigravityHosts()
+    return 'Đã gỡ mục hosts do AIStudio2API quản lý.'
+  })
 
-async function trustCA(): Promise<void> {
-  await runAction(
-    'trustCA',
-    async () => {
-      await api.trustAntigravityCA()
-      return 'Đã thêm chứng chỉ CA vào kho tin cậy.'
-    },
-    'refresh',
-  )
-}
+const trustCA = () =>
+  runAction('trustCA', async () => {
+    await api.trustAntigravityCA()
+    return 'Đã tin cậy chứng chỉ gốc Root CA.'
+  })
 
 async function saveMITM(): Promise<void> {
   savingMITM.value = true
   try {
     const next = await api.updateAntigravityMITM({ ...mitmForm })
     applyStatus(next, true)
-    emit('notice', 'Đã lưu cấu hình MITM.', 'success')
+    emit('notice', 'Đã lưu cấu hình cổng MITM.', 'success')
   } catch (reason) {
     emit('notice', errorText(reason), 'error')
   } finally {
@@ -240,13 +241,79 @@ async function saveMITM(): Promise<void> {
   }
 }
 
+async function toggleHideNativeModels(enabled: boolean): Promise<void> {
+  mitmForm.hideNativeModels = enabled
+  busyAction.value = 'hideNative'
+  try {
+    const next = await api.updateAntigravityMITM({ ...mitmForm })
+    applyStatus(next, true)
+    emit(
+      'notice',
+      enabled
+        ? 'Đã ẩn mô hình gốc Antigravity. Nhấn nút làm mới danh sách trong Antigravity để áp dụng.'
+        : 'Đã hiện lại mô hình gốc Antigravity.',
+      'success',
+    )
+  } catch (reason) {
+    mitmForm.hideNativeModels = !enabled
+    emit('notice', errorText(reason), 'error')
+  } finally {
+    busyAction.value = ''
+  }
+}
+
+async function toggleAutoUpdate(enabled: boolean): Promise<void> {
+  busyAction.value = 'autoUpdate'
+  try {
+    const res = await api.setAntigravityAutoUpdate(enabled)
+    if (status.value?.system) status.value.system.autoUpdate = res
+    emit('notice', enabled ? 'Đã bật tự động cập nhật Blue-Green.' : 'Đã tạm tắt tự động cập nhật.', 'success')
+  } catch (reason) {
+    emit('notice', errorText(reason), 'error')
+  } finally {
+    busyAction.value = ''
+  }
+}
+
+async function triggerDeploy(): Promise<void> {
+  busyAction.value = 'deploy'
+  try {
+    const res = await api.triggerAntigravityDeploy()
+    if (status.value?.system) status.value.system.autoUpdate = res
+    emit('notice', `Đã chuyển đổi không gián đoạn sang slot ${res.activeSlot?.toUpperCase() || ''}.`, 'success')
+  } catch (reason) {
+    emit('notice', errorText(reason), 'error')
+  } finally {
+    busyAction.value = ''
+  }
+}
+
+async function toggleAutoStart(enabled: boolean): Promise<void> {
+  busyAction.value = 'autoStart'
+  try {
+    const res = await api.setAntigravityAutoStart(enabled)
+    if (status.value?.system) status.value.system.autoStart = res
+    emit(
+      'notice',
+      enabled
+        ? 'Đã bật tự chạy khi mở Windows với quyền Admin.'
+        : 'Đã tắt tự chạy cùng Windows.',
+      'success',
+    )
+  } catch (reason) {
+    emit('notice', errorText(reason), 'error')
+  } finally {
+    busyAction.value = ''
+  }
+}
+
 async function saveTokenSaver(): Promise<void> {
   savingSaver.value = true
   try {
-    const updated = await api.updateTokenSaverConfig({ ...saverForm })
-    syncSaverForm(updated)
-    if (status.value) status.value.tokenSaver = updated
-    emit('notice', 'Đã lưu cấu hình Token Saver.', 'success')
+    const next = await api.updateTokenSaverConfig({ ...saverForm })
+    syncSaverForm(next)
+    if (status.value) status.value.tokenSaver = next
+    emit('notice', 'Đã lưu cấu hình nén Token Saver.', 'success')
   } catch (reason) {
     emit('notice', errorText(reason), 'error')
   } finally {
@@ -254,146 +321,242 @@ async function saveTokenSaver(): Promise<void> {
   }
 }
 
-onMounted(() => {
-  void refresh(true)
-})
-onActivated(() => {
-  void refresh(false)
-})
+onMounted(() => void refresh(true))
+onActivated(() => void refresh(false))
 </script>
 
 <template>
-  <section class="flex min-h-0 flex-1 flex-col overflow-auto [scrollbar-gutter:stable]">
-    <header class="page-x flex flex-wrap items-center gap-3 border-b border-line py-4">
-      <div class="min-w-0 flex-1">
-        <h2 class="text-xl font-semibold text-white">Antigravity MITM &amp; Token Saver</h2>
-        <p class="mt-1 text-sm text-gray-500">
-          Quản lý cổng MITM nội bộ, hosts/CA và thống kê tiết kiệm token trực tiếp.
-        </p>
-      </div>
-      <button
-        type="button"
-        class="flex shrink-0 items-center gap-1.5 rounded border border-line bg-raised px-3 py-1.5 text-xs font-medium text-gray-200 transition hover:bg-line disabled:opacity-50"
-        :disabled="loading || busyAction !== ''"
-        @click="refresh(false)"
+  <section class="panel-scroll h-full flex-1">
+    <div class="page-x mx-auto flex max-w-6xl flex-col gap-5 py-6">
+      <!-- Top Glass Header -->
+      <header
+        class="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-line bg-panel px-5 py-4"
       >
-        <UiIcon :name="loading ? 'spinner' : 'refresh'" :size="14" />
-        Làm mới
-      </button>
-    </header>
-
-    <div class="page-x flex flex-col gap-4 py-4 md:py-6">
-      <p
-        v-if="loadError"
-        role="alert"
-        class="rounded border border-red-500/40 bg-red-500/10 p-3 text-sm break-words text-red-300"
-      >
-        {{ loadError }}
-      </p>
-
-      <div v-if="loading && !status" class="rounded-lg border border-line bg-panel p-6 text-sm text-gray-500">
-        Đang tải trạng thái Antigravity...
-      </div>
-
-      <template v-else-if="status">
-        <!-- MITM Gateway status & actions -->
-        <article class="rounded-lg border border-line bg-panel p-4">
-          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
-            <div class="flex items-center gap-2">
-              <UiIcon name="security" :size="16" class="text-blue-400" />
-              <h3 class="text-sm font-semibold text-white">MITM Gateway</h3>
-            </div>
+        <div class="flex min-w-0 flex-col gap-1">
+          <div class="flex flex-wrap items-center gap-2.5">
+            <h2 class="text-lg font-semibold tracking-tight text-white">Cổng Antigravity &amp; Token Saver</h2>
             <span
-              class="inline-flex items-center gap-1.5 rounded border px-2 py-0.5 font-mono text-xs font-semibold"
+              class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium"
               :class="
                 gatewayRunning
-                  ? 'border-green-500/40 bg-green-500/10 text-green-300'
-                  : 'border-line bg-raised text-gray-400'
+                  ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-300'
+                  : 'border-rose-400/35 bg-rose-500/12 text-rose-300'
               "
             >
               <span
-                class="size-1.5 rounded-full"
-                :class="gatewayRunning ? 'bg-green-400' : 'bg-gray-500'"
-              />
-              {{ gatewayRunning ? 'Running' : 'Stopped' }}
+                class="h-1.5 w-1.5 rounded-full"
+                :class="
+                  gatewayRunning
+                    ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]'
+                    : 'bg-rose-400 shadow-[0_0_8px_#fb7185]'
+                "
+              ></span>
+              {{ gatewayRunning ? `Đang chạy · ${status?.gateway.listenAddr || ':443'}` : 'Đã dừng' }}
+            </span>
+            <span
+              v-if="autoUpdateInfo?.activeSlot"
+              class="rounded-full border border-indigo-400/35 bg-indigo-500/15 px-2.5 py-0.5 font-mono text-xs text-indigo-200"
+            >
+              Slot {{ autoUpdateInfo.activeSlot.toUpperCase() }}
             </span>
           </div>
-
-          <dl class="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div class="rounded border border-line bg-canvas px-3 py-2">
-              <dt class="text-xs text-gray-500">Listen addr</dt>
-              <dd class="mt-0.5 font-mono text-sm text-white">
-                {{ status.gateway.listenAddr || mitmForm.listenAddr || ':443' }}
-              </dd>
-            </div>
-            <div class="rounded border border-line bg-canvas px-3 py-2">
-              <dt class="text-xs text-gray-500">Hosts status</dt>
-              <dd class="mt-1">
-                <span class="rounded border px-1.5 py-0.5 text-xs font-medium" :class="hostsState.tone">
-                  {{ hostsState.label }}
-                </span>
-              </dd>
-            </div>
-            <div class="rounded border border-line bg-canvas px-3 py-2">
-              <dt class="text-xs text-gray-500">Requests (local / pass / err)</dt>
-              <dd class="mt-0.5 font-mono text-sm text-gray-200 tabular-nums">
-                {{ formatNum(status.gateway.localRequests) }} /
-                {{ formatNum(status.gateway.passthroughRequests) }} /
-                {{ formatNum(status.gateway.errors) }}
-              </dd>
-            </div>
-            <div class="rounded border border-line bg-canvas px-3 py-2">
-              <dt class="text-xs text-gray-500">CA certificate</dt>
-              <dd class="mt-0.5 truncate font-mono text-xs text-gray-300" :title="status.gateway.caCertPath">
-                {{ status.gateway.caCertPath || '—' }}
-                <span
-                  class="ml-1 text-xs"
-                  :class="status.caExists ? 'text-green-400' : 'text-amber-400'"
-                >
-                  {{ status.caExists ? '(OK)' : '(Thiếu)' }}
-                </span>
-              </dd>
-            </div>
-          </dl>
-
-          <p
-            v-if="status.gateway.lastError"
-            class="mt-3 rounded border border-amber-500/40 bg-amber-500/10 px-3 py-2 font-mono text-xs break-words text-amber-200"
-          >
-            {{ status.gateway.lastError }}
+          <p class="text-xs text-gray-400">
+            Cổng MITM HTTPS nội bộ, nén token 5 tầng và tự động hóa triển khai Blue-Green không gián đoạn.
           </p>
+        </div>
+        <button
+          type="button"
+          class="glass-btn flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-gray-200 transition disabled:opacity-50"
+          :disabled="loading || busyAction !== ''"
+          @click="refresh(false)"
+        >
+          <UiIcon :name="loading ? 'spinner' : 'refresh'" :size="13" />
+          Làm mới
+        </button>
+      </header>
 
-          <div class="mt-4 flex flex-wrap items-center gap-2">
+      <div
+        v-if="loadError"
+        class="rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-200"
+      >
+        {{ loadError }}
+      </div>
+
+      <template v-if="status">
+        <!-- 4-Card Hero KPI Glass Row -->
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <article class="rounded-xl border border-line bg-panel p-4">
+            <p class="text-xs text-gray-400">Tổng request qua cổng</p>
+            <p class="mt-2 font-mono text-2xl font-semibold text-white tabular-nums">
+              {{ formatNum(status.stats.totalRequests) }}
+            </p>
+            <p class="mt-1 font-mono text-xs text-gray-400 tabular-nums">
+              Nội bộ {{ formatNum(status.gateway.localRequests) }} · Chuyển tiếp
+              {{ formatNum(status.gateway.passthroughRequests) }}
+            </p>
+          </article>
+
+          <article class="rounded-xl border border-line bg-panel p-4">
+            <p class="text-xs text-gray-400">Token đầu vào tiết kiệm</p>
+            <p class="mt-2 font-mono text-2xl font-semibold text-emerald-300 tabular-nums">
+              {{ formatCompact(status.stats.totalTokensSaved) }}
+            </p>
+            <p class="mt-1 font-mono text-xs text-gray-400 tabular-nums">
+              {{ formatCompact(status.stats.totalTokensBefore) }} →
+              {{ formatCompact(status.stats.totalTokensAfter) }}
+            </p>
+          </article>
+
+          <article class="rounded-xl border border-line bg-panel p-4">
+            <p class="text-xs text-gray-400">Tỉ lệ tiết kiệm</p>
+            <p class="kpi-accent-gradient mt-2 font-mono text-2xl font-semibold tabular-nums">
+              {{ formatPct(status.stats.savedPct) }}
+            </p>
+            <p class="mt-1 text-xs text-gray-400">
+              {{ status.gateway.errors > 0 ? `${formatNum(status.gateway.errors)} lỗi cổng` : 'Ổn định, 0 lỗi' }}
+            </p>
+          </article>
+
+          <article class="rounded-xl border border-line bg-panel p-4">
+            <p class="text-xs text-gray-400">Token đầu ra giảm</p>
+            <p class="mt-2 font-mono text-2xl font-semibold text-sky-300 tabular-nums">
+              {{ formatCompact(status.stats.totalOutputTokensSaved) }}
+            </p>
+            <p class="mt-1 flex items-center gap-1.5 text-xs">
+              <span class="rounded border px-1.5 py-0.5 text-[11px]" :class="hostsState.tone">
+                Hosts: {{ hostsState.label }}
+              </span>
+              <span :class="status.caExists ? 'text-emerald-300' : 'text-amber-300'">
+                {{ status.caExists ? 'CA OK' : 'Thiếu CA' }}
+              </span>
+            </p>
+          </article>
+        </div>
+
+        <!-- System Automation & Model Visibility Controls -->
+        <article class="rounded-xl border border-line bg-panel p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
+            <div>
+              <h3 class="text-sm font-semibold text-white">Tự động hóa &amp; hiển thị mô hình</h3>
+              <p class="mt-0.5 text-xs text-gray-400">
+                Cập nhật không rớt chat, khởi động cùng Windows quyền Admin và làm gọn danh sách mô hình.
+              </p>
+            </div>
             <button
               type="button"
-              class="flex items-center gap-1.5 rounded bg-green-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-green-500 disabled:opacity-50"
+              class="glass-btn-primary flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold text-white transition disabled:opacity-50"
+              :disabled="busyAction !== '' || !autoUpdateInfo?.supported"
+              @click="triggerDeploy"
+            >
+              <UiIcon :name="busyAction === 'deploy' ? 'spinner' : 'refresh'" :size="13" />
+              Cập nhật Blue-Green ngay
+            </button>
+          </div>
+
+          <div class="mt-4 grid gap-3 md:grid-cols-3">
+            <!-- Toggle 1: Auto Blue-Green Update -->
+            <div class="glass-sub flex items-start justify-between gap-3 rounded-lg border border-line p-3.5">
+              <div class="min-w-0">
+                <label for="ag-sys-autoupdate" class="block text-sm font-medium text-white">
+                  Tự động cập nhật Blue-Green
+                </label>
+                <p class="mt-1 text-xs text-gray-400">
+                  {{
+                    autoUpdateInfo?.supported
+                      ? `Đang canh bản build mới · Slot ${autoUpdateInfo.activeSlot?.toUpperCase() || '?'}`
+                      : 'Không kết nối được aistudio-switch (:2049)'
+                  }}
+                </p>
+                <p v-if="autoUpdateInfo?.lastDeployAt" class="mt-1 font-mono text-[11px] text-gray-500">
+                  Lần cuối: {{ formatTime(autoUpdateInfo.lastDeployAt) }}
+                </p>
+              </div>
+              <UiSwitch
+                id="ag-sys-autoupdate"
+                :model-value="Boolean(autoUpdateInfo?.enabled)"
+                :disabled="busyAction !== ''"
+                @update:model-value="toggleAutoUpdate"
+              />
+            </div>
+
+            <!-- Toggle 2: Windows Auto-Start as Admin -->
+            <div class="glass-sub flex items-start justify-between gap-3 rounded-lg border border-line p-3.5">
+              <div class="min-w-0">
+                <label for="ag-sys-autostart" class="block text-sm font-medium text-white">
+                  Tự chạy cùng Windows (Admin)
+                </label>
+                <p class="mt-1 text-xs text-gray-400">
+                  {{
+                    autoStartInfo?.supported
+                      ? autoStartInfo.elevated
+                        ? `Task ${autoStartInfo.taskName} · RunLevel Highest`
+                        : `Task ${autoStartInfo.taskName} · Sẽ cấp quyền Admin`
+                      : 'Chỉ hỗ trợ trên Windows'
+                  }}
+                </p>
+                <p v-if="autoStartInfo?.error" class="mt-1 text-[11px] text-amber-300">
+                  {{ autoStartInfo.error }}
+                </p>
+              </div>
+              <UiSwitch
+                id="ag-sys-autostart"
+                :model-value="Boolean(autoStartInfo?.enabled)"
+                :disabled="busyAction !== '' || !autoStartInfo?.supported"
+                @update:model-value="toggleAutoStart"
+              />
+            </div>
+
+            <!-- Toggle 3: Hide Native Antigravity Models -->
+            <div class="glass-sub flex items-start justify-between gap-3 rounded-lg border border-line p-3.5">
+              <div class="min-w-0">
+                <label for="ag-sys-hidenative" class="block text-sm font-medium text-white">
+                  Ẩn model gốc Antigravity
+                </label>
+                <p class="mt-1 text-xs text-gray-400">
+                  Chỉ giữ lại các model có nhãn AIStudio trong menu chọn mô hình cho gọn.
+                </p>
+              </div>
+              <UiSwitch
+                id="ag-sys-hidenative"
+                :model-value="mitmForm.hideNativeModels"
+                :disabled="busyAction !== ''"
+                @update:model-value="toggleHideNativeModels"
+              />
+            </div>
+          </div>
+
+          <!-- Gateway Quick Actions -->
+          <div class="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+            <button
+              type="button"
+              class="flex items-center gap-1.5 rounded-lg border border-emerald-400/35 bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/30 disabled:opacity-45"
               :disabled="gatewayRunning || busyAction !== ''"
               @click="startMITM"
             >
               <UiIcon :name="busyAction === 'start' ? 'spinner' : 'play'" :size="13" />
-              Start
+              Khởi động cổng
             </button>
             <button
               type="button"
-              class="flex items-center gap-1.5 rounded bg-red-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-red-500 disabled:opacity-50"
+              class="flex items-center gap-1.5 rounded-lg border border-rose-400/35 bg-rose-500/20 px-3 py-1.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/30 disabled:opacity-45"
               :disabled="!gatewayRunning || busyAction !== ''"
               @click="stopMITM"
             >
               <UiIcon :name="busyAction === 'stop' ? 'spinner' : 'stop'" :size="13" />
-              Stop
+              Dừng cổng
             </button>
             <button
               type="button"
-              class="flex items-center gap-1.5 rounded border border-line bg-raised px-3 py-1.5 text-xs font-medium text-gray-200 transition hover:bg-line disabled:opacity-50"
+              class="glass-btn flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-gray-200 transition disabled:opacity-45"
               :disabled="busyAction !== ''"
               @click="reloadMITM"
             >
               <UiIcon :name="busyAction === 'reload' ? 'spinner' : 'refresh'" :size="13" />
-              Reload mappings
+              Tải lại ánh xạ
             </button>
             <button
               type="button"
-              class="flex items-center gap-1.5 rounded border border-line bg-raised px-3 py-1.5 text-xs font-medium text-gray-200 transition hover:bg-line disabled:opacity-50"
+              class="glass-btn flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-gray-200 transition disabled:opacity-45"
               :disabled="busyAction !== ''"
               @click="trustCA"
             >
@@ -402,7 +565,7 @@ onActivated(() => {
             </button>
             <button
               type="button"
-              class="flex items-center gap-1.5 rounded border border-line bg-raised px-3 py-1.5 text-xs font-medium text-gray-200 transition hover:bg-line disabled:opacity-50"
+              class="glass-btn flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-gray-200 transition disabled:opacity-45"
               :disabled="busyAction !== ''"
               @click="applyHosts"
             >
@@ -411,7 +574,7 @@ onActivated(() => {
             </button>
             <button
               type="button"
-              class="flex items-center gap-1.5 rounded border border-line bg-raised px-3 py-1.5 text-xs font-medium text-gray-200 transition hover:bg-line disabled:opacity-50"
+              class="glass-btn flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-gray-200 transition disabled:opacity-45"
               :disabled="busyAction !== ''"
               @click="removeHosts"
             >
@@ -420,33 +583,37 @@ onActivated(() => {
             </button>
             <div class="ml-auto flex flex-wrap items-center gap-2">
               <label class="flex cursor-pointer items-center gap-1.5 text-xs text-gray-400">
-                <input v-model="importOverwrite" type="checkbox" />
+                <input v-model="importOverwrite" type="checkbox" class="accent-indigo-500" />
                 Ghi đè
               </label>
               <button
                 type="button"
-                class="flex items-center gap-1.5 rounded border border-line bg-raised px-3 py-1.5 text-xs font-medium text-gray-200 transition hover:bg-line disabled:opacity-50"
+                class="glass-btn flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-gray-200 transition disabled:opacity-45"
                 :disabled="busyAction !== ''"
                 @click="importFrom9Router"
               >
-                <UiIcon
-                  :name="busyAction === 'import' ? 'spinner' : 'importAccounts'"
-                  :size="13"
-                />
-                Import từ 9Router
+                <UiIcon :name="busyAction === 'import' ? 'spinner' : 'download'" :size="13" />
+                Nhập từ 9Router
               </button>
             </div>
           </div>
+
+          <p
+            v-if="status.gateway.lastError"
+            class="mt-3 rounded-lg border border-amber-400/35 bg-amber-500/10 px-3 py-2 font-mono text-xs break-words text-amber-200"
+          >
+            {{ status.gateway.lastError }}
+          </p>
         </article>
 
-        <!-- MITM config & Token Saver stats -->
+        <!-- MITM Config & Token Saver Breakdown -->
         <div class="grid gap-4 lg:grid-cols-2">
-          <article class="rounded-lg border border-line bg-panel p-4">
+          <article class="rounded-xl border border-line bg-panel p-5">
             <div class="flex items-center justify-between gap-2 border-b border-line pb-3">
-              <h3 class="text-sm font-semibold text-white">Cấu hình MITM</h3>
+              <h3 class="text-sm font-semibold text-white">Cấu hình cổng MITM</h3>
               <button
                 type="button"
-                class="flex items-center gap-1.5 rounded bg-blue-600 px-3 py-1 text-xs font-semibold text-white transition hover:bg-blue-500 disabled:opacity-50"
+                class="glass-btn-primary flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold text-white transition disabled:opacity-50"
                 :disabled="savingMITM"
                 @click="saveMITM"
               >
@@ -455,119 +622,90 @@ onActivated(() => {
               </button>
             </div>
 
+            <div class="mt-3 grid gap-3 sm:grid-cols-2">
+              <label class="block">
+                <span class="mb-1 block text-xs text-gray-400">Địa chỉ lắng nghe</span>
+                <input
+                  v-model="mitmForm.listenAddr"
+                  type="text"
+                  class="glass-sub w-full rounded-lg border border-line px-2.5 py-1.5 font-mono text-xs text-white"
+                />
+              </label>
+              <label class="block">
+                <span class="mb-1 block text-xs text-gray-400">Thư mục dữ liệu MITM</span>
+                <input
+                  v-model="mitmForm.dir"
+                  type="text"
+                  class="glass-sub w-full rounded-lg border border-line px-2.5 py-1.5 font-mono text-xs text-white"
+                />
+              </label>
+            </div>
+
             <div class="mt-3 flex flex-col divide-y divide-line">
               <div class="flex items-center justify-between gap-3 py-2.5">
-                <label for="ag-mitm-enabled" class="text-sm text-gray-200">Bật MITM gateway</label>
+                <label for="ag-mitm-enabled" class="text-sm text-gray-200">Bật cổng MITM</label>
                 <UiSwitch id="ag-mitm-enabled" v-model="mitmForm.enabled" />
               </div>
               <div class="flex items-center justify-between gap-3 py-2.5">
-                <label for="ag-mitm-addr" class="text-sm text-gray-200">Listen addr</label>
-                <input
-                  id="ag-mitm-addr"
-                  v-model="mitmForm.listenAddr"
-                  type="text"
-                  placeholder=":443"
-                  class="w-40 rounded border border-line bg-canvas px-2.5 py-1 font-mono text-xs text-gray-200 focus:border-blue-500 focus:outline-none"
-                />
-              </div>
-              <div class="flex items-center justify-between gap-3 py-2.5">
-                <label for="ag-mitm-hosts" class="text-sm text-gray-200">hostsAutoManage</label>
+                <label for="ag-mitm-hosts" class="text-sm text-gray-200">Tự động cập nhật hosts</label>
                 <UiSwitch id="ag-mitm-hosts" v-model="mitmForm.hostsAutoManage" />
               </div>
               <div class="flex items-center justify-between gap-3 py-2.5">
-                <label for="ag-mitm-failsafe" class="text-sm text-gray-200">failsafeEnabled</label>
+                <label for="ag-mitm-failsafe" class="text-sm text-gray-200">Dự phòng khi lỗi (failsafe)</label>
                 <UiSwitch id="ag-mitm-failsafe" v-model="mitmForm.failsafeEnabled" />
               </div>
               <div class="flex items-center justify-between gap-3 py-2.5">
-                <label for="ag-mitm-failsafe429" class="text-sm text-gray-200">failsafeOn429</label>
-                <UiSwitch id="ag-mitm-failsafe429" v-model="mitmForm.failsafeOn429" />
+                <label for="ag-mitm-429" class="text-sm text-gray-200">Chuyển dự phòng khi gặp 429</label>
+                <UiSwitch id="ag-mitm-429" v-model="mitmForm.failsafeOn429" />
               </div>
               <div class="flex items-center justify-between gap-3 py-2.5">
-                <label for="ag-mitm-bypass" class="text-sm text-gray-200">bypassMode</label>
+                <label for="ag-mitm-bypass" class="text-sm text-gray-200">Chế độ chuyển thẳng (bypass)</label>
                 <UiSwitch id="ag-mitm-bypass" v-model="mitmForm.bypassMode" />
               </div>
               <div class="flex items-center justify-between gap-3 py-2.5">
-                <label for="ag-mitm-insecure" class="text-sm text-gray-200">insecureUpstream</label>
+                <label for="ag-mitm-insecure" class="text-sm text-gray-200">Bỏ kiểm tra TLS upstream</label>
                 <UiSwitch id="ag-mitm-insecure" v-model="mitmForm.insecureUpstream" />
               </div>
             </div>
           </article>
 
-          <!-- Token Saver stats & breakdown -->
-          <article class="flex flex-col rounded-lg border border-line bg-panel p-4">
-            <div class="flex items-center justify-between gap-2 border-b border-line pb-3">
-              <div class="flex items-center gap-2">
-                <UiIcon name="tokens" :size="16" class="text-green-400" />
-                <h3 class="text-sm font-semibold text-white">Token Saver</h3>
-              </div>
-              <span
-                class="rounded border border-green-500/40 bg-green-500/10 px-2 py-0.5 font-mono text-xs font-semibold text-green-300 tabular-nums"
-              >
-                -{{ formatPct(status.stats.savedPct) }}
-              </span>
+          <article class="rounded-xl border border-line bg-panel p-5">
+            <div class="border-b border-line pb-3">
+              <h3 class="text-sm font-semibold text-white">Hiệu quả theo từng tầng nén</h3>
+              <p class="mt-0.5 text-xs text-gray-400">
+                Tổng hợp số lần kích hoạt và token tiết kiệm thực tế qua 5 tầng Token Saver.
+              </p>
             </div>
 
-            <dl class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <div class="rounded border border-line bg-canvas px-3 py-2">
-                <dt class="text-xs text-gray-500">Requests</dt>
-                <dd class="mt-0.5 font-mono text-base font-semibold text-white tabular-nums">
-                  {{ formatNum(status.stats.totalRequests) }}
-                </dd>
+            <div class="mt-4 flex flex-col gap-3.5">
+              <div v-for="row in layerRows" :key="row.name" class="space-y-1.5">
+                <div class="flex items-baseline justify-between gap-2 text-xs">
+                  <div class="flex items-center gap-2">
+                    <span class="font-mono font-semibold text-indigo-200">{{ row.name }}</span>
+                    <span class="text-gray-400">{{ row.label }}</span>
+                  </div>
+                  <span class="font-mono text-emerald-300 tabular-nums">
+                    -{{ formatCompact(row.tokensSaved) }} ({{ formatNum(row.hits) }}/{{ formatNum(row.requests) }})
+                  </span>
+                </div>
+                <div class="bar-track h-2 w-full overflow-hidden rounded-full">
+                  <div
+                    class="h-full rounded-full bg-gradient-to-r from-indigo-500 via-cyan-400 to-pink-400 transition-all duration-300"
+                    :style="{ width: `${row.barPct}%` }"
+                  ></div>
+                </div>
               </div>
-              <div class="rounded border border-line bg-canvas px-3 py-2">
-                <dt class="text-xs text-gray-500">Tokens saved</dt>
-                <dd class="mt-0.5 font-mono text-base font-semibold text-green-300 tabular-nums">
-                  {{ formatNum(status.stats.totalTokensSaved) }}
-                </dd>
-              </div>
-              <div class="rounded border border-line bg-canvas px-3 py-2">
-                <dt class="text-xs text-gray-500">Saved %</dt>
-                <dd class="mt-0.5 font-mono text-base font-semibold text-white tabular-nums">
-                  {{ formatPct(status.stats.savedPct) }}
-                </dd>
-              </div>
-              <div class="rounded border border-line bg-canvas px-3 py-2">
-                <dt class="text-xs text-gray-500">Output saved</dt>
-                <dd class="mt-0.5 font-mono text-base font-semibold text-blue-300 tabular-nums">
-                  {{ formatNum(status.stats.totalOutputTokensSaved) }}
-                </dd>
-              </div>
-            </dl>
-
-            <div class="mt-3 overflow-x-auto">
-              <table class="w-full text-left text-xs">
-                <thead class="border-b border-line text-gray-500">
-                  <tr>
-                    <th class="py-1.5 pr-2 font-medium">Layer</th>
-                    <th class="px-2 py-1.5 text-right font-medium">Reqs</th>
-                    <th class="px-2 py-1.5 text-right font-medium">Hits</th>
-                    <th class="py-1.5 pl-2 text-right font-medium">Saved tokens</th>
-                  </tr>
-                </thead>
-                <tbody class="divide-y divide-line font-mono tabular-nums">
-                  <tr v-for="row in layerRows" :key="row.name">
-                    <td class="py-1.5 pr-2 text-gray-200">{{ row.name }}</td>
-                    <td class="px-2 py-1.5 text-right text-gray-400">
-                      {{ formatNum(row.requests) }}
-                    </td>
-                    <td class="px-2 py-1.5 text-right text-gray-400">{{ formatNum(row.hits) }}</td>
-                    <td class="py-1.5 pl-2 text-right text-green-300">
-                      {{ formatNum(row.tokensSaved) }}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
             </div>
           </article>
         </div>
 
-        <!-- Token Saver config -->
-        <article class="rounded-lg border border-line bg-panel p-4">
+        <!-- Token Saver Config -->
+        <article class="rounded-xl border border-line bg-panel p-5">
           <div class="flex items-center justify-between gap-2 border-b border-line pb-3">
             <h3 class="text-sm font-semibold text-white">Cấu hình Token Saver</h3>
             <button
               type="button"
-              class="flex items-center gap-1.5 rounded bg-blue-600 px-3 py-1 text-xs font-semibold text-white transition hover:bg-blue-500 disabled:opacity-50"
+              class="glass-btn-primary flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold text-white transition disabled:opacity-50"
               :disabled="savingSaver"
               @click="saveTokenSaver"
             >
@@ -579,138 +717,169 @@ onActivated(() => {
           <div class="mt-3 grid gap-x-8 md:grid-cols-2">
             <div class="flex flex-col divide-y divide-line">
               <div class="flex items-center justify-between gap-3 py-2.5">
-                <label for="ag-ts-enabled" class="text-sm font-medium text-white"
-                  >Master enabled</label
-                >
+                <label for="ag-ts-enabled" class="text-sm font-medium text-white">Bật toàn bộ Token Saver</label>
                 <UiSwitch id="ag-ts-enabled" v-model="saverForm.enabled" />
               </div>
               <div class="flex items-center justify-between gap-3 py-2.5">
-                <label for="ag-ts-rtk" class="text-sm text-gray-200">rtkEnabled</label>
-                <UiSwitch id="ag-ts-rtk" v-model="saverForm.rtkEnabled" />
-              </div>
-              <div class="flex items-center justify-between gap-3 py-2.5">
-                <label for="ag-ts-schema" class="text-sm text-gray-200"
-                  >toolSchemaCompactEnabled</label
-                >
-                <UiSwitch id="ag-ts-schema" v-model="saverForm.toolSchemaCompactEnabled" />
-              </div>
-              <div class="flex items-center justify-between gap-3 py-2.5">
-                <label for="ag-ts-compact" class="text-sm text-gray-200">compactEnabled</label>
+                <label for="ag-ts-compact" class="text-sm text-gray-200">COMPACT — Gom ngữ cảnh cũ</label>
                 <UiSwitch id="ag-ts-compact" v-model="saverForm.compactEnabled" />
               </div>
               <div class="flex items-center justify-between gap-3 py-2.5">
-                <label for="ag-ts-dedup" class="text-sm text-gray-200">toolDedupEnabled</label>
+                <label for="ag-ts-rtk" class="text-sm text-gray-200">RTK — Nén đầu ra công cụ</label>
+                <UiSwitch id="ag-ts-rtk" v-model="saverForm.rtkEnabled" />
+              </div>
+              <div class="flex items-center justify-between gap-3 py-2.5">
+                <label for="ag-ts-schema" class="text-sm text-gray-200">TOOL_SCHEMA — Thu gọn lược đồ</label>
+                <UiSwitch id="ag-ts-schema" v-model="saverForm.toolSchemaCompactEnabled" />
+              </div>
+              <div class="flex items-center justify-between gap-3 py-2.5">
+                <label for="ag-ts-dedup" class="text-sm text-gray-200">DEDUP — Loại trùng lặp</label>
                 <UiSwitch id="ag-ts-dedup" v-model="saverForm.toolDedupEnabled" />
               </div>
               <div class="flex items-center justify-between gap-3 py-2.5">
-                <label for="ag-ts-ponytail" class="text-sm text-gray-200">ponytailEnabled</label>
+                <label for="ag-ts-ponytail" class="text-sm text-gray-200">PONYTAIL — Nén phản hồi đầu ra</label>
                 <UiSwitch id="ag-ts-ponytail" v-model="saverForm.ponytailEnabled" />
               </div>
               <div class="flex items-center justify-between gap-3 py-2.5">
-                <label for="ag-ts-short" class="text-sm text-gray-200">shortCallSkipEnabled</label>
-                <UiSwitch id="ag-ts-short" v-model="saverForm.shortCallSkipEnabled" />
+                <label for="ag-ts-shortskip" class="text-sm text-gray-200">Bỏ qua request ngắn</label>
+                <UiSwitch id="ag-ts-shortskip" v-model="saverForm.shortCallSkipEnabled" />
+              </div>
+              <div class="flex items-center justify-between gap-3 py-2.5">
+                <label for="ag-ts-codemode" class="text-sm text-gray-200">Gợi ý Code Mode cho công cụ</label>
+                <UiSwitch id="ag-ts-codemode" v-model="saverForm.injectCodemodeHint" />
               </div>
             </div>
 
-            <div class="flex flex-col divide-y divide-line">
-              <div class="flex items-center justify-between gap-3 py-2.5">
-                <label for="ag-ts-dedup-mode" class="text-sm text-gray-200">toolDedupMode</label>
+            <div class="grid content-start gap-3 py-2.5 sm:grid-cols-2">
+              <div>
+                <span class="mb-1 block text-xs text-gray-400">Chế độ DEDUP</span>
                 <UiSelect
-                  id="ag-ts-dedup-mode"
                   v-model="saverForm.toolDedupMode"
-                  class="w-36 rounded border border-line bg-canvas px-2.5 py-1 text-xs text-gray-200"
-                >
-                  <option value="cache-safe">cache-safe</option>
-                  <option value="recency">recency</option>
-                </UiSelect>
+                  :options="[
+                    { value: 'cache-safe', label: 'An toàn cache (cache-safe)' },
+                    { value: 'recency', label: 'Ưu tiên mới nhất (recency)' },
+                  ]"
+                />
               </div>
-              <div class="flex items-center justify-between gap-3 py-2.5">
-                <label for="ag-ts-ponytail-level" class="text-sm text-gray-200"
-                  >ponytailLevel</label
-                >
+              <div>
+                <span class="mb-1 block text-xs text-gray-400">Mức PONYTAIL</span>
                 <UiSelect
-                  id="ag-ts-ponytail-level"
                   v-model="saverForm.ponytailLevel"
-                  class="w-36 rounded border border-line bg-canvas px-2.5 py-1 text-xs text-gray-200"
-                >
-                  <option value="lite">lite</option>
-                  <option value="full">full</option>
-                  <option value="ultra">ultra</option>
-                </UiSelect>
+                  :options="[
+                    { value: '', label: 'Tắt' },
+                    { value: 'lite', label: 'Nhẹ (lite)' },
+                    { value: 'full', label: 'Đầy đủ (full)' },
+                    { value: 'ultra', label: 'Tối đa (ultra)' },
+                  ]"
+                />
               </div>
-              <div class="flex items-center justify-between gap-3 py-2.5">
-                <label for="ag-ts-strategy" class="text-sm text-gray-200">compactStrategy</label>
+              <div>
+                <span class="mb-1 block text-xs text-gray-400">Chiến lược COMPACT</span>
                 <UiSelect
-                  id="ag-ts-strategy"
                   v-model="saverForm.compactStrategy"
-                  class="w-36 rounded border border-line bg-canvas px-2.5 py-1 text-xs text-gray-200"
-                >
-                  <option value="hybrid">hybrid</option>
-                  <option value="aggressive">aggressive</option>
-                </UiSelect>
+                  :options="[
+                    { value: 'hybrid', label: 'Kết hợp (hybrid)' },
+                    { value: 'aggressive', label: 'Mạnh tay (aggressive)' },
+                  ]"
+                />
               </div>
-              <div class="flex items-center justify-between gap-3 py-2.5">
-                <label for="ag-ts-epoch" class="text-sm text-gray-200">epochThresholdTokens</label>
+              <label class="block">
+                <span class="mb-1 block text-xs text-gray-400">Ngưỡng epoch (token)</span>
                 <input
-                  id="ag-ts-epoch"
                   v-model.number="saverForm.epochThresholdTokens"
                   type="number"
-                  min="1"
-                  class="w-36 rounded border border-line bg-canvas px-2.5 py-1 text-right font-mono text-xs text-gray-200 tabular-nums focus:border-blue-500 focus:outline-none"
+                  min="1000"
+                  class="glass-sub w-full rounded-lg border border-line px-2.5 py-1.5 font-mono text-xs text-white"
                 />
-              </div>
-              <div class="flex items-center justify-between gap-3 py-2.5">
-                <label for="ag-ts-keep" class="text-sm text-gray-200">keepRecentTurns</label>
+              </label>
+              <label class="block">
+                <span class="mb-1 block text-xs text-gray-400">Giữ lượt gần nhất</span>
                 <input
-                  id="ag-ts-keep"
                   v-model.number="saverForm.keepRecentTurns"
                   type="number"
-                  min="0"
-                  class="w-36 rounded border border-line bg-canvas px-2.5 py-1 text-right font-mono text-xs text-gray-200 tabular-nums focus:border-blue-500 focus:outline-none"
+                  min="1"
+                  class="glass-sub w-full rounded-lg border border-line px-2.5 py-1.5 font-mono text-xs text-white"
                 />
-              </div>
+              </label>
+              <label class="block">
+                <span class="mb-1 block text-xs text-gray-400">Giữ lượt suy luận</span>
+                <input
+                  v-model.number="saverForm.keepThoughtTurns"
+                  type="number"
+                  min="0"
+                  class="glass-sub w-full rounded-lg border border-line px-2.5 py-1.5 font-mono text-xs text-white"
+                />
+              </label>
+              <label class="block">
+                <span class="mb-1 block text-xs text-gray-400">Giữ lượt có ảnh/media</span>
+                <input
+                  v-model.number="saverForm.keepRecentMediaTurns"
+                  type="number"
+                  min="0"
+                  class="glass-sub w-full rounded-lg border border-line px-2.5 py-1.5 font-mono text-xs text-white"
+                />
+              </label>
+              <label class="block">
+                <span class="mb-1 block text-xs text-gray-400">Độ dài tối thiểu bỏ qua</span>
+                <input
+                  v-model.number="saverForm.shortCallMinChars"
+                  type="number"
+                  min="0"
+                  class="glass-sub w-full rounded-lg border border-line px-2.5 py-1.5 font-mono text-xs text-white"
+                />
+              </label>
             </div>
           </div>
         </article>
 
-        <!-- Recent Token Saver events -->
-        <article class="rounded-lg border border-line bg-panel p-4">
-          <div class="flex items-center justify-between gap-2 border-b border-line pb-3">
-            <h3 class="text-sm font-semibold text-white">Sự kiện Token Saver gần đây</h3>
-            <span class="text-xs text-gray-500 tabular-nums">
-              {{ recentEvents.length }} / {{ status.events.length }}
-            </span>
+        <!-- Recent Events Table -->
+        <article class="rounded-xl border border-line bg-panel p-5">
+          <div class="flex items-center justify-between border-b border-line pb-3">
+            <h3 class="text-sm font-semibold text-white">Nhật ký nén gần đây</h3>
+            <span class="font-mono text-xs text-gray-400 tabular-nums">{{ recentEvents.length }} dòng</span>
           </div>
 
-          <p v-if="recentEvents.length === 0" class="py-4 text-xs text-gray-500">
-            Chưa có sự kiện nén token nào.
-          </p>
-          <div v-else class="mt-2 overflow-x-auto">
+          <div class="table-scroll mt-3 max-h-96">
             <table class="w-full text-left text-xs">
-              <thead class="border-b border-line text-gray-500">
+              <thead class="sticky top-0 border-b border-line bg-overlay text-gray-400">
                 <tr>
-                  <th class="py-1.5 pr-3 font-medium">Time</th>
-                  <th class="px-2 py-1.5 font-medium">Model</th>
-                  <th class="px-2 py-1.5 font-medium">Layers</th>
-                  <th class="px-2 py-1.5 text-right font-medium">Saved tokens</th>
-                  <th class="py-1.5 pl-2 text-right font-medium">Saved %</th>
+                  <th class="py-2 pr-3 font-medium">Thời gian</th>
+                  <th class="px-2 py-2 font-medium">Mô hình</th>
+                  <th class="px-2 py-2 text-right font-medium">Trước</th>
+                  <th class="px-2 py-2 text-right font-medium">Sau</th>
+                  <th class="px-2 py-2 text-right font-medium">Tiết kiệm</th>
+                  <th class="px-2 py-2 text-right font-medium">Tỉ lệ</th>
+                  <th class="px-2 py-2 font-medium">Tầng áp dụng</th>
+                  <th class="py-2 pl-2 text-right font-medium">Độ trễ</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-line font-mono tabular-nums">
-                <tr v-for="ev in recentEvents" :key="ev.eventId">
-                  <td class="py-1.5 pr-3 whitespace-nowrap text-gray-400">
-                    {{ formatTime(ev.ts) }}
+                <tr v-if="recentEvents.length === 0">
+                  <td colspan="8" class="py-6 text-center font-sans text-gray-400">
+                    Chưa có request nào đi qua Token Saver.
                   </td>
-                  <td class="px-2 py-1.5 whitespace-nowrap text-gray-200">{{ ev.model || '—' }}</td>
-                  <td class="px-2 py-1.5 text-gray-300">
-                    {{ ev.layers?.length ? ev.layers.join(', ') : ev.shortSkipReason || '—' }}
+                </tr>
+                <tr
+                  v-for="ev in recentEvents"
+                  :key="ev.eventId"
+                  class="transition hover:bg-white/[0.04]"
+                >
+                  <td class="py-2 pr-3 whitespace-nowrap text-gray-400">{{ formatTime(ev.ts) }}</td>
+                  <td class="px-2 py-2 whitespace-nowrap text-gray-200">{{ ev.model }}</td>
+                  <td class="px-2 py-2 text-right text-gray-400">
+                    {{ formatCompact(ev.tokensBeforeEst) }}
                   </td>
-                  <td class="px-2 py-1.5 text-right text-green-300">
-                    {{ formatNum(ev.tokensSaved) }}
+                  <td class="px-2 py-2 text-right text-gray-200">
+                    {{ formatCompact(ev.tokensAfterEst) }}
                   </td>
-                  <td class="py-1.5 pl-2 text-right text-gray-200">
-                    {{ formatPct(ev.savedPct) }}
+                  <td class="px-2 py-2 text-right text-emerald-300">
+                    {{ formatCompact(ev.tokensSaved) }}
                   </td>
+                  <td class="px-2 py-2 text-right text-sky-300">{{ formatPct(ev.savedPct) }}</td>
+                  <td class="px-2 py-2 whitespace-nowrap text-indigo-200">
+                    {{ ev.layers.join(', ') || '—' }}
+                  </td>
+                  <td class="py-2 pl-2 text-right text-gray-400">{{ Math.round(ev.compressMs) }} ms</td>
                 </tr>
               </tbody>
             </table>

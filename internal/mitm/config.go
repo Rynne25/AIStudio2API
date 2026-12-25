@@ -40,6 +40,7 @@ type Config struct {
 	FailsafeEnabled  bool     `json:"failsafeEnabled"`
 	FailsafeOn429    bool     `json:"failsafeOn429"`
 	BypassMode       bool     `json:"bypassMode"`
+	HideNativeModels bool     `json:"hideNativeModels"`
 	Import9RouterDir string   `json:"import9RouterDir"`
 	HostsPath        string   `json:"hostsPath,omitempty"`
 }

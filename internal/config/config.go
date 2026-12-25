@@ -115,6 +115,7 @@ var configFields = []configField{
 	boolField("ANTIGRAVITY_MITM_FAILSAFE", func(c *Config) *bool { return &c.AntigravityMITMFailsafe }),
 	boolField("ANTIGRAVITY_MITM_FAILSAFE_429", func(c *Config) *bool { return &c.AntigravityMITMFailsafe429 }),
 	boolField("ANTIGRAVITY_MITM_BYPASS", func(c *Config) *bool { return &c.AntigravityMITMBypass }),
+	boolField("ANTIGRAVITY_MITM_HIDE_NATIVE", func(c *Config) *bool { return &c.AntigravityMITMHideNative }),
 	boolField("ANTIGRAVITY_MITM_INSECURE_UPSTREAM", func(c *Config) *bool { return &c.AntigravityMITMInsecureUpstream }),
 	boolField("TOKEN_SAVER_ENABLED", func(c *Config) *bool { return &c.TokenSaverEnabled }),
 	textField("TOKEN_SAVER_CONFIG", func(c *Config) *string { return &c.TokenSaverConfig }, strings.TrimSpace),
@@ -285,6 +286,7 @@ type Config struct {
 	AntigravityMITMFailsafe         bool
 	AntigravityMITMFailsafe429      bool
 	AntigravityMITMBypass           bool
+	AntigravityMITMHideNative       bool
 	AntigravityMITMInsecureUpstream bool
 	TokenSaverEnabled               bool
 	TokenSaverConfig                string

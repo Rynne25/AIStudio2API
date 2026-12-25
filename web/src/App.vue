@@ -31,7 +31,6 @@ import CamoufoxBanner from '@/components/CamoufoxBanner.vue'
 import UiDisclosure from '@/components/UiDisclosure.vue'
 import LogsPanel from '@/components/LogsPanel.vue'
 import PageBoundary from '@/components/PageBoundary.vue'
-import ThemeToggle from '@/components/ThemeToggle.vue'
 import UiIcon from '@/components/UiIcon.vue'
 import { useNoticeClamp } from '@/clamp'
 import { editable } from '@/keyboard'
@@ -384,7 +383,7 @@ onUnmounted(() => {
 <template>
   <div class="flex h-full w-full flex-col md:flex-row">
     <aside
-      class="app-sidebar relative grid w-full min-w-0 shrink-0 border-b border-line bg-panel md:border-r md:border-b-0"
+      class="app-sidebar glass-sidebar relative grid w-full min-w-0 shrink-0 border-b border-line md:border-r md:border-b-0"
       :style="{ '--sidebar-width': `${sidebarWidth}px` }"
     >
       <div
@@ -397,11 +396,10 @@ onUnmounted(() => {
             :class="statusColor"
           ></span>
         </span>
-        <h1 class="relative top-px min-w-0 flex-1 truncate text-base font-bold text-white">
+        <h1 class="kpi-accent-gradient relative top-px min-w-0 flex-1 truncate text-base font-bold">
           AIStudio2API
         </h1>
         <div class="flex shrink-0 items-center gap-1">
-          <ThemeToggle />
           <DropdownMenuRoot :modal="false">
             <DropdownMenuTrigger
               v-tooltip="t('app.language')"
@@ -460,10 +458,10 @@ onUnmounted(() => {
           v-for="item in navigation"
           :key="item.id"
           :class="[
-            'relative flex w-auto shrink-0 items-center gap-2 rounded-md px-3 py-2 text-left whitespace-nowrap transition md:w-full',
+            'relative flex w-auto shrink-0 items-center gap-2 rounded-lg border px-3 py-2 text-left whitespace-nowrap transition md:w-full',
             currentTab === item.id
-              ? 'bg-blue-600 text-white'
-              : 'text-gray-400 hover:bg-raised hover:text-white',
+              ? 'glass-pill-active text-white'
+              : 'border-transparent text-gray-400 hover:bg-raised hover:text-white',
           ]"
           type="button"
           :aria-current="currentTab === item.id ? 'page' : undefined"

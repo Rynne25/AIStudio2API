@@ -1,12 +1,12 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="vi" class="dark" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <base href="/" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="light dark" />
+    <meta name="color-scheme" content="dark" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <title>AIStudio2API</title>
+    <title>AIStudio2API — Obsidian Aurora</title>
     <link
       rel="preload"
       href="/node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2"
@@ -15,14 +15,8 @@
       crossorigin
     />
     <script>
-      // 键名与 src/base.ts 的 storageKey 相同
-      {
-        const base = new URL(document.baseURI).pathname
-        const stored = localStorage.getItem((base === '/' ? '' : base) + 'user_theme')
-        const dark = matchMedia('(prefers-color-scheme: dark)').matches
-        document.documentElement.dataset.theme =
-          { light: 'light', dark: 'dark' }[stored] ?? (dark ? 'dark' : 'light')
-      }
+      document.documentElement.dataset.theme = 'dark'
+      document.documentElement.classList.add('dark')
     </script>
     <script>
       // recoverAssets 在资源载入失败或入口模块解析失败时以网络正文覆盖本页资源的 HTTP 缓存后重新载入，30 秒内只重试一次

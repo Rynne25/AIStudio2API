@@ -70,23 +70,16 @@ function focus(key: ChartKey, name: string | null): void {
   focused[key] = name
 }
 
-const theme = computed(() =>
-  uiTheme.value === 'light'
-    ? {
-        axis: '#57606a',
-        grid: '#eef1f5',
-        line: '#d0d7de',
-        surface: '#ffffff',
-        text: '#1f2328',
-      }
-    : {
-        axis: '#6b7280',
-        grid: '#21262d',
-        line: '#30363d',
-        surface: '#1c2128',
-        text: '#c9d1d9',
-      },
-)
+const theme = computed(() => {
+  void uiTheme.value
+  return {
+    axis: '#94a3b8',
+    grid: 'rgba(199, 210, 254, 0.08)',
+    line: 'rgba(199, 210, 254, 0.16)',
+    surface: 'rgba(16, 19, 36, 0.92)',
+    text: '#e2e8f0',
+  }
+})
 
 const labels = computed(() => {
   const { buckets, bucket_seconds: seconds, from, to } = props.report

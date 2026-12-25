@@ -10,6 +10,8 @@ import type {
   AccountRefresh,
   AccountTask,
   AdminEvent,
+  AntigravityAutoStartStatus,
+  AntigravityAutoUpdateStatus,
   AntigravityHostsStatus,
   AntigravityImportSummary,
   AntigravityMITMConfig,
@@ -412,6 +414,20 @@ export const api = {
         `/api/antigravity/tokensaver/events?limit=${encodeURIComponent(String(limit))}`,
       )
     ).events,
+  setAntigravityAutoUpdate: (enabled: boolean) =>
+    requestJSON<AntigravityAutoUpdateStatus>('/api/antigravity/system/auto-update', {
+      method: 'POST',
+      body: jsonBody({ enabled }),
+    }),
+  triggerAntigravityDeploy: () =>
+    requestJSON<AntigravityAutoUpdateStatus>('/api/antigravity/system/deploy', {
+      method: 'POST',
+    }),
+  setAntigravityAutoStart: (enabled: boolean) =>
+    requestJSON<AntigravityAutoStartStatus>('/api/antigravity/system/autostart', {
+      method: 'POST',
+      body: jsonBody({ enabled }),
+    }),
 }
 
 // openAdminEvents 建立唯一的管理状态 SSE 连接

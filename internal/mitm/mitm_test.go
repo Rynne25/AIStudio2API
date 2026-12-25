@@ -723,3 +723,68 @@ func TestGatewaySSEFailsafeFallback(t *testing.T) {
 		t.Fatalf("expected wrapped local SSE stream, got code=%d body=%s", code, body)
 	}
 }
+
+func TestCatalogMutationHideNativeModels(t *testing.T) {
+	dir := t.TempDir()
+	custom := CustomModelsStore{
+		"antigravity": {
+			{
+				ID:               "9r-aistudio-flash",
+				DisplayName:      "Gemini 3.8 Flash",
+				TargetModel:      "aistudio2api/gemini-3.8-flash",
+				TagTitle:         "AIStudio",
+				SupportsImages:   true,
+				SupportsThinking: true,
+				Enabled:          true,
+			},
+		},
+	}
+	rawCustom, err := json.Marshal(custom)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, customModelsFileName), rawCustom, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	resolver, err := NewModelResolver(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolver.SetHideNativeModels(true)
+
+	upstream := `{
+		"defaultAgentModelId": "gemini-native-pro",
+		"models": {
+			"gemini-native-pro": {"displayName": "Gemini Native Pro", "model": "MODEL_PLACEHOLDER_M1", "supportedMimeTypes": {"image/png": true}},
+			"claude-opus": {"displayName": "Claude Opus", "model": "MODEL_PLACEHOLDER_M2"}
+		},
+		"groupedModels": {
+			"gemini-native-pro": {"displayName": "Gemini Native Pro"}
+		},
+		"agentModelSorts": [{"groups": [{"modelIds": ["gemini-native-pro", "claude-opus"]}]}]
+	}`
+	out, err := resolver.MutateCatalog([]byte(upstream))
+	if err != nil {
+		t.Fatalf("MutateCatalog: %v", err)
+	}
+	var parsed struct {
+		DefaultAgentModelID string         `json:"defaultAgentModelId"`
+		Models              map[string]any `json:"models"`
+		GroupedModels       map[string]any `json:"groupedModels"`
+	}
+	if err := json.Unmarshal(out, &parsed); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if _, exists := parsed.Models["gemini-native-pro"]; exists {
+		t.Fatalf("expected native model to be hidden, got models=%v", parsed.Models)
+	}
+	if _, exists := parsed.Models["claude-opus"]; exists {
+		t.Fatalf("expected native claude model to be hidden, got models=%v", parsed.Models)
+	}
+	if _, exists := parsed.Models["9r-aistudio-flash"]; !exists {
+		t.Fatalf("expected custom AIStudio model to remain, got models=%v", parsed.Models)
+	}
+	if parsed.DefaultAgentModelID != "9r-aistudio-flash" {
+		t.Fatalf("expected defaultAgentModelId fallback to custom model, got %q", parsed.DefaultAgentModelID)
+	}
+}

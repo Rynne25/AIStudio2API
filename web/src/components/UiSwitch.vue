@@ -10,7 +10,7 @@ defineProps<{ id: string }>()
     role="switch"
     :aria-checked="model"
     :data-state="model ? 'checked' : 'unchecked'"
-    class="group relative flex h-[18px] w-8 shrink-0 items-center rounded-full bg-line-strong transition-colors duration-150 hover:bg-gray-600 disabled:cursor-default disabled:opacity-50 data-[state=checked]:bg-blue-600 data-[state=checked]:hover:bg-blue-500 md:ms-auto"
+    class="group relative flex h-[18px] w-8 shrink-0 items-center rounded-full border border-white/10 bg-white/10 transition-all duration-200 hover:bg-white/20 disabled:cursor-default disabled:opacity-50 data-[state=checked]:border-blue-300/40 data-[state=checked]:bg-blue-500 data-[state=checked]:shadow-[0_0_12px_rgba(99,102,241,0.55)] md:ms-auto"
     @click="model = !model"
   >
     <span

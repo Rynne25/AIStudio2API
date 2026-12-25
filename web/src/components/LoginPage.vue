@@ -2,7 +2,6 @@
 import { nextTick, ref, useTemplateRef } from 'vue'
 import { api, type AdminSession } from '@/api'
 import { useI18n } from '@/i18n'
-import ThemeToggle from './ThemeToggle.vue'
 
 const emit = defineEmits<{ authenticated: [session: AdminSession] }>()
 const { t, errorText } = useI18n()
@@ -47,14 +46,13 @@ async function login(): Promise<void> {
 </script>
 
 <template>
-  <main class="flex h-full items-center justify-center overflow-auto bg-canvas p-6">
+  <main class="aurora-main flex h-full items-center justify-center overflow-auto p-6">
     <form
-      class="w-full max-w-sm space-y-5 rounded-lg border border-line bg-panel p-7"
+      class="w-full max-w-sm space-y-5 rounded-xl border border-line bg-panel p-7"
       @submit.prevent="login"
     >
       <div class="flex items-center justify-between gap-2">
-        <h1 class="text-xl font-semibold text-white">AIStudio2API</h1>
-        <ThemeToggle />
+        <h1 class="kpi-accent-gradient text-xl font-semibold">AIStudio2API</h1>
       </div>
       <label class="block">
         <span class="mb-2 block text-sm text-gray-300">{{ t('auth.username') }}</span>

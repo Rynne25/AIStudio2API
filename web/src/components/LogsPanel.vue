@@ -765,18 +765,18 @@ onUnmounted(() => {
 }
 
 .log-entry {
-  --log-row-bg: var(--color-canvas);
+  --log-row-bg: rgba(12, 15, 30, 0.42);
   background-color: var(--log-row-bg);
-  border-bottom: 1px solid color-mix(in oklab, var(--color-line) 50%, var(--color-canvas));
+  border-bottom: 1px solid rgba(199, 210, 254, 0.08);
   contain: layout style paint;
 }
 
 .log-entry-warn {
-  --log-row-bg: color-mix(in oklab, var(--color-yellow-500) 5%, var(--color-canvas));
+  --log-row-bg: rgba(245, 158, 11, 0.08);
 }
 
 .log-entry-error {
-  --log-row-bg: color-mix(in oklab, var(--color-red-500) 10%, var(--color-canvas));
+  --log-row-bg: rgba(244, 63, 94, 0.12);
 }
 
 .log-entry:hover {

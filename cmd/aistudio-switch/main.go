@@ -268,6 +268,22 @@ func (s *switcher) adminHandler() http.Handler {
 		}
 		writeJSON(w, http.StatusOK, s.status())
 	})
+	mux.HandleFunc("POST /auto-update", func(w http.ResponseWriter, r *http.Request) {
+		if s.deployer == nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "auto-deployer not configured"})
+			return
+		}
+		var req struct {
+			Enabled bool `json:"enabled"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+			return
+		}
+		s.deployer.setEnabled(req.Enabled)
+		slog.Info("auto-update toggled", "enabled", req.Enabled)
+		writeJSON(w, http.StatusOK, s.status())
+	})
 	return mux
 }
 

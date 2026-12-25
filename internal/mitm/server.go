@@ -83,6 +83,7 @@ func NewGateway(cfg Config, geminiHandler GeminiHandler, tokenSaver TokenSaverHo
 	if err != nil {
 		return nil, err
 	}
+	resolver.SetHideNativeModels(cfg.HideNativeModels)
 	dns := NewUpstreamDNS(cfg.UpstreamDNS)
 	upstream := &http.Client{
 		Transport: dns.NewUpstreamTransport(cfg.InsecureUpstream),
@@ -251,10 +252,18 @@ func (g *Gateway) UpdateConfig(cfg Config) error {
 		if err != nil {
 			return err
 		}
+		resolver.SetHideNativeModels(cfg.HideNativeModels)
 		g.mu.Lock()
 		g.certs = certs
 		g.resolver = resolver
 		g.mu.Unlock()
+	} else {
+		g.mu.RLock()
+		resolver := g.resolver
+		g.mu.RUnlock()
+		if resolver != nil {
+			resolver.SetHideNativeModels(cfg.HideNativeModels)
+		}
 	}
 	if old.InsecureUpstream != cfg.InsecureUpstream || !slicesEqual(old.UpstreamDNS, cfg.UpstreamDNS) {
 		dns := NewUpstreamDNS(cfg.UpstreamDNS)

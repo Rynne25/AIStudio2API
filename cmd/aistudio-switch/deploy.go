@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -27,6 +28,7 @@ type autoDeployer struct {
 
 	mu            sync.Mutex
 	procs         map[slotID]*slotProcess
+	disabled      atomic.Bool
 	deploying     bool
 	lastSig       string
 	pendingSig    string
@@ -73,6 +75,7 @@ func (d *autoDeployer) seedBaseline() {
 }
 
 type autoDeploySnapshot struct {
+	Enabled      bool   `json:"enabled"`
 	WatchBinary  string `json:"watchBinary,omitempty"`
 	Deploying    bool   `json:"deploying"`
 	LastError    string `json:"lastError,omitempty"`
@@ -84,6 +87,7 @@ func (d *autoDeployer) snapshot() autoDeploySnapshot {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	s := autoDeploySnapshot{
+		Enabled:     !d.disabled.Load(),
 		WatchBinary: d.watchBinary,
 		Deploying:   d.deploying,
 		LastError:   d.lastError,
@@ -112,6 +116,9 @@ func (d *autoDeployer) runWatcher(ctx context.Context) {
 }
 
 func (d *autoDeployer) tick(ctx context.Context) {
+	if !d.isEnabled() {
+		return
+	}
 	sig, ok := fileSig(d.watchBinary)
 	if !ok {
 		return

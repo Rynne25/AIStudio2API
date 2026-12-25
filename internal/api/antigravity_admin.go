@@ -19,6 +19,7 @@ type AntigravityMITMConfig struct {
 	FailsafeEnabled  bool   `json:"failsafeEnabled"`
 	FailsafeOn429    bool   `json:"failsafeOn429"`
 	BypassMode       bool   `json:"bypassMode"`
+	HideNativeModels bool   `json:"hideNativeModels"`
 	InsecureUpstream bool   `json:"insecureUpstream"`
 }
 
@@ -30,6 +31,7 @@ type AntigravityStatus struct {
 	TokenSaver tokensaver.Config        `json:"tokenSaver"`
 	Stats      tokensaver.StatsSnapshot `json:"stats"`
 	Events     []tokensaver.Event       `json:"events"`
+	System     *AntigravitySystemStatus `json:"system,omitempty"`
 }
 
 // AntigravityAdmin exposes native Antigravity MITM and Token Saver controls to the admin API.
@@ -59,6 +61,7 @@ func (s *server) registerAntigravity(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/antigravity/mitm/ca/trust", s.handleAntigravityTrustCA)
 	mux.HandleFunc("PUT /api/antigravity/tokensaver", s.handleAntigravityUpdateTokenSaver)
 	mux.HandleFunc("GET /api/antigravity/tokensaver/events", s.handleAntigravityTokenSaverEvents)
+	s.registerAntigravitySystem(mux)
 }
 
 func (s *server) antigravityAdmin(w http.ResponseWriter) AntigravityAdmin {

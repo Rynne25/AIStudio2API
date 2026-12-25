@@ -97,8 +97,16 @@ type ModelResolver struct {
 	customTargets map[string]string
 	customModels  []CustomModel
 	hiddenModels  []string
+	hideNative    bool
 	failsafe      FailsafeConfig
 	prefixKeys    []string
+}
+
+// SetHideNativeModels toggles hiding upstream native Antigravity models when custom models exist.
+func (r *ModelResolver) SetHideNativeModels(hide bool) {
+	r.mu.Lock()
+	r.hideNative = hide
+	r.mu.Unlock()
 }
 
 // NewModelResolver creates a resolver backed by dir (may be empty for pure in-memory tests).

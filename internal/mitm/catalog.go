@@ -78,6 +78,14 @@ func (r *ModelResolver) MutateCatalog(rawJSON []byte) ([]byte, error) {
 
 	baseMime := cloneSupportedMimes(modelsMap)
 	existingNames := collectDisplayNames(modelsMap)
+	hideNative := r.hideNative && hasEnabledCustomModel(r.customModels)
+	if hideNative {
+		// Keep defaultAgentModelId and upstream MIME metadata intact while hiding native entries.
+		clear(modelsMap)
+		clear(groupedMap)
+		delete(catalog, "agentModelSorts")
+		existingNames = map[string]bool{}
+	}
 	resetTime := time.Now().UTC().Add(7 * 24 * time.Hour).Format(time.RFC3339)
 
 	placeholderDirty := false
@@ -164,6 +172,12 @@ func (r *ModelResolver) MutateCatalog(rawJSON []byte) ([]byte, error) {
 
 	if len(injectedIDs) > 0 {
 		appendAgentModelSorts(catalog, injectedIDs)
+		if hideNative {
+			curDefault, _ := catalog["defaultAgentModelId"].(string)
+			if _, ok := modelsMap[curDefault]; !ok {
+				catalog["defaultAgentModelId"] = injectedIDs[0]
+			}
+		}
 	}
 
 	if placeholderDirty {
@@ -271,6 +285,15 @@ func removeHiddenModels(catalog, modelsMap, groupedMap map[string]any, hidden []
 		}
 		sortObj["groups"] = keptGroups
 	}
+}
+
+func hasEnabledCustomModel(custom []CustomModel) bool {
+	for _, cm := range custom {
+		if cm.Enabled && cm.ID != "" && cm.TargetModel != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func appendAgentModelSorts(catalog map[string]any, injectedIDs []string) {

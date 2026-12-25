@@ -76,6 +76,7 @@ func newAntigravityController(configPath string, cfg config.Config, manager *run
 		FailsafeEnabled:  cfg.AntigravityMITMFailsafe,
 		FailsafeOn429:    cfg.AntigravityMITMFailsafe429,
 		BypassMode:       cfg.AntigravityMITMBypass,
+		HideNativeModels: cfg.AntigravityMITMHideNative,
 		InsecureUpstream: cfg.AntigravityMITMInsecureUpstream,
 	}
 	ctrl := &antigravityController{
@@ -120,6 +121,7 @@ func toMITMConfig(cfg api.AntigravityMITMConfig) mitm.Config {
 		FailsafeEnabled:  cfg.FailsafeEnabled,
 		FailsafeOn429:    cfg.FailsafeOn429,
 		BypassMode:       cfg.BypassMode,
+		HideNativeModels: cfg.HideNativeModels,
 		InsecureUpstream: cfg.InsecureUpstream,
 	}.WithDefaults()
 }
@@ -138,10 +140,13 @@ func (c *antigravityController) statusLocked() api.AntigravityStatus {
 	}
 }
 
-func (c *antigravityController) Status(_ context.Context) (api.AntigravityStatus, error) {
+func (c *antigravityController) Status(ctx context.Context) (api.AntigravityStatus, error) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.statusLocked(), nil
+	st := c.statusLocked()
+	c.mu.Unlock()
+	sys := c.systemStatus(ctx)
+	st.System = &sys
+	return st, nil
 }
 
 func (c *antigravityController) UpdateMITMConfig(ctx context.Context, next api.AntigravityMITMConfig) (api.AntigravityStatus, error) {
@@ -190,6 +195,7 @@ func (c *antigravityController) persistMITMConfig(next api.AntigravityMITMConfig
 	saved.AntigravityMITMFailsafe = next.FailsafeEnabled
 	saved.AntigravityMITMFailsafe429 = next.FailsafeOn429
 	saved.AntigravityMITMBypass = next.BypassMode
+	saved.AntigravityMITMHideNative = next.HideNativeModels
 	saved.AntigravityMITMInsecureUpstream = next.InsecureUpstream
 	return saved.Save(c.configPath)
 }

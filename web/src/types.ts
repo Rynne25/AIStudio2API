@@ -831,6 +831,7 @@ export interface AntigravityMITMConfig {
   failsafeEnabled: boolean
   failsafeOn429: boolean
   bypassMode: boolean
+  hideNativeModels: boolean
   insecureUpstream: boolean
 }
 
@@ -920,6 +921,29 @@ export interface TokenSaverEvent {
   ts: string
 }
 
+export interface AntigravityAutoUpdateStatus {
+  supported: boolean
+  enabled: boolean
+  activeSlot?: string
+  deploying: boolean
+  watchBinary?: string
+  lastDeployAt?: string
+  lastError?: string
+}
+
+export interface AntigravityAutoStartStatus {
+  supported: boolean
+  enabled: boolean
+  elevated: boolean
+  taskName?: string
+  error?: string
+}
+
+export interface AntigravitySystemStatus {
+  autoUpdate: AntigravityAutoUpdateStatus
+  autoStart: AntigravityAutoStartStatus
+}
+
 export interface AntigravityStatus {
   mitm: AntigravityMITMConfig
   gateway: AntigravityGatewayStats
@@ -927,4 +951,5 @@ export interface AntigravityStatus {
   tokenSaver: TokenSaverConfig
   stats: TokenSaverStats
   events: TokenSaverEvent[]
+  system?: AntigravitySystemStatus
 }
