@@ -165,7 +165,7 @@ function consoleTab(tab: string): RouteLocationRaw {
 }
 
 .nav-content.expanded {
-  width: 236px;
+  width: 256px;
 }
 
 .nav-content.collapsed {
@@ -179,7 +179,7 @@ function consoleTab(tab: string): RouteLocationRaw {
   top: var(--desktop-titlebar, 0px);
   bottom: 0;
   left: 0;
-  width: 236px;
+  width: 256px;
   height: auto;
   padding: 0 10px;
   background: rgba(13, 17, 34, 0.94);

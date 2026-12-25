@@ -66,6 +66,7 @@ import ImportFilterBar, {
 } from './ImportFilterBar.vue'
 import LinkedText from './LinkedText.vue'
 import LoginViewer from './LoginViewer.vue'
+import PageHeader from './PageHeader.vue'
 import StagedRefreshIcon from './StagedRefreshIcon.vue'
 import UiCollapse from './UiCollapse.vue'
 import UiIcon from './UiIcon.vue'
@@ -1405,14 +1406,12 @@ watch(
   <section
     class="flex min-h-0 flex-1 flex-col overflow-auto max-md:[scrollbar-gutter:stable] md:overflow-hidden"
   >
-    <header
-      class="page-x flex flex-wrap items-center gap-3 border-b border-line py-4 md:overflow-hidden md:[scrollbar-gutter:stable]"
+    <PageHeader
+      :title="t('section.accounts.title')"
+      :description="t('section.accounts.description')"
+      icon="accounts"
     >
-      <div class="min-w-0 flex-[1_1_16rem]">
-        <h2 class="text-xl font-semibold text-white">{{ t('section.accounts.title') }}</h2>
-        <p class="mt-1 text-sm text-gray-500">{{ t('section.accounts.description') }}</p>
-      </div>
-      <div class="ml-auto flex flex-wrap justify-end gap-2">
+      <template #actions>
         <button
           v-tooltip="refreshTotal > 0 ? refreshAllProgress : undefined"
           class="glass-btn relative isolate flex items-center gap-2 overflow-hidden rounded-lg px-4 py-2 text-sm font-medium text-gray-200 transition hover:text-white disabled:opacity-50"
@@ -1474,10 +1473,10 @@ watch(
             </DropdownMenuContent>
           </DropdownMenuPortal>
         </DropdownMenuRoot>
-      </div>
-    </header>
+      </template>
+    </PageHeader>
     <div
-      class="page-x flex min-h-0 flex-1 flex-col py-4 md:overflow-hidden md:py-8 md:[scrollbar-gutter:stable]"
+      class="page-x flex min-h-0 flex-1 flex-col py-3 md:overflow-hidden md:py-4 md:[scrollbar-gutter:stable]"
     >
       <Teleport defer to="#app-float-stack">
         <Transition name="notice">

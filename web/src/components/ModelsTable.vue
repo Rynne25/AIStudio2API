@@ -19,6 +19,7 @@ import type { Account, Model, ServiceConfig, UpstreamChannel } from '@/types'
 import { useQueryText } from '@/url'
 import AccountFilterMenu from './AccountFilterMenu.vue'
 import DetailDialog from './DetailDialog.vue'
+import PageHeader from './PageHeader.vue'
 import UiIcon from './UiIcon.vue'
 import UiSelect, { keepSelected } from './UiSelect.vue'
 import UiSwitch from './UiSwitch.vue'
@@ -358,16 +359,13 @@ function modelSummary(model: Model): string {
   <section
     class="flex min-h-0 flex-1 flex-col overflow-auto max-md:[scrollbar-gutter:stable] md:overflow-hidden"
   >
-    <header
-      class="aurora-enter page-x flex flex-wrap items-center gap-3 border-b border-line py-4 md:overflow-hidden md:[scrollbar-gutter:stable]"
-    >
-      <div class="min-w-0 flex-1">
-        <h2 class="text-xl font-semibold text-white">{{ t('section.models.title') }}</h2>
-        <p class="mt-1 text-sm text-gray-500">{{ t('section.models.description') }}</p>
-      </div>
-    </header>
+    <PageHeader
+      :title="t('section.models.title')"
+      :description="t('section.models.description')"
+      icon="models"
+    />
     <div
-      class="page-x flex min-h-0 flex-1 flex-col py-4 md:overflow-hidden md:py-8 md:[scrollbar-gutter:stable]"
+      class="page-x flex min-h-0 flex-1 flex-col py-3 md:overflow-hidden md:py-4 md:[scrollbar-gutter:stable]"
     >
       <div class="mb-3 flex flex-wrap items-center gap-2">
         <input

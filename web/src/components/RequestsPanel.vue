@@ -8,6 +8,7 @@ import { formatLogNumber } from '@/logs'
 import { usePaged } from '@/paging'
 import type { Account, Cooldown, RequestState, RequestSummary } from '@/types'
 import DetailDialog from './DetailDialog.vue'
+import PageHeader from './PageHeader.vue'
 import UiIcon from './UiIcon.vue'
 import UiPager from './UiPager.vue'
 import UiSelect, { keepSelected } from './UiSelect.vue'
@@ -297,38 +298,38 @@ async function confirmBulkClear(): Promise<void> {
   <section
     class="flex min-h-0 flex-1 flex-col overflow-auto max-md:[scrollbar-gutter:stable] md:overflow-hidden"
   >
-    <header
-      class="aurora-enter page-x flex flex-wrap items-center gap-3 border-b border-line py-4 md:overflow-hidden md:[scrollbar-gutter:stable]"
+    <PageHeader
+      :title="t('section.requests.title')"
+      :description="t('section.requests.description')"
+      icon="requests"
     >
-      <div class="min-w-0 flex-1 basis-56">
-        <h2 class="text-xl font-semibold text-white">{{ t('section.requests.title') }}</h2>
-        <p class="mt-1 text-sm text-gray-500">{{ t('section.requests.description') }}</p>
-      </div>
-      <input
-        v-model="search"
-        type="search"
-        :aria-label="t('accounts.search')"
-        :placeholder="t('accounts.search')"
-        class="min-w-0 flex-[1_1_12rem] rounded-md border border-line bg-canvas px-3 py-1.5 text-sm text-white focus:border-blue-500 focus:outline-none sm:w-56 sm:flex-none"
-        @keydown.esc="
-          clearSearchOnEscape($event, () => {
-            search = ''
-          })
-        "
-      />
-      <button
-        class="flex items-center gap-2 rounded border border-line bg-raised px-4 py-2 text-sm font-medium text-gray-200 transition hover:bg-line disabled:opacity-50"
-        type="button"
-        :disabled="props.refreshing"
-        :aria-busy="props.refreshing"
-        @click="refresh"
-      >
-        <UiIcon name="refresh" :size="15" :class="{ 'animate-spin': props.refreshing }" />
-        {{ t('app.refresh') }}
-      </button>
-    </header>
+      <template #actions>
+        <input
+          v-model="search"
+          type="search"
+          :aria-label="t('accounts.search')"
+          :placeholder="t('accounts.search')"
+          class="min-w-0 flex-[1_1_12rem] rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-3 py-1.5 text-sm text-white placeholder:text-gray-500 focus:border-cyan-400/60 focus:outline-none sm:w-56 sm:flex-none"
+          @keydown.esc="
+            clearSearchOnEscape($event, () => {
+              search = ''
+            })
+          "
+        />
+        <button
+          class="glass-btn flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-medium text-gray-200 transition hover:text-white disabled:opacity-50"
+          type="button"
+          :disabled="props.refreshing"
+          :aria-busy="props.refreshing"
+          @click="refresh"
+        >
+          <UiIcon name="refresh" :size="14" :class="{ 'animate-spin': props.refreshing }" />
+          {{ t('app.refresh') }}
+        </button>
+      </template>
+    </PageHeader>
     <div
-      class="page-x grid min-h-0 flex-1 gap-4 py-4 max-md:shrink-0 max-md:basis-auto md:grid-rows-[minmax(0,3fr)_minmax(0,2fr)] md:overflow-hidden md:py-8 md:[scrollbar-gutter:stable] lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:grid-rows-1"
+      class="page-x grid min-h-0 flex-1 gap-4 py-3 max-md:shrink-0 max-md:basis-auto md:grid-rows-[minmax(0,3fr)_minmax(0,2fr)] md:overflow-hidden md:py-4 md:[scrollbar-gutter:stable] lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:grid-rows-1"
     >
       <article
         class="aurora-enter flex min-h-0 flex-col overflow-hidden rounded-xl border border-line bg-panel backdrop-blur-xl max-md:max-h-[70vh]"

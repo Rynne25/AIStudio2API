@@ -582,7 +582,7 @@ onUnmounted(() => {
           </button>
           <button
             v-else
-            class="flex shrink-0 items-center gap-1.5 rounded-lg border border-red-400/35 bg-red-600/80 px-3 py-1 text-xs font-semibold text-white shadow transition hover:bg-red-500 disabled:opacity-50 md:hidden"
+            class="glass-btn-danger flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-50 md:hidden"
             type="button"
             :disabled="stopPending || serviceState === 'stopping'"
             @click="stopService"
@@ -597,24 +597,24 @@ onUnmounted(() => {
         <button
           v-if="serviceState === 'stopped' || serviceState === 'unavailable' || disconnected"
           :class="{ invisible: serviceState === 'unavailable' || disconnected }"
-          class="glass-btn-primary hidden w-full items-center justify-center gap-2 rounded-lg py-2 font-semibold text-white disabled:opacity-50 md:flex"
+          class="glass-btn-primary hidden w-full items-center justify-center gap-2 rounded-lg py-2 text-sm font-semibold text-white disabled:opacity-50 md:flex"
           type="button"
           :disabled="startPending || stopPending || disconnected"
           @click="handleStartService"
         >
-          <UiIcon :name="startPending ? 'spinner' : 'play'" :size="16" />
+          <UiIcon :name="startPending ? 'spinner' : 'play'" :size="15" />
           {{ t('app.start') }}
         </button>
         <button
           v-else
-          class="hidden w-full items-center justify-center gap-2 rounded-lg border border-red-400/35 bg-red-600/80 py-2 font-semibold text-white shadow transition hover:bg-red-500 disabled:opacity-50 md:flex"
+          class="glass-btn-danger hidden w-full items-center justify-center gap-2 rounded-lg py-2 text-sm font-medium disabled:opacity-50 md:flex"
           type="button"
           :disabled="stopPending || serviceState === 'stopping'"
           @click="stopService"
         >
           <UiIcon
             :name="stopPending || serviceState === 'stopping' ? 'spinner' : 'stop'"
-            :size="16"
+            :size="14"
           />
           {{ t('app.stop') }}
         </button>
@@ -638,7 +638,7 @@ onUnmounted(() => {
       ></div>
     </aside>
 
-    <main ref="mainEl" class="@container flex min-h-0 min-w-0 flex-1 flex-col bg-canvas">
+    <main ref="mainEl" class="@container aurora-main flex min-h-0 min-w-0 flex-1 flex-col">
       <div
         v-if="config?.reserved_listen_addr"
         role="alert"

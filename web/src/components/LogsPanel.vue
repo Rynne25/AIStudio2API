@@ -14,6 +14,7 @@ import { useI18n, type TranslationKey } from '@/i18n'
 import { clearSearchOnEscape } from '@/keyboard'
 import { escapeRegExp } from '@/messages'
 import type { AdminLog } from '@/types'
+import PageHeader from './PageHeader.vue'
 import UiIcon from './UiIcon.vue'
 import UiSelect, { keepSelected } from './UiSelect.vue'
 import RequestLogCard from './RequestLogCard.vue'
@@ -560,25 +561,65 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section class="flex min-h-0 flex-1 flex-col bg-canvas">
-    <div
-      class="aurora-enter flex min-h-10 flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-line bg-panel px-4 py-1.5 backdrop-blur-xl"
+  <section class="flex min-h-0 flex-1 flex-col">
+    <PageHeader
+      :title="t('nav.logs')"
+      description="Theo dõi trực tiếp nhật ký hệ thống, yêu cầu API và sự kiện MITM Antigravity."
+      icon="logs"
+      :badge="`${filteredLogs.length} dòng`"
+      :badge-tone="autoScroll ? 'cyan' : 'neutral'"
+      :pulse="autoScroll"
     >
+      <template #actions>
+        <button
+          v-tooltip="t('logs.clear')"
+          class="glass-btn flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs text-gray-300 transition hover:text-white"
+          type="button"
+          :aria-label="t('logs.clear')"
+          @click="$emit('clear')"
+        >
+          <UiIcon name="trash" :size="13" />
+          {{ t('logs.clear') }}
+        </button>
+        <button
+          class="flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition"
+          :class="
+            autoScroll
+              ? 'border-cyan-400/35 bg-cyan-500/14 text-cyan-200 shadow-[0_0_12px_rgba(34,211,238,0.16)]'
+              : 'glass-btn text-gray-400 hover:text-gray-200'
+          "
+          type="button"
+          :aria-pressed="autoScroll"
+          @click="autoScroll = !autoScroll"
+        >
+          <span
+            class="size-1.5 rounded-full"
+            :class="autoScroll ? 'status-dot-live bg-cyan-400 shadow-[0_0_8px_#22d3ee]' : 'bg-gray-500'"
+          ></span>
+          {{ t('logs.autoScroll') }}
+        </button>
+      </template>
+    </PageHeader>
+
+    <div class="page-x flex min-h-0 flex-1 flex-col gap-3 pb-4 md:pb-5">
+      <div
+        class="aurora-enter glass-subnav flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border px-3.5 py-2"
+      >
       <div class="flex items-center gap-2" role="group" :aria-label="t('logs.level')">
         <span class="hidden text-xs text-gray-400 sm:inline">{{ t('logs.level') }}:</span>
-        <div class="flex rounded border border-line bg-canvas p-0.5">
+        <div class="flex rounded-lg border border-line bg-[rgba(8,11,24,0.58)] p-0.5">
           <button
             v-for="item in levels"
             :key="item"
-            class="rounded px-2 py-0.5 text-xs leading-5 transition"
+            class="rounded-md px-2.5 py-0.5 text-xs font-medium leading-5 transition"
             :class="
               level === item
                 ? item === 'ERROR'
-                  ? 'bg-red-600 text-white'
+                  ? 'bg-rose-500/85 text-white shadow-[0_0_12px_rgba(244,63,94,0.38)]'
                   : item === 'WARN'
-                    ? 'bg-yellow-600 text-white'
-                    : 'bg-blue-600 text-white'
-                : 'text-gray-400 hover:text-gray-200'
+                    ? 'bg-amber-500/85 text-slate-950 shadow-[0_0_12px_rgba(245,158,11,0.35)]'
+                    : 'bg-gradient-to-r from-indigo-500/85 to-cyan-500/80 text-white shadow-[0_0_12px_rgba(34,211,238,0.32)]'
+                : 'text-gray-400 hover:text-gray-100'
             "
             type="button"
             :aria-pressed="level === item"
@@ -592,56 +633,28 @@ onUnmounted(() => {
         <span class="sr-only sm:not-sr-only">{{ t('logs.source') }}:</span>
         <UiSelect
           v-model="source"
-          class="max-w-48 rounded border border-line bg-canvas px-2 py-0.5 text-gray-200 outline-none"
+          class="max-w-48 rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-2.5 py-1 text-gray-200 outline-none focus:border-cyan-400/60"
         >
           <option value="ALL">{{ t('logs.allSources') }}</option>
           <option v-for="item in sources" :key="item" :value="item">{{ sourceName(item) }}</option>
         </UiSelect>
       </label>
       <input
-        v-model="search"
-        type="search"
-        :placeholder="t('logs.search')"
-        :aria-label="t('logs.search')"
-        class="min-w-32 flex-1 rounded border border-line bg-canvas px-2 py-0.5 text-xs leading-5 text-gray-200 outline-none focus:border-blue-500 sm:w-64 sm:flex-none"
-        @keydown.esc="
-          clearSearchOnEscape($event, () => {
-            search = ''
-          })
-        "
-      />
-      <div class="flex items-center gap-2 sm:ml-auto">
-        <button
-          v-tooltip="t('logs.clear')"
-          class="rounded px-2 py-1 text-gray-400 transition hover:bg-line hover:text-white"
-          type="button"
-          :aria-label="t('logs.clear')"
-          @click="$emit('clear')"
-        >
-          <UiIcon name="trash" :size="14" />
-        </button>
-        <button
-          class="flex items-center gap-1.5 rounded border px-2 py-0.5 text-xs transition"
-          :class="
-            autoScroll
-              ? 'border-blue-500/30 bg-blue-500/10 text-blue-400'
-              : 'border-line text-gray-500 hover:text-gray-300'
+          v-model="search"
+          type="search"
+          :placeholder="t('logs.search')"
+          :aria-label="t('logs.search')"
+          class="min-w-32 flex-1 rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-2.5 py-1 text-xs leading-5 text-gray-100 placeholder:text-gray-500 outline-none transition focus:border-cyan-400/60 focus:ring-1 focus:ring-cyan-400/30 sm:w-64 sm:flex-none"
+          @keydown.esc="
+            clearSearchOnEscape($event, () => {
+              search = ''
+            })
           "
-          type="button"
-          :aria-pressed="autoScroll"
-          @click="autoScroll = !autoScroll"
-        >
-          <span
-            class="size-1.5 rounded-full"
-            :class="autoScroll ? 'bg-blue-400' : 'bg-gray-600'"
-          ></span>
-          {{ t('logs.autoScroll') }}
-        </button>
+        />
       </div>
-    </div>
 
-    <div
-      class="aurora-enter min-h-0 flex-1 overflow-auto [scrollbar-gutter:stable] rounded-xl border border-line bg-panel p-2 text-[13px] leading-5 backdrop-blur-xl"
+      <div
+        class="aurora-enter min-h-0 flex-1 overflow-auto [scrollbar-gutter:stable] rounded-xl border border-line bg-panel p-2 text-[13px] leading-5 backdrop-blur-xl"
       ref="output"
       @scroll.passive="followScroll"
       @wheel.passive="cancelGlide"
@@ -683,7 +696,7 @@ onUnmounted(() => {
         >
           <button
             type="button"
-            class="rounded border border-line bg-canvas px-3 py-1 leading-5 text-gray-400 hover:border-blue-500 hover:text-blue-400 transition"
+            class="rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-3 py-1 leading-5 text-gray-300 hover:border-cyan-400/50 hover:text-cyan-200 transition"
             @click="loadOlder"
           >
             {{ t('logs.loadOlder').replace('{count}', String(firstVisible)) }}
@@ -744,6 +757,7 @@ onUnmounted(() => {
           aria-hidden="true"
         ></div>
       </div>
+    </div>
     </div>
   </section>
 </template>

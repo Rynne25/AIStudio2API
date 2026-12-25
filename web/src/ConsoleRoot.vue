@@ -139,14 +139,22 @@ onMounted(() => {
           {{ t('app.refresh') }}
         </button>
       </div>
-      <KeepAlive v-if="session?.authenticated">
-        <StudioLayout
-          v-if="route.meta.studio"
-          :admin-username="session.enabled ? session.username : ''"
-          @logout="logout"
-        />
-        <App v-else :admin-username="session.enabled ? session.username : ''" @logout="logout" />
-      </KeepAlive>
+      <Transition v-if="session?.authenticated" name="shell-fade" mode="out-in">
+        <KeepAlive>
+          <StudioLayout
+            v-if="route.meta.studio"
+            key="studio-layout"
+            :admin-username="session.enabled ? session.username : ''"
+            @logout="logout"
+          />
+          <App
+            v-else
+            key="console-app"
+            :admin-username="session.enabled ? session.username : ''"
+            @logout="logout"
+          />
+        </KeepAlive>
+      </Transition>
       <LoginPage v-else-if="session" @authenticated="setSession" />
       <div v-else class="flex h-full items-center justify-center text-gray-400">
         {{ t('common.loading') }}

@@ -14,6 +14,7 @@ import { serverTime, useSecondClock } from '@/elapsed'
 import { useI18n } from '@/i18n'
 import type { UpdateProgress, UpdateStatus } from '@/types'
 import CopyButton from '@/components/CopyButton.vue'
+import PageHeader from '@/components/PageHeader.vue'
 import UiIcon from '@/components/UiIcon.vue'
 
 const props = defineProps<{
@@ -193,18 +194,19 @@ onDeactivated(() => {
   <section
     class="flex min-h-0 flex-1 flex-col overflow-auto max-md:[scrollbar-gutter:stable] md:overflow-hidden"
   >
-    <header
-      class="page-x flex flex-wrap items-center gap-3 border-b border-line py-4 md:overflow-hidden md:[scrollbar-gutter:stable]"
-    >
-      <div class="min-w-0 flex-1">
-        <h2 class="text-xl font-semibold text-white">{{ t('section.version.title') }}</h2>
-        <p class="mt-1 text-sm text-gray-500">{{ t('section.version.description') }}</p>
-      </div>
-    </header>
+    <PageHeader
+      :title="t('section.version.title')"
+      :description="t('section.version.description')"
+      icon="version"
+      :badge="status?.current || '—'"
+      badge-tone="indigo"
+    />
     <div
-      class="page-x flex min-h-0 flex-1 flex-col py-4 md:overflow-hidden md:py-8 md:[scrollbar-gutter:stable]"
+      class="page-x flex min-h-0 flex-1 flex-col gap-4 py-3 md:overflow-hidden md:py-4 md:[scrollbar-gutter:stable]"
     >
-      <article class="shrink-0 rounded-xl border border-line bg-panel p-5">
+      <article
+        class="aurora-enter glass-panel aurora-glow-hover shrink-0 rounded-2xl border border-line bg-panel p-6 backdrop-blur-xl"
+      >
         <dl class="grid gap-4 sm:grid-cols-2">
           <div>
             <dt class="text-xs text-gray-500">{{ t('version.current') }}</dt>

@@ -11,6 +11,7 @@ import type {
   UsageReport,
   UsageStats,
 } from '@/types'
+import PageHeader from './PageHeader.vue'
 import UiIcon from './UiIcon.vue'
 import UiSelect, { keepSelected } from './UiSelect.vue'
 import FilterMenu from './FilterMenu.vue'
@@ -375,38 +376,34 @@ const statusOptions = computed(() =>
 
 <template>
   <section class="relative flex min-h-0 flex-1 flex-col overflow-auto [scrollbar-gutter:stable]">
-    <header class="page-x relative flex flex-wrap items-center gap-4 border-b border-indigo-200/15 bg-[linear-gradient(125deg,rgba(99,102,241,0.12)_0%,rgba(14,18,36,0.72)_45%,rgba(34,211,238,0.08)_100%)] py-5 backdrop-blur-xl">
-      <div class="min-w-0 flex-1">
-        <div class="flex items-center gap-2.5">
-          <span
-            class="h-2 w-2 rounded-full bg-gradient-to-tr from-indigo-400 to-cyan-300 shadow-[0_0_12px_rgba(34,211,238,0.75)]"
-            aria-hidden="true"
-          ></span>
-          <h2 class="text-xl font-semibold tracking-tight text-slate-50">{{ t('usage.title') }}</h2>
+    <PageHeader
+      :title="t('usage.title')"
+      :description="t('usage.description')"
+      icon="usage"
+    >
+      <template #actions>
+        <div class="flex h-9 items-stretch rounded-xl border border-indigo-200/20 bg-[rgba(13,17,34,0.82)] text-sm shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-md">
+          <RefreshButton
+            :loading="loading"
+            :live="live"
+            :updated-at="updatedAt"
+            :latest-at="report?.latest_at"
+            @refresh="refresh"
+          />
+          <UiSelect
+            v-if="live"
+            :model-value="autoRefresh"
+            :aria-label="t('usage.autoRefresh')"
+            class="w-max rounded-r-xl border-l border-indigo-200/15 px-3 text-slate-200 transition-colors hover:bg-indigo-400/10"
+            @update:model-value="autoRefresh = Number($event)"
+          >
+            <option v-for="choice in refreshChoices" :key="choice" :value="choice">
+              {{ t(`usage.autoRefresh.${choice}`) }}
+            </option>
+          </UiSelect>
         </div>
-        <p class="mt-1 text-sm text-slate-400">{{ t('usage.description') }}</p>
-      </div>
-      <div class="flex h-10 items-stretch rounded-xl border border-indigo-200/20 bg-[rgba(13,17,34,0.82)] text-sm shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-md">
-        <RefreshButton
-          :loading="loading"
-          :live="live"
-          :updated-at="updatedAt"
-          :latest-at="report?.latest_at"
-          @refresh="refresh"
-        />
-        <UiSelect
-          v-if="live"
-          :model-value="autoRefresh"
-          :aria-label="t('usage.autoRefresh')"
-          class="w-max rounded-r-xl border-l border-indigo-200/15 px-3 text-slate-200 transition-colors hover:bg-indigo-400/10"
-          @update:model-value="autoRefresh = Number($event)"
-        >
-          <option v-for="choice in refreshChoices" :key="choice" :value="choice">
-            {{ t(`usage.autoRefresh.${choice}`) }}
-          </option>
-        </UiSelect>
-      </div>
-    </header>
+      </template>
+    </PageHeader>
 
     <div
       class="page-x sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-indigo-200/15 bg-[rgba(9,12,24,0.92)] py-2.5 shadow-[0_8px_24px_-12px_rgba(2,4,12,0.8)] backdrop-blur-xl"

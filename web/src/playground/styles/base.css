@@ -34,68 +34,9 @@ html.studio body {
   line-height: 20px;
 }
 
+/* Background aurora mesh lives globally in src/style.css so switching tabs and Playground never jumps */
 html.studio[data-theme='dark'] body {
-  position: relative;
-  isolation: isolate;
   background-color: #07080f;
-  background-image:
-    radial-gradient(
-      ellipse 68% 54% at 14% 12%,
-      rgba(99, 102, 241, 0.34) 0%,
-      rgba(99, 102, 241, 0.08) 45%,
-      transparent 72%
-    ),
-    radial-gradient(
-      ellipse 56% 52% at 86% 18%,
-      rgba(34, 211, 238, 0.28) 0%,
-      rgba(34, 211, 238, 0.06) 46%,
-      transparent 74%
-    ),
-    radial-gradient(
-      ellipse 62% 50% at 54% 88%,
-      rgba(244, 114, 182, 0.24) 0%,
-      rgba(168, 85, 247, 0.08) 48%,
-      transparent 75%
-    ),
-    radial-gradient(
-      ellipse 40% 38% at 24% 72%,
-      rgba(56, 189, 248, 0.16) 0%,
-      transparent 65%
-    );
-  background-attachment: fixed;
-}
-
-html.studio[data-theme='dark'] body::before {
-  position: fixed;
-  z-index: -1;
-  inset: -12%;
-  background:
-    radial-gradient(ellipse 52% 42% at 20% 25%, rgba(99, 102, 241, 0.18) 0%, transparent 65%),
-    radial-gradient(ellipse 48% 40% at 82% 28%, rgba(34, 211, 238, 0.15) 0%, transparent 65%),
-    radial-gradient(ellipse 46% 38% at 55% 80%, rgba(244, 114, 182, 0.12) 0%, transparent 68%);
-  content: '';
-  pointer-events: none;
-  transform: translate3d(0, 0, 0);
-  will-change: transform;
-  animation: studio-aurora-drift 28s ease-in-out infinite alternate;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  html.studio[data-theme='dark'] body::before {
-    animation: none;
-  }
-}
-
-@keyframes studio-aurora-drift {
-  0% {
-    transform: translate3d(-1.5%, -1%, 0) scale(1);
-  }
-  50% {
-    transform: translate3d(1.5%, 1.2%, 0) scale(1.04);
-  }
-  100% {
-    transform: translate3d(-0.8%, 1.8%, 0) scale(1.02);
-  }
 }
 
 html.studio #app {

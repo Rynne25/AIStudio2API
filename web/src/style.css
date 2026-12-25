@@ -87,13 +87,19 @@
 }
 
 html,
-body,
-#app {
+body {
   height: 100%;
   background-color: #07080f;
 }
 
+#app {
+  height: 100%;
+  background: transparent;
+}
+
 body {
+  position: relative;
+  isolation: isolate;
   background-color: #07080f;
   background-image:
     radial-gradient(ellipse 68% 54% at 14% 12%, rgba(99, 102, 241, 0.34) 0%, rgba(99, 102, 241, 0.08) 45%, transparent 72%),
@@ -104,18 +110,18 @@ body {
   color: var(--color-fg);
 }
 
-/* GPU-composited slow ambient aurora drift layer (zero JS polling, respects reduced motion) */
+/* GPU-composited slow ambient aurora drift layer (shared seamlessly by all tabs and Playground) */
 body::before {
   content: '';
   position: fixed;
-  inset: -18%;
-  z-index: 0;
+  inset: -14%;
+  z-index: -1;
   pointer-events: none;
   background-image:
-    radial-gradient(ellipse 48% 42% at 22% 20%, rgba(99, 102, 241, 0.22) 0%, transparent 68%),
-    radial-gradient(ellipse 44% 40% at 78% 26%, rgba(34, 211, 238, 0.18) 0%, transparent 70%),
-    radial-gradient(ellipse 46% 38% at 56% 80%, rgba(244, 114, 182, 0.16) 0%, transparent 72%),
-    radial-gradient(ellipse 36% 34% at 30% 68%, rgba(56, 189, 248, 0.12) 0%, transparent 66%);
+    radial-gradient(ellipse 52% 44% at 20% 24%, rgba(99, 102, 241, 0.2) 0%, transparent 66%),
+    radial-gradient(ellipse 48% 42% at 82% 26%, rgba(34, 211, 238, 0.16) 0%, transparent 66%),
+    radial-gradient(ellipse 46% 38% at 55% 80%, rgba(244, 114, 182, 0.14) 0%, transparent 68%),
+    radial-gradient(ellipse 36% 34% at 30% 68%, rgba(56, 189, 248, 0.11) 0%, transparent 66%);
   transform: translate3d(0, 0, 0) scale(1);
   will-change: transform, opacity;
   animation: aurora-drift 28s ease-in-out infinite alternate;
@@ -282,6 +288,70 @@ body::before {
 
 .glass-btn-primary:active:not(:disabled) {
   transform: scale(0.985);
+}
+
+.glass-btn-danger {
+  background: linear-gradient(135deg, rgba(244, 63, 94, 0.18) 0%, rgba(190, 18, 60, 0.12) 100%);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(251, 113, 133, 0.34);
+  color: #fecdd3;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 6px 18px -8px rgba(244, 63, 94, 0.42);
+  transition:
+    background 160ms ease,
+    border-color 160ms ease,
+    box-shadow 160ms ease,
+    color 160ms ease,
+    transform 120ms ease;
+}
+
+.glass-btn-danger:hover:not(:disabled) {
+  background: linear-gradient(135deg, rgba(244, 63, 94, 0.28) 0%, rgba(225, 29, 72, 0.2) 100%);
+  border-color: rgba(253, 164, 175, 0.56);
+  color: #fff1f2;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 0 22px -6px rgba(244, 63, 94, 0.55);
+}
+
+.glass-btn-danger:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.page-header-glass {
+  background: linear-gradient(
+    125deg,
+    rgba(99, 102, 241, 0.14) 0%,
+    rgba(16, 20, 38, 0.68) 48%,
+    rgba(34, 211, 238, 0.09) 100%
+  );
+  border-color: rgba(199, 210, 254, 0.18);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.16),
+    inset 0 0 28px rgba(99, 102, 241, 0.05),
+    0 12px 32px -12px rgba(3, 5, 14, 0.68);
+}
+
+.glass-subnav {
+  background: linear-gradient(180deg, rgba(16, 20, 38, 0.52) 0%, rgba(10, 13, 26, 0.4) 100%);
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  border-color: rgba(199, 210, 254, 0.14);
+}
+
+.shell-fade-enter-active {
+  transition: opacity 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.shell-fade-leave-active {
+  transition: opacity 90ms ease-in;
+}
+
+.shell-fade-enter-from,
+.shell-fade-leave-to {
+  opacity: 0;
 }
 
 .bar-track {

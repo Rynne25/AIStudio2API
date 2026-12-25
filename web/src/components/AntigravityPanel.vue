@@ -4,11 +4,15 @@ import { EyeOff } from '@lucide/vue'
 import { api } from '@/api'
 import { useI18n } from '@/i18n'
 import type { AntigravityMITMConfig, AntigravityStatus, TokenSaverConfig } from '@/types'
+import PageHeader from './PageHeader.vue'
 import UiIcon from './UiIcon.vue'
 import UiSelect from './UiSelect.vue'
 import UiSwitch from './UiSwitch.vue'
 
 defineOptions({ name: 'AntigravityPanel' })
+
+// Module-level SWR cache so revisiting the Antigravity tab renders instantly at 0ms
+let cachedAntigravityStatus: AntigravityStatus | null = null
 
 const emit = defineEmits<{
   notice: [message: string, tone: 'success' | 'error' | 'info']
@@ -16,8 +20,9 @@ const emit = defineEmits<{
 
 const { errorText } = useI18n()
 
-const status = ref<AntigravityStatus | null>(null)
-const loading = ref(true)
+const status = ref<AntigravityStatus | null>(cachedAntigravityStatus)
+const loading = ref(!cachedAntigravityStatus)
+const refreshing = ref(false)
 const loadError = ref('')
 const busyAction = ref('')
 const savingMITM = ref(false)
@@ -127,6 +132,7 @@ function syncSaverForm(cfg: TokenSaverConfig): void {
 }
 
 function applyStatus(next: AntigravityStatus, resetForms = false): void {
+  cachedAntigravityStatus = next
   status.value = next
   if (resetForms || !mitmReady.value) syncMITMForm(next.mitm)
   if (resetForms || !saverReady.value) syncSaverForm(next.tokenSaver)
@@ -153,7 +159,11 @@ function formatTime(ts: string): string {
 }
 
 async function refresh(resetForms = false): Promise<void> {
-  if (!status.value) loading.value = true
+  if (!status.value) {
+    loading.value = true
+  } else {
+    refreshing.value = true
+  }
   loadError.value = ''
   try {
     applyStatus(await api.antigravityStatus(), resetForms)
@@ -161,6 +171,7 @@ async function refresh(resetForms = false): Promise<void> {
     loadError.value = errorText(reason)
   } finally {
     loading.value = false
+    refreshing.value = false
   }
 }
 
@@ -335,101 +346,88 @@ async function saveTokenSaver(): Promise<void> {
   }
 }
 
-onMounted(() => void refresh(true))
+onMounted(() => {
+  if (cachedAntigravityStatus) {
+    syncMITMForm(cachedAntigravityStatus.mitm)
+    syncSaverForm(cachedAntigravityStatus.tokenSaver)
+    void refresh(false)
+  } else {
+    void refresh(true)
+  }
+})
 onActivated(() => void refresh(false))
 </script>
 
 <template>
-  <section class="panel-scroll h-full flex-1">
-    <div class="page-x mx-auto flex max-w-6xl flex-col gap-5 py-6">
-      <!-- Top Glass Header -->
-      <header
-        class="aurora-enter glass-panel flex flex-wrap items-center justify-between gap-4 rounded-xl border border-line bg-panel px-5 py-4 backdrop-blur-xl"
-      >
-        <div class="flex min-w-0 flex-col gap-1">
-          <div class="flex flex-wrap items-center gap-2.5">
-            <h2 class="text-lg font-semibold tracking-tight text-white">
-              Cổng Antigravity &amp; Token Saver
-            </h2>
-            <span
-              class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium"
-              :class="
-                gatewayRunning
-                  ? 'border-cyan-400/35 bg-cyan-500/12 text-cyan-300 shadow-[0_0_14px_rgba(34,211,238,0.16)]'
-                  : 'border-rose-400/35 bg-rose-500/12 text-rose-300'
-              "
-            >
-              <span
-                class="h-1.5 w-1.5 rounded-full"
-                :class="
-                  gatewayRunning
-                    ? 'status-dot-live bg-cyan-400 shadow-[0_0_8px_#22d3ee]'
-                    : 'bg-rose-400 shadow-[0_0_8px_#fb7185]'
-                "
-              ></span>
-              {{ gatewayRunning ? `Đang chạy · ${status?.gateway.listenAddr || ':443'}` : 'Đã dừng' }}
-            </span>
-            <span
-              v-if="autoUpdateInfo?.activeSlot"
-              class="rounded-full border border-indigo-400/35 bg-indigo-500/15 px-2.5 py-0.5 font-mono text-xs text-indigo-200"
-            >
-              Slot {{ autoUpdateInfo.activeSlot.toUpperCase() }}
-            </span>
-          </div>
-          <p class="text-xs text-gray-400">
-            Cổng MITM HTTPS nội bộ, nén token 5 tầng và tự động hóa triển khai Blue-Green không gián đoạn.
-          </p>
-        </div>
+  <section class="flex min-h-0 flex-1 flex-col overflow-hidden">
+    <PageHeader
+      title="Cổng Antigravity & Token Saver"
+      description="Cổng MITM HTTPS nội bộ, nén token 5 tầng và tự động hóa triển khai Blue-Green không gián đoạn."
+      icon="security"
+      :badge="gatewayRunning ? `Đang chạy · ${status?.gateway.listenAddr || ':443'}` : 'Đã dừng'"
+      :badge-tone="gatewayRunning ? 'cyan' : 'rose'"
+      :pulse="gatewayRunning"
+    >
+      <template #meta>
+        <span
+          v-if="autoUpdateInfo?.activeSlot"
+          class="rounded-full border border-indigo-400/35 bg-indigo-500/15 px-2.5 py-0.5 font-mono text-[11px] text-indigo-200"
+        >
+          Slot {{ autoUpdateInfo.activeSlot.toUpperCase() }}
+        </span>
+      </template>
+      <template #actions>
+        <button
+          type="button"
+          class="glass-btn flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-gray-200 transition disabled:opacity-50"
+          :disabled="loading || refreshing || busyAction !== ''"
+          @click="refresh(false)"
+        >
+          <UiIcon :name="loading || refreshing ? 'spinner' : 'refresh'" :size="13" />
+          Làm mới
+        </button>
 
-        <div class="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            class="glass-btn flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-gray-200 transition disabled:opacity-50"
-            :disabled="loading || busyAction !== ''"
-            @click="refresh(false)"
-          >
-            <UiIcon :name="loading ? 'spinner' : 'refresh'" :size="13" />
-            Làm mới
-          </button>
+        <button
+          type="button"
+          v-tooltip="
+            mitmForm.hideNativeModels
+              ? 'Hiện model gốc Antigravity'
+              : 'Ẩn model gốc Antigravity'
+          "
+          :aria-label="
+            mitmForm.hideNativeModels
+              ? 'Hiện model gốc Antigravity'
+              : 'Ẩn model gốc Antigravity'
+          "
+          :aria-pressed="mitmForm.hideNativeModels"
+          class="flex h-[30px] w-[30px] items-center justify-center rounded-lg border transition disabled:opacity-45"
+          :class="
+            mitmForm.hideNativeModels
+              ? 'border-cyan-400/45 bg-gradient-to-br from-indigo-500/35 to-cyan-500/25 text-cyan-200 shadow-[0_0_16px_rgba(34,211,238,0.28),0_0_8px_rgba(99,102,241,0.3)] hover:brightness-110'
+              : 'glass-btn text-gray-300 hover:text-white'
+          "
+          :disabled="busyAction !== '' || !status"
+          @click="toggleHideNativeModels(!mitmForm.hideNativeModels)"
+        >
+          <UiIcon v-if="busyAction === 'hideNative'" name="spinner" :size="14" />
+          <EyeOff v-else-if="mitmForm.hideNativeModels" :size="14" aria-hidden="true" />
+          <UiIcon v-else name="eye" :size="14" />
+        </button>
 
-          <button
-            type="button"
-            v-tooltip="
-              mitmForm.hideNativeModels
-                ? 'Hiện model gốc Antigravity'
-                : 'Ẩn model gốc Antigravity'
-            "
-            :aria-label="
-              mitmForm.hideNativeModels
-                ? 'Hiện model gốc Antigravity'
-                : 'Ẩn model gốc Antigravity'
-            "
-            :aria-pressed="mitmForm.hideNativeModels"
-            class="flex h-[30px] w-[30px] items-center justify-center rounded-lg border transition disabled:opacity-45"
-            :class="
-              mitmForm.hideNativeModels
-                ? 'border-cyan-400/45 bg-gradient-to-br from-indigo-500/35 to-cyan-500/25 text-cyan-200 shadow-[0_0_16px_rgba(34,211,238,0.28),0_0_8px_rgba(99,102,241,0.3)] hover:brightness-110'
-                : 'glass-btn text-gray-300 hover:text-white'
-            "
-            :disabled="busyAction !== '' || !status"
-            @click="toggleHideNativeModels(!mitmForm.hideNativeModels)"
-          >
-            <UiIcon v-if="busyAction === 'hideNative'" name="spinner" :size="14" />
-            <EyeOff v-else-if="mitmForm.hideNativeModels" :size="14" aria-hidden="true" />
-            <UiIcon v-else name="eye" :size="14" />
-          </button>
+        <button
+          type="button"
+          class="glass-btn-primary flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold text-white transition disabled:opacity-50"
+          :disabled="busyAction !== '' || !autoUpdateInfo?.supported"
+          @click="triggerDeploy"
+        >
+          <UiIcon :name="busyAction === 'deploy' ? 'spinner' : 'refresh'" :size="13" />
+          Triển khai Blue-Green
+        </button>
+      </template>
+    </PageHeader>
 
-          <button
-            type="button"
-            class="glass-btn-primary flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold text-white transition disabled:opacity-50"
-            :disabled="busyAction !== '' || !autoUpdateInfo?.supported"
-            @click="triggerDeploy"
-          >
-            <UiIcon :name="busyAction === 'deploy' ? 'spinner' : 'refresh'" :size="13" />
-            Triển khai Blue-Green
-          </button>
-        </div>
-      </header>
+    <div class="panel-scroll min-h-0 flex-1">
+      <div class="page-x mx-auto flex max-w-6xl flex-col gap-5 py-4 md:py-5">
 
       <div
         v-if="loadError"
@@ -1121,6 +1119,7 @@ onActivated(() => void refresh(false))
           </div>
         </article>
       </template>
+      </div>
     </div>
   </section>
 </template>

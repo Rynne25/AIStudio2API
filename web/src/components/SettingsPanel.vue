@@ -35,6 +35,7 @@ import ModelGroupRows from './ModelGroupRows.vue'
 import PairRows from './PairRows.vue'
 import PathList from './PathList.vue'
 import SettingRow from './SettingRow.vue'
+import PageHeader from './PageHeader.vue'
 import UiIcon from './UiIcon.vue'
 import UiSelect from './UiSelect.vue'
 import UiSwitch from './UiSwitch.vue'
@@ -827,10 +828,14 @@ async function saveConfig(): Promise<void> {
 
 <template>
   <section class="flex min-h-0 flex-1 flex-col">
-    <header class="page-x overflow-hidden border-b border-line py-4 [scrollbar-gutter:stable]">
-      <h2 class="text-xl font-semibold text-white">{{ t('section.settings.title') }}</h2>
-      <p class="mt-1 text-sm text-gray-500">{{ t('section.settings.description') }}</p>
-    </header>
+    <PageHeader
+      :title="t('section.settings.title')"
+      :description="t('section.settings.description')"
+      icon="settings"
+      :badge="changedCount > 0 ? `${changedCount} thay đổi chưa lưu` : undefined"
+      badge-tone="amber"
+      :pulse="changedCount > 0"
+    />
 
     <div v-if="error" class="page-x overflow-hidden py-4 [scrollbar-gutter:stable] md:py-8">
       <div class="rounded-md border border-red-500/40 bg-red-500/10 p-4 text-red-300">
@@ -848,9 +853,9 @@ async function saveConfig(): Promise<void> {
       novalidate
       @submit.prevent="saveConfig"
     >
-      <div class="page-x flex flex-col @max-3xl:px-0 @3xl:flex-row">
+      <div class="page-x flex flex-col gap-4 py-2 @max-3xl:px-0 @3xl:flex-row @3xl:gap-6">
         <div
-          class="sticky top-0 z-10 shrink-0 border-b border-line bg-canvas @3xl:w-56 @3xl:self-start @3xl:border-b-0"
+          class="sticky top-0 z-10 shrink-0 rounded-xl border border-line glass-subnav p-2 @max-3xl:mx-4 @3xl:top-2 @3xl:w-56 @3xl:self-start"
         >
           <nav
             ref="sectionNav"
@@ -862,11 +867,11 @@ async function saveConfig(): Promise<void> {
               v-for="item in sections"
               :key="item.id"
               type="button"
-              class="relative flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-left text-sm whitespace-nowrap transition-colors @3xl:whitespace-normal"
+              class="relative flex shrink-0 items-center gap-2 rounded-lg border px-3 py-2 text-left text-sm whitespace-nowrap transition-all @3xl:whitespace-normal"
               :class="
                 section === item.id
-                  ? 'bg-raised text-white'
-                  : 'text-gray-400 hover:bg-raised/60 hover:text-gray-200'
+                  ? 'border-indigo-400/35 bg-gradient-to-r from-indigo-500/24 to-cyan-500/14 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]'
+                  : 'border-transparent text-gray-400 hover:bg-raised/60 hover:text-gray-100'
               "
               :aria-current="section === item.id ? 'page' : undefined"
               @click="section = item.id"
