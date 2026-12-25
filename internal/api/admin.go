@@ -167,6 +167,7 @@ type AccessLog struct {
 	NonStream              bool
 	TrailingError          string
 	QueueWait              time.Duration
+	AttemptStart           time.Duration
 	Proof                  ProofTiming
 	UpstreamBytes          int64
 	Usage                  *aistudio.Usage
@@ -254,6 +255,8 @@ type AdminAccount struct {
 	// DeviceBoundSession 表示账户处于无本地 Chrome OAuth 与远程配对续签材料的设备绑定会话，约 2 小时内失效
 	// 判定依据为已持久化 device_bound 标记，或含 __Secure-1PSIDRTS、DBSC 载荷长度的 __Secure-1PSIDTS / __Secure-3PSIDTS
 	DeviceBoundSession bool `json:"device_bound_session,omitempty"`
+	// LoginExpiring 表示账户仍可使用，但续签材料已被 Google 拒绝，当前会话到期后需要重新登录
+	LoginExpiring bool `json:"login_expiring,omitempty"`
 	// MigratedModels 是账户目录中被 Google 迁移到任务接口的模型 ID，没有时省略
 	MigratedModels []string `json:"migrated_models,omitempty"`
 	// CallableModels 是账户按选号的同一判定可以调用的模型 ID，不看账户的启用、状态与冷却

@@ -63,7 +63,7 @@ const total = computed(() => props.report.totals.requests)
             :key="row.key"
             class="border-t border-line/60 text-gray-300 hover:bg-raised/40"
           >
-            <th scope="row" class="w-full max-w-0 px-4 py-2 font-normal">
+            <th scope="row" class="w-[30%] max-w-0 px-4 py-2 font-normal max-sm:w-full">
               <span
                 v-tooltip.overflow="dimensionLabel('api_key', row.key)"
                 class="block truncate text-gray-200"
