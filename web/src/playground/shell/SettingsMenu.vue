@@ -55,5 +55,6 @@ const userSettingsOpen = ref(false)
 <style>
 .settings-menu {
   min-width: 281px;
+  padding: 6px;
 }
 </style>

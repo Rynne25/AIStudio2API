@@ -22,7 +22,7 @@ async function copy(): Promise<void> {
     v-tooltip="copied ? t('common.copied') : label"
     type="button"
     class="flex h-7 w-7 shrink-0 items-center justify-center rounded text-gray-500 transition hover:bg-raised hover:text-gray-200"
-    :class="{ 'text-green-400 hover:text-green-400': copied }"
+    :class="{ 'text-cyan-300 hover:text-cyan-300': copied }"
     :aria-label="label"
     @click="copy"
   >

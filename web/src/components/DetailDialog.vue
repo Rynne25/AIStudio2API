@@ -45,9 +45,9 @@ async function copy(text: string): Promise<void> {
 <template>
   <DialogRoot :open="open" @update:open="(value: boolean) => !value && emit('close')">
     <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-[70] bg-black/60" />
+      <DialogOverlay class="glass-overlay fixed inset-0 z-[70]" />
       <DialogContent
-        class="detail-dialog fixed top-1/2 left-1/2 z-[71] flex max-h-[85vh] w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border border-line bg-panel shadow-2xl focus:outline-none"
+        class="detail-dialog glass-modal fixed top-1/2 left-1/2 z-[71] flex max-h-[85vh] w-[calc(100vw-2rem)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl focus:outline-none"
         :class="narrow ? 'max-w-xl' : 'max-w-3xl'"
         @close-auto-focus.prevent="(opener as HTMLElement | null)?.focus()"
       >

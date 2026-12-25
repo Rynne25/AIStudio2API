@@ -74,8 +74,8 @@ const state = computed(() => displayState(props.account))
 const locked = computed(() => props.pending || props.refreshing || props.toggling)
 
 const stateTone: Record<DisplayAccountState, string> = {
-  ready: 'bg-green-400/10 text-green-400',
-  busy: 'bg-blue-400/10 text-blue-400',
+  ready: 'bg-cyan-400/12 text-cyan-300',
+  busy: 'bg-blue-400/12 text-blue-300',
   cooldown: 'bg-yellow-400/10 text-yellow-400',
   auth_required: 'bg-red-400/10 text-red-400',
   verification_required: 'bg-amber-400/10 text-amber-400',
@@ -324,7 +324,7 @@ function toggleRow(event: MouseEvent): void {
             <DropdownMenuContent
               align="start"
               :side-offset="4"
-              class="z-[60] min-w-32 rounded-lg border border-line bg-panel p-1 shadow-xl"
+              class="glass-popover z-[60] min-w-32 rounded-xl p-1 shadow-xl"
             >
               <DropdownMenuItem
                 class="flex cursor-pointer items-center gap-2.5 rounded-md px-3 py-1.5 text-sm text-gray-200 outline-none data-[disabled]:cursor-default data-[disabled]:opacity-40 data-[highlighted]:bg-raised"
@@ -366,7 +366,7 @@ function toggleRow(event: MouseEvent): void {
     <div class="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1 lg:flex-nowrap">
       <button
         v-if="account.state === 'auth_required'"
-        class="rounded bg-blue-600 px-3 py-1 text-xs text-white transition hover:bg-blue-500 disabled:opacity-50"
+        class="glass-btn-primary rounded-lg px-3 py-1 text-xs font-medium text-white transition disabled:opacity-50"
         type="button"
         :disabled="pending || relogging || refreshing || !account.enabled"
         :aria-busy="relogging"
@@ -376,7 +376,7 @@ function toggleRow(event: MouseEvent): void {
       </button>
       <button
         v-else-if="account.state === 'restricted' && account.verification_required"
-        class="rounded bg-blue-600 px-3 py-1 text-xs text-white transition hover:bg-blue-500 disabled:opacity-50"
+        class="glass-btn-primary rounded-lg px-3 py-1 text-xs font-medium text-white transition disabled:opacity-50"
         type="button"
         :disabled="pending || verifying || refreshing || !account.enabled"
         :aria-busy="verifying"

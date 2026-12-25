@@ -23,11 +23,11 @@ const lowered = (short: boolean) => t(short ? 'quota.loweredShort' : 'quota.lowe
     class="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 text-xs text-gray-500 tabular-nums"
   >
     <template v-if="view === 'model'">
-      <span class="-my-1 flex min-w-0 items-center"
-        ><code class="truncate text-gray-200">{{ row.id }}</code
+      <span class="-my-1 flex min-w-0 items-center gap-1"
+        ><code class="truncate rounded-md border border-indigo-200/15 bg-white/[0.04] px-1.5 py-0.5 text-cyan-200">{{ row.id }}</code
         ><CopyButton :text="row.id" :label="t('accounts.modelsCopyId')"
       /></span>
-      <span v-tooltip="caps(row)"
+      <span v-tooltip="caps(row)" class="text-slate-400"
         ><span class="whitespace-nowrap @max-lg:hidden">{{ t('quota.capLabel') }}</span
         ><span class="whitespace-nowrap @lg:hidden">{{ t('quota.capLabelShort') }}</span>&ensp;<span
           v-for="(part, index) in parts"
@@ -35,7 +35,7 @@ const lowered = (short: boolean) => t(short ? 'quota.loweredShort' : 'quota.lowe
           :class="part.known ? '' : '@max-lg:hidden'"
           ><span v-if="index" :class="index <= first ? '@max-lg:hidden' : ''"> · </span
           ><span class="whitespace-nowrap"
-            >{{ part.who }} <span class="text-gray-200">{{ part.cap }}</span></span
+            >{{ part.who }} <span class="font-mono text-slate-200">{{ part.cap }}</span></span
           ></span
         ><template v-if="row.capChange < 0">
           ·
@@ -44,24 +44,24 @@ const lowered = (short: boolean) => t(short ? 'quota.loweredShort' : 'quota.lowe
             :key="String(short)"
             class="whitespace-nowrap"
             :class="short ? '@lg:hidden' : '@max-lg:hidden'"
-            >{{ lowered(short)[0] }}<span class="text-gray-200">{{ -row.capChange }}%</span
+            >{{ lowered(short)[0] }}<span class="font-mono text-amber-300">{{ -row.capChange }}%</span
             >{{ lowered(short)[1] }}</span
           ></template
         ></span
       >
     </template>
     <template v-else>
-      <span class="text-gray-200">{{ row.tier }}</span>
-      <span v-if="row.search" v-tooltip="hint(row.search)"
+      <span class="rounded-full border border-indigo-300/25 bg-indigo-500/15 px-2 py-0.5 font-medium text-indigo-200">{{ row.tier }}</span>
+      <span v-if="row.search" v-tooltip="hint(row.search)" class="text-slate-400"
         ><span class="whitespace-nowrap"
           >{{ row.search.label
           }}<span :class="row.search.until ? '@max-lg:hidden' : ''"
             >&ensp;{{ t('quota.today') }}</span
           >
-          {{ ' ' }}<span class="text-gray-200">{{ integer(row.search.requests) }}</span></span
+          {{ ' ' }}<span class="font-mono text-slate-200">{{ integer(row.search.requests) }}</span></span
         ><template v-if="row.search.until">
           ·
-          <span class="whitespace-nowrap"
+          <span class="whitespace-nowrap text-rose-300"
             ><span class="@max-lg:hidden"
               >{{ t('quota.statusExhausted') }}{{ t('quota.comma') }}</span
             >{{ recovery(row.search.until, now) }}</span

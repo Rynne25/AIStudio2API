@@ -222,11 +222,11 @@ function toggleColumn(column: Column, checked: boolean): void {
 }
 
 function stateClass(record: UsageRecord): string {
-  if (record.state === 'failed') return 'bg-red-500/15 text-red-300'
-  if (record.state === 'cancelled') return 'bg-gray-500/15 text-gray-300'
+  if (record.state === 'failed') return 'bg-rose-500/15 text-rose-300 ring-1 ring-inset ring-rose-400/25'
+  if (record.state === 'cancelled') return 'bg-slate-500/15 text-slate-300 ring-1 ring-inset ring-slate-400/20'
   if (record.state === 'completed' || record.state === 'tool_calls')
-    return 'bg-green-500/15 text-green-300'
-  return 'bg-yellow-500/15 text-yellow-300'
+    return 'bg-cyan-500/15 text-cyan-200 ring-1 ring-inset ring-cyan-400/30'
+  return 'bg-amber-500/15 text-amber-200 ring-1 ring-inset ring-amber-400/25'
 }
 
 // latencyWidth 把耗时映射到 [4, 100] 的条形百分比宽度，3 分钟满格，下限 4% 保证极短请求仍可见
@@ -239,15 +239,16 @@ function latencyWidth(milliseconds: number): number {
   <!-- 不在屏幕内时跳过排版，占位高度按行高估算 -->
   <section
     ref="root"
-    class="@container min-w-0 rounded-lg border border-line bg-panel [content-visibility:auto]"
+    class="@container min-w-0 overflow-hidden rounded-2xl border border-indigo-200/15 bg-[rgba(15,19,38,0.68)] shadow-[0_8px_32px_-8px_rgba(3,5,15,0.65),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-xl [content-visibility:auto]"
     :style="{ containIntrinsicHeight: `auto ${items.length * (wide ? 53 : 91) + 146}px` }"
   >
-    <header class="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
+    <header class="flex flex-wrap items-center gap-2 border-b border-indigo-200/15 bg-white/[0.02] px-4 py-3.5">
       <div class="mr-auto min-w-0">
-        <h3 :id="`${id}-title`" class="text-sm font-semibold text-gray-200">
+        <h3 :id="`${id}-title`" class="flex items-center gap-2 text-sm font-semibold text-slate-100">
+          <span class="h-3.5 w-1 rounded-full bg-gradient-to-b from-indigo-400 to-cyan-400" aria-hidden="true"></span>
           {{ t('usage.records') }}
         </h3>
-        <p v-if="!filtered" class="text-xs text-gray-500">
+        <p v-if="!filtered" class="pl-3 font-mono text-[11px] text-slate-400">
           {{
             t(total === 1 ? 'usage.recordsCountOne' : 'usage.recordsCount').replace(
               '{count}',
@@ -261,13 +262,13 @@ function latencyWidth(milliseconds: number): number {
         <UiIcon
           name="search"
           :size="13"
-          class="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-gray-500"
+          class="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-slate-400"
         />
         <input
           v-model="searchText"
           type="search"
           :placeholder="t('usage.recordsSearch')"
-          class="w-full rounded-md border border-line bg-canvas py-1.5 pr-2 pl-7 text-xs text-white focus:border-blue-500 focus:outline-none @md:w-80"
+          class="w-full rounded-xl border border-indigo-200/20 bg-[rgba(8,10,22,0.82)] py-1.5 pr-2.5 pl-8 text-xs text-slate-100 placeholder:text-slate-500 transition-colors focus:border-cyan-400/70 focus:outline-none @md:w-80"
           @keydown.esc="
             clearSearchOnEscape($event, () => {
               searchText = ''
@@ -278,7 +279,7 @@ function latencyWidth(milliseconds: number): number {
       <UiSelect
         :model-value="status"
         :aria-label="t('usage.dimension.status')"
-        class="min-w-40 shrink-0 rounded-md border border-line bg-canvas px-2 py-1.5 text-xs text-gray-200"
+        class="min-w-40 shrink-0 rounded-xl border border-indigo-200/20 bg-[rgba(8,10,22,0.82)] px-2.5 py-1.5 text-xs text-slate-200"
         @update:model-value="emit('update:status', String($event))"
       >
         <option value="">{{ t('usage.recordsAllStatus') }}</option>
@@ -288,7 +289,7 @@ function latencyWidth(milliseconds: number): number {
       </UiSelect>
       <PopoverRoot>
         <PopoverTrigger
-          class="flex items-center gap-1.5 rounded-md border border-line bg-canvas px-2.5 py-1.5 text-xs text-gray-300 hover:border-gray-600 data-[state=open]:border-blue-500"
+          class="flex items-center gap-1.5 rounded-xl border border-indigo-200/20 bg-[rgba(8,10,22,0.82)] px-2.5 py-1.5 text-xs text-slate-200 transition-colors hover:border-indigo-300/35 hover:text-white data-[state=open]:border-cyan-400/60"
         >
           <UiIcon name="columns" :size="13" />
           {{ t('usage.columns') }}
@@ -297,7 +298,7 @@ function latencyWidth(milliseconds: number): number {
           <PopoverContent
             align="end"
             :side-offset="6"
-            class="ui-popover z-[60] w-48 rounded-lg border border-line bg-panel p-2 shadow-xl shadow-black/40"
+            class="ui-popover glass-popover z-[60] w-48 rounded-xl border border-indigo-200/25 bg-[rgba(10,13,26,0.97)] p-2 shadow-[0_20px_50px_-10px_rgba(2,4,14,0.92),inset_0_1px_0_rgba(255,255,255,0.1)] backdrop-blur-2xl"
           >
             <fieldset>
               <legend class="sr-only">{{ t('usage.columns') }}</legend>
@@ -305,7 +306,7 @@ function latencyWidth(milliseconds: number): number {
                 v-for="column in columns"
                 :key="column"
                 :for="`${id}-column-${column}`"
-                class="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-xs text-gray-300 hover:bg-raised"
+                class="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-slate-200 transition-colors hover:bg-white/[0.08]"
               >
                 <input
                   :id="`${id}-column-${column}`"
@@ -321,7 +322,7 @@ function latencyWidth(milliseconds: number): number {
       </PopoverRoot>
       <button
         type="button"
-        class="flex items-center gap-1.5 rounded-md border border-line bg-canvas px-2.5 py-1.5 text-xs text-gray-300 hover:border-gray-600 hover:text-white"
+        class="flex items-center gap-1.5 rounded-xl border border-indigo-200/20 bg-[rgba(8,10,22,0.82)] px-2.5 py-1.5 text-xs text-slate-200 transition-colors hover:border-indigo-300/35 hover:bg-indigo-400/10 hover:text-white"
         @click="download"
       >
         <UiIcon name="download" :size="13" />
@@ -331,45 +332,45 @@ function latencyWidth(milliseconds: number): number {
 
     <div
       v-if="state === 'error'"
-      class="flex items-center gap-3 px-4 py-6 text-sm text-red-300"
+      class="flex items-center gap-3 px-4 py-6 text-sm text-rose-300"
       role="alert"
     >
       <UiIcon name="warning" :size="16" />
       <span class="flex-1">{{ error }}</span>
       <button
         type="button"
-        class="rounded-md border border-red-500/40 px-3 py-1 text-xs hover:bg-red-500/10"
+        class="rounded-xl border border-rose-400/40 px-3 py-1 text-xs hover:bg-rose-500/20"
         @click="load(lastTarget.page, lastTarget.cursors)"
       >
         {{ t('usage.retry') }}
       </button>
     </div>
     <div v-else-if="state === 'loading'" class="space-y-2 p-4" aria-hidden="true">
-      <div v-for="index in 6" :key="index" class="h-8 animate-pulse rounded bg-raised/60"></div>
+      <div v-for="index in 6" :key="index" class="h-8 animate-pulse rounded-lg bg-white/[0.05]"></div>
     </div>
     <div
       v-else-if="items.length === 0"
-      class="flex flex-col items-center gap-2 px-4 py-12 text-center text-sm text-gray-500"
+      class="flex flex-col items-center gap-2 px-4 py-12 text-center text-sm text-slate-400"
     >
-      <UiIcon name="empty" :size="28" class="text-gray-600" />
+      <UiIcon name="empty" :size="28" class="text-slate-600" />
       {{ t('usage.recordsEmpty') }}
     </div>
     <template v-else>
       <div ref="tableBox" class="hidden overflow-x-auto @min-[56rem]:block">
         <table v-if="wide" class="w-full text-left text-xs" :aria-labelledby="`${id}-title`">
-          <thead class="align-bottom text-gray-500">
+          <thead class="sticky top-0 z-10 border-b border-indigo-200/15 bg-[rgba(11,14,28,0.92)] align-bottom text-[11px] tracking-wider text-slate-400 uppercase backdrop-blur-xl">
             <tr>
-              <th scope="col" class="px-4 py-2 font-normal whitespace-nowrap">
+              <th scope="col" class="px-4 py-2.5 font-medium whitespace-nowrap">
                 {{ t('usage.time') }}
               </th>
-              <th scope="col" class="py-2 font-normal whitespace-nowrap" :class="cellX">
+              <th scope="col" class="py-2.5 font-medium whitespace-nowrap" :class="cellX">
                 {{ t('usage.result') }}
               </th>
               <th
                 v-for="column in shownColumns"
                 :key="column"
                 scope="col"
-                class="py-2 font-normal break-keep"
+                class="py-2.5 font-medium break-keep"
                 :class="[
                   cellX,
                   ['tokens', 'queue', 'attempts'].includes(column) ? 'text-right' : '',
@@ -388,25 +389,25 @@ function latencyWidth(milliseconds: number): number {
             <tr
               v-for="(record, index) in items"
               :key="index"
-              class="cursor-pointer border-t border-line/60 text-gray-300 hover:bg-raised/50"
-              :class="record.state === 'failed' ? 'bg-red-500/[0.06]' : ''"
+              class="cursor-pointer border-t border-indigo-200/10 text-slate-200 transition-colors hover:bg-white/[0.045]"
+              :class="record.state === 'failed' ? 'bg-rose-500/[0.07]' : ''"
               @click="selected = record"
             >
-              <td class="px-4 py-2 whitespace-nowrap">
+              <td class="px-4 py-2.5 whitespace-nowrap">
                 <button
                   type="button"
-                  class="text-left text-gray-200 tabular-nums hover:text-blue-300"
+                  class="text-left font-mono text-slate-100 tabular-nums transition-colors hover:text-cyan-300"
                   :aria-label="`${t('usage.openDetail')} ${record.id}`"
                   @click.stop="selected = record"
                 >
                   {{ dateTime(record.time, true) }}
                 </button>
               </td>
-              <td class="py-2 whitespace-nowrap" :class="cellX">
-                <span class="inline-block rounded px-1.5 py-0.5" :class="stateClass(record)">{{
+              <td class="py-2.5 whitespace-nowrap" :class="cellX">
+                <span class="inline-block rounded-full px-2 py-0.5 text-[11px] font-medium" :class="stateClass(record)">{{
                   dimensionLabel('state', record.state)
                 }}</span>
-                <span class="ml-1.5 text-gray-500 tabular-nums">{{ record.status }}</span>
+                <span class="ml-1.5 font-mono text-slate-400 tabular-nums">{{ record.status }}</span>
               </td>
               <template v-for="column in shownColumns" :key="column">
                 <td
@@ -442,29 +443,29 @@ function latencyWidth(milliseconds: number): number {
                 </td>
                 <td
                   v-else-if="column === 'tokens'"
-                  class="py-2 text-right whitespace-nowrap tabular-nums"
+                  class="py-2.5 text-right font-mono whitespace-nowrap tabular-nums"
                   :class="cellX"
                 >
-                  <div class="text-gray-200">{{ compact(record.total_tokens) }}</div>
-                  <div class="text-xs text-gray-500">
+                  <div class="text-slate-100">{{ compact(record.total_tokens) }}</div>
+                  <div class="text-[11px] text-slate-400">
                     {{ t('usage.input') }} {{ compact(record.input_tokens) }} ·
                     {{ t('usage.output') }}
                     {{ compact(record.reasoning_tokens + record.reply_tokens) }}
                   </div>
                 </td>
-                <td v-else-if="column === 'latency'" class="py-2" :class="cellX">
+                <td v-else-if="column === 'latency'" class="py-2.5" :class="cellX">
                   <div
-                    class="flex items-center justify-between gap-2 whitespace-nowrap tabular-nums"
+                    class="flex items-center justify-between gap-2 font-mono whitespace-nowrap tabular-nums"
                     :class="latencyBox.text"
                   >
-                    <span class="text-gray-200">{{ duration(record.duration_ms) }}</span>
-                    <span v-tooltip="t('usage.firstEventHelp')" class="text-xs text-gray-500">{{
+                    <span class="text-slate-100">{{ duration(record.duration_ms) }}</span>
+                    <span v-tooltip="t('usage.firstEventHelp')" class="text-[11px] text-slate-400">{{
                       duration(record.first_event_ms)
                     }}</span>
                   </div>
-                  <div class="mt-1 h-1 rounded-full bg-raised" :class="latencyBox.bar">
+                  <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/[0.08]" :class="latencyBox.bar">
                     <div
-                      class="h-1 rounded-full"
+                      class="h-full rounded-full transition-all duration-300"
                       :class="latencyTone(record.duration_ms, 'duration')"
                       :style="{ width: `${latencyWidth(record.duration_ms)}%` }"
                     ></div>
@@ -472,17 +473,17 @@ function latencyWidth(milliseconds: number): number {
                 </td>
                 <td
                   v-else-if="column === 'queue'"
-                  class="py-2 text-right tabular-nums"
+                  class="py-2.5 text-right font-mono tabular-nums"
                   :class="[cellX, secondaryClass]"
                 >
                   {{ duration(record.queue_ms) }}
                 </td>
                 <td
                   v-else-if="column === 'attempts'"
-                  class="py-2 text-right tabular-nums"
+                  class="py-2.5 text-right font-mono tabular-nums"
                   :class="cellX"
                 >
-                  <span :class="record.attempts.length > 0 ? 'text-yellow-400' : 'text-gray-600'">{{
+                  <span :class="record.attempts.length > 0 ? 'text-amber-300' : 'text-slate-600'">{{
                     record.attempts.length
                   }}</span>
                 </td>
@@ -493,32 +494,32 @@ function latencyWidth(milliseconds: number): number {
       </div>
       <ul
         v-if="!wide"
-        class="divide-y divide-line/60 transition-opacity duration-150"
+        class="divide-y divide-indigo-200/10 transition-opacity duration-150"
         :class="{ 'opacity-50': loading }"
         :aria-busy="loading"
       >
         <li v-for="(record, index) in items" :key="index">
           <button
             type="button"
-            class="w-full px-4 py-3 text-left text-xs"
-            :class="record.state === 'failed' ? 'bg-red-500/[0.06]' : ''"
+            class="w-full px-4 py-3 text-left text-xs transition-colors hover:bg-white/[0.04]"
+            :class="record.state === 'failed' ? 'bg-rose-500/[0.07]' : ''"
             :aria-label="`${t('usage.openDetail')} ${record.id}`"
             @click="selected = record"
           >
             <div class="flex items-center gap-2">
-              <span class="rounded px-1.5 py-0.5" :class="stateClass(record)">{{
+              <span class="rounded-full px-2 py-0.5 text-[11px] font-medium" :class="stateClass(record)">{{
                 dimensionLabel('state', record.state)
               }}</span>
-              <span class="text-gray-500 tabular-nums">{{ record.status }}</span>
-              <span class="ml-auto text-gray-400 tabular-nums">{{
+              <span class="font-mono text-slate-400 tabular-nums">{{ record.status }}</span>
+              <span class="ml-auto font-mono text-slate-400 tabular-nums">{{
                 dateTime(record.time, true)
               }}</span>
             </div>
-            <div v-tooltip.overflow="record.model" class="mt-1.5 truncate text-gray-200">
+            <div v-tooltip.overflow="record.model" class="mt-1.5 truncate font-medium text-slate-100">
               {{ record.model || '—' }}
             </div>
-            <div class="mt-0.5 flex gap-3 text-gray-500 tabular-nums">
-              <span v-tooltip.overflow="record.account" class="truncate">{{
+            <div class="mt-0.5 flex gap-3 font-mono text-slate-400 tabular-nums">
+              <span v-tooltip.overflow="record.account" class="truncate font-sans">{{
                 record.account || '—'
               }}</span>
               <span class="ml-auto shrink-0"
@@ -534,12 +535,12 @@ function latencyWidth(milliseconds: number): number {
     </template>
 
     <footer
-      class="flex flex-wrap items-center gap-2 border-t border-line px-4 py-2 text-xs text-gray-400"
+      class="flex flex-wrap items-center gap-2 border-t border-indigo-200/15 bg-white/[0.02] px-4 py-2.5 text-xs text-slate-400"
     >
       <UiSelect
         :model-value="pageSize"
         :aria-label="t('usage.pageSize').replace('{count}', String(pageSize))"
-        class="w-32 rounded-md border border-line bg-canvas px-2 py-1 text-xs text-gray-200"
+        class="w-32 rounded-xl border border-indigo-200/20 bg-[rgba(8,10,22,0.82)] px-2.5 py-1 text-xs text-slate-200"
         @update:model-value="pageSize = Number($event)"
       >
         <option v-for="size in pageSizes" :key="size" :value="size">
@@ -547,10 +548,10 @@ function latencyWidth(milliseconds: number): number {
         </option>
       </UiSelect>
       <div class="ml-auto flex items-center gap-2">
-        <span class="tabular-nums">{{ t('usage.page').replace('{page}', String(page + 1)) }}</span>
+        <span class="font-mono tabular-nums">{{ t('usage.page').replace('{page}', String(page + 1)) }}</span>
         <button
           type="button"
-          class="flex items-center gap-1 rounded-md border border-line px-2 py-1 hover:bg-raised disabled:opacity-40"
+          class="flex items-center gap-1 rounded-xl border border-indigo-200/20 bg-white/[0.03] px-2.5 py-1 text-slate-200 transition-colors hover:bg-indigo-400/15 hover:text-white disabled:opacity-40"
           :disabled="loading || page === 0"
           @click="move(-1)"
         >
@@ -558,7 +559,7 @@ function latencyWidth(milliseconds: number): number {
         </button>
         <button
           type="button"
-          class="flex items-center gap-1 rounded-md border border-line px-2 py-1 hover:bg-raised disabled:opacity-40"
+          class="flex items-center gap-1 rounded-xl border border-indigo-200/20 bg-white/[0.03] px-2.5 py-1 text-slate-200 transition-colors hover:bg-indigo-400/15 hover:text-white disabled:opacity-40"
           :disabled="loading || nextCursor === undefined"
           @click="move(1)"
         >

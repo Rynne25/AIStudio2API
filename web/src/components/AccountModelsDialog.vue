@@ -236,9 +236,9 @@ function restoreFocus(event: Event): void {
     @update:open="(value: boolean) => !value && emit('close')"
   >
     <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-[70] bg-black/60" />
+      <DialogOverlay class="glass-overlay fixed inset-0 z-[70]" />
       <DialogContent
-        class="fixed top-1/2 left-1/2 z-[71] flex h-[min(40rem,85vh)] w-[calc(100vw-2rem)] max-w-3xl -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border border-line bg-panel shadow-2xl focus:outline-none"
+        class="glass-modal fixed top-1/2 left-1/2 z-[71] flex h-[min(40rem,85vh)] w-[calc(100vw-2rem)] max-w-3xl -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl focus:outline-none"
         @open-auto-focus.prevent="search?.focus()"
         @close-auto-focus="restoreFocus"
       >
@@ -277,14 +277,14 @@ function restoreFocus(event: Event): void {
                   type="text"
                   :aria-label="t('accounts.searchModels')"
                   :placeholder="t('accounts.searchModels')"
-                  class="w-full rounded-md border border-line bg-canvas py-1.5 pr-3 pl-8 text-sm text-white focus:border-blue-500 focus:outline-none"
+                  class="glass-sub w-full rounded-lg border border-line py-1.5 pr-3 pl-8 text-sm text-white focus:border-blue-400 focus:outline-none"
                 />
               </div>
             </div>
             <div class="min-h-0 flex-1 overflow-y-auto px-2 pb-2 [scrollbar-gutter:stable]">
               <section v-for="group in groups" :key="group.name" class="mb-2">
                 <h3
-                  class="sticky top-0 z-10 flex items-center justify-between bg-panel px-2 py-1.5 text-xs font-medium text-gray-500"
+                  class="sticky top-0 z-10 flex items-center justify-between rounded-md bg-[rgba(13,17,34,0.92)] px-2 py-1.5 text-xs font-medium text-gray-400 backdrop-blur-md"
                 >
                   <span>{{ group.name }}</span>
                   <span class="tabular-nums">{{ group.items.length }}</span>
@@ -379,7 +379,7 @@ function restoreFocus(event: Event): void {
                 <span
                   v-for="capability in capabilities"
                   :key="capability"
-                  class="rounded border border-line bg-canvas px-2 py-0.5 text-xs text-gray-300"
+                  class="glass-sub rounded-md border border-line px-2 py-0.5 text-xs text-gray-300"
                   >{{ capability }}</span
                 >
                 <span v-if="capabilities.length === 0" class="text-xs text-gray-600">—</span>

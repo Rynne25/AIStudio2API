@@ -48,11 +48,37 @@ async function login(): Promise<void> {
 <template>
   <main class="aurora-main flex h-full items-center justify-center overflow-auto p-6">
     <form
-      class="w-full max-w-sm space-y-5 rounded-xl border border-line bg-panel p-7"
+      class="bg-panel aurora-enter aurora-glow-hover w-full max-w-sm space-y-5 rounded-2xl border border-line p-7"
       @submit.prevent="login"
     >
-      <div class="flex items-center justify-between gap-2">
-        <h1 class="kpi-accent-gradient text-xl font-semibold">AIStudio2API</h1>
+      <div class="flex items-center gap-3">
+        <div
+          class="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-blue-400/40 bg-blue-500/20 shadow-[0_0_20px_-4px_rgba(99,102,241,0.55)]"
+        >
+          <svg
+            class="h-5 w-5 text-cyan-300"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            aria-hidden="true"
+          >
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              d="M12 3L20 7.5V16.5L12 21L4 16.5V7.5L12 3Z"
+            />
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              d="M12 12L20 7.5M12 12V21M12 12L4 7.5"
+            />
+          </svg>
+        </div>
+        <div>
+          <h1 class="kpi-accent-gradient text-lg leading-tight font-bold">AIStudio2API</h1>
+          <p class="text-xs text-gray-400">Antigravity 2.0</p>
+        </div>
       </div>
       <label class="block">
         <span class="mb-2 block text-sm text-gray-300">{{ t('auth.username') }}</span>
@@ -102,7 +128,7 @@ async function login(): Promise<void> {
         <button
           :disabled="busy"
           type="submit"
-          class="w-full rounded bg-blue-600 px-3 py-2 font-medium text-white transition hover:bg-blue-500 disabled:opacity-50"
+          class="glass-btn-primary w-full rounded-lg px-3 py-2 font-medium text-white disabled:opacity-50"
         >
           {{ busy ? t('common.loading') : t('auth.login') }}
         </button>

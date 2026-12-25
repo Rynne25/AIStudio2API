@@ -788,3 +788,178 @@ func TestCatalogMutationHideNativeModels(t *testing.T) {
 		t.Fatalf("expected defaultAgentModelId fallback to custom model, got %q", parsed.DefaultAgentModelID)
 	}
 }
+
+func TestCatalogMutationHideNativeFallbackAndToggle(t *testing.T) {
+	dir := t.TempDir()
+	// Start with only a disabled custom model and one with invalid thinkingLevels.
+	custom := CustomModelsStore{
+		"antigravity": {
+			{
+				ID:             "disabled-model",
+				DisplayName:    "Disabled",
+				TargetModel:    "gemini-2.5-flash",
+				Enabled:        false,
+			},
+			{
+				ID:             "invalid-levels",
+				DisplayName:    "Invalid Levels",
+				TargetModel:    "gemini-2.5-pro",
+				ThinkingLevels: []string{"bogus-level"},
+				Enabled:        true,
+			},
+		},
+	}
+	rawCustom, err := json.Marshal(custom)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, customModelsFileName), rawCustom, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	resolver, err := NewModelResolver(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolver.SetHideNativeModels(true)
+
+	upstream := `{
+		"defaultAgentModelId": "gemini-native-pro",
+		"models": {
+			"gemini-native-pro": {
+				"displayName": "Gemini Native Pro",
+				"model": "MODEL_PLACEHOLDER_M1",
+				"supportedMimeTypes": {"image/png": true, "application/pdf": true}
+			},
+			"claude-opus": {
+				"displayName": "Claude Opus",
+				"model": "MODEL_PLACEHOLDER_M2"
+			}
+		},
+		"groupedModels": {
+			"gemini-native-pro": {"displayName": "Gemini Native Pro"}
+		},
+		"agentModelSorts": [{"groups": [{"modelIds": ["gemini-native-pro", "claude-opus"]}]}]
+	}`
+
+	// 1) hideNative=true with NO effectively injectable custom models -> native models stay visible.
+	out, err := resolver.MutateCatalog([]byte(upstream))
+	if err != nil {
+		t.Fatalf("MutateCatalog fallback: %v", err)
+	}
+	var parsed struct {
+		DefaultAgentModelID string                    `json:"defaultAgentModelId"`
+		Models              map[string]map[string]any `json:"models"`
+		GroupedModels       map[string]any            `json:"groupedModels"`
+		AgentModelSorts     []struct {
+			Groups []struct {
+				ModelIDs []string `json:"modelIds"`
+			} `json:"groups"`
+		} `json:"agentModelSorts"`
+	}
+	if err := json.Unmarshal(out, &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := parsed.Models["gemini-native-pro"]; !ok {
+		t.Fatalf("expected native model preserved when no injectable custom model exists")
+	}
+	if len(parsed.GroupedModels) != 1 || parsed.DefaultAgentModelID != "gemini-native-pro" {
+		t.Fatalf("unexpected fallback groupedModels=%v default=%q", parsed.GroupedModels, parsed.DefaultAgentModelID)
+	}
+
+	// 2) Add an enabled custom model and reload; hideNative=true hides native models while preserving upstream MIME types.
+	custom["antigravity"] = append(custom["antigravity"], CustomModel{
+		ID:               "custom-flash",
+		DisplayName:      "Custom Flash",
+		TargetModel:      "gemini-2.5-flash",
+		SupportsImages:   true,
+		SupportsThinking: true,
+		Enabled:          true,
+	})
+	rawCustom, err = json.Marshal(custom)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, customModelsFileName), rawCustom, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := resolver.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	out, err = resolver.MutateCatalog([]byte(upstream))
+	if err != nil {
+		t.Fatalf("MutateCatalog hide: %v", err)
+	}
+	parsed = struct {
+		DefaultAgentModelID string                    `json:"defaultAgentModelId"`
+		Models              map[string]map[string]any `json:"models"`
+		GroupedModels       map[string]any            `json:"groupedModels"`
+		AgentModelSorts     []struct {
+			Groups []struct {
+				ModelIDs []string `json:"modelIds"`
+			} `json:"groups"`
+		} `json:"agentModelSorts"`
+	}{}
+	if err := json.Unmarshal(out, &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if len(parsed.Models) != 1 {
+		t.Fatalf("expected only custom model when hideNative=true, got %v", parsed.Models)
+	}
+	if len(parsed.GroupedModels) != 0 {
+		t.Fatalf("expected groupedModels cleared when hideNative=true, got %v", parsed.GroupedModels)
+	}
+	if parsed.DefaultAgentModelID != "custom-flash" {
+		t.Fatalf("expected defaultAgentModelId=custom-flash, got %q", parsed.DefaultAgentModelID)
+	}
+	mimes, _ := parsed.Models["custom-flash"]["supportedMimeTypes"].(map[string]any)
+	if mimes["image/png"] != true || mimes["application/pdf"] != true {
+		t.Fatalf("expected upstream MIME types preserved on custom model, got %v", mimes)
+	}
+	if len(parsed.AgentModelSorts) != 1 || len(parsed.AgentModelSorts[0].Groups) != 1 || len(parsed.AgentModelSorts[0].Groups[0].ModelIDs) != 1 || parsed.AgentModelSorts[0].Groups[0].ModelIDs[0] != "custom-flash" {
+		t.Fatalf("unexpected agentModelSorts when hideNative=true: %+v", parsed.AgentModelSorts)
+	}
+
+	// 3) Toggle hideNative=false live via UpdateConfig -> both native and custom models appear immediately.
+	gw, err := NewGateway(Config{Dir: dir, HideNativeModels: true}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := gw.UpdateConfig(Config{Dir: dir, HideNativeModels: false}); err != nil {
+		t.Fatal(err)
+	}
+	gw.mu.RLock()
+	liveResolver := gw.resolver
+	gw.mu.RUnlock()
+	out, err = liveResolver.MutateCatalog([]byte(upstream))
+	if err != nil {
+		t.Fatalf("MutateCatalog live toggle false: %v", err)
+	}
+	if err := json.Unmarshal(out, &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := parsed.Models["gemini-native-pro"]; !ok {
+		t.Fatalf("expected native model visible after toggling hideNativeModels=false")
+	}
+	if _, ok := parsed.Models["custom-flash"]; !ok {
+		t.Fatalf("expected custom model visible after toggling hideNativeModels=false")
+	}
+	if parsed.DefaultAgentModelID != "gemini-native-pro" {
+		t.Fatalf("expected upstream defaultAgentModelId preserved when hideNativeModels=false, got %q", parsed.DefaultAgentModelID)
+	}
+
+	// 4) Toggle hideNative=true live via UpdateConfig without restart -> native models hidden again.
+	if err := gw.UpdateConfig(Config{Dir: dir, HideNativeModels: true}); err != nil {
+		t.Fatal(err)
+	}
+	out, err = liveResolver.MutateCatalog([]byte(upstream))
+	if err != nil {
+		t.Fatalf("MutateCatalog live toggle true: %v", err)
+	}
+	parsed.Models = nil
+	if err := json.Unmarshal(out, &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if len(parsed.Models) != 1 || parsed.Models["custom-flash"] == nil {
+		t.Fatalf("expected only custom-flash after toggling hideNativeModels=true, got %v", parsed.Models)
+	}
+}

@@ -204,7 +204,7 @@ onDeactivated(() => {
     <div
       class="page-x flex min-h-0 flex-1 flex-col py-4 md:overflow-hidden md:py-8 md:[scrollbar-gutter:stable]"
     >
-      <article class="shrink-0 rounded-lg border border-line bg-panel p-4">
+      <article class="shrink-0 rounded-xl border border-line bg-panel p-5">
         <dl class="grid gap-4 sm:grid-cols-2">
           <div>
             <dt class="text-xs text-gray-500">{{ t('version.current') }}</dt>
@@ -259,7 +259,7 @@ onDeactivated(() => {
           <button
             v-if="status?.mode !== 'managed'"
             type="button"
-            class="flex items-center gap-2 rounded border border-line bg-raised px-4 py-2 text-sm font-medium text-gray-200 transition hover:bg-line disabled:opacity-50"
+            class="glass-btn flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium text-gray-200 transition hover:text-white disabled:opacity-50"
             :disabled="checking || phase !== 'idle'"
             @click="check(true)"
           >
@@ -269,7 +269,7 @@ onDeactivated(() => {
           <button
             v-if="installable && !confirming"
             type="button"
-            class="flex items-center gap-2 rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-500 disabled:opacity-50"
+            class="glass-btn-primary flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium text-white transition disabled:opacity-50"
             :disabled="phase !== 'idle'"
             @click="confirming = true"
           >
@@ -290,20 +290,20 @@ onDeactivated(() => {
         <div
           v-if="confirming"
           role="alert"
-          class="mt-4 rounded-md border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-200"
+          class="mt-4 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm text-amber-200"
         >
           <p>{{ confirmText }}</p>
           <div class="mt-3 flex flex-wrap gap-2">
             <button
               type="button"
-              class="rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-500"
+              class="glass-btn-primary rounded-lg px-4 py-2 text-sm font-medium text-white transition"
               @click="install"
             >
               {{ t('version.confirm') }}
             </button>
             <button
               type="button"
-              class="rounded border border-line bg-raised px-4 py-2 text-sm font-medium text-gray-200 transition hover:bg-line"
+              class="glass-btn rounded-lg px-4 py-2 text-sm font-medium text-gray-200 transition hover:text-white"
               @click="confirming = false"
             >
               {{ t('common.cancel') }}
@@ -314,7 +314,7 @@ onDeactivated(() => {
         <div v-if="status?.mode === 'container'" class="mt-4 text-sm text-gray-400">
           <p>{{ t('version.container') }}</p>
           <div
-            class="mt-2 flex items-center gap-2 rounded border border-line bg-canvas py-1.5 pr-1.5 pl-3"
+            class="glass-sub mt-2 flex items-center gap-2 rounded-lg border border-line py-1.5 pr-1.5 pl-3"
           >
             <code
               class="min-w-0 flex-1 overflow-x-auto font-mono text-xs text-gray-200 select-all"
@@ -354,7 +354,7 @@ onDeactivated(() => {
 
       <article
         v-if="status?.notes"
-        class="mt-4 flex min-h-0 flex-1 flex-col rounded-lg border border-line bg-panel p-4"
+        class="mt-4 flex min-h-0 flex-1 flex-col rounded-xl border border-line bg-panel p-5"
       >
         <h3 class="text-sm font-semibold text-gray-200">
           {{ t('version.notes').replace('{version}', latest) }}

@@ -42,6 +42,7 @@ function onCloseAutoFocus(event: Event): void {
     <DropdownMenuPortal>
       <DropdownMenuContent
         v-bind="$attrs"
+        class="glass-popover"
         :reference="anchor"
         @interact-outside="onInteractOutside"
         @close-auto-focus="onCloseAutoFocus"

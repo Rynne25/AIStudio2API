@@ -482,7 +482,7 @@ const paramHelp: Record<string, TranslationKey> = {
 }
 
 function methodClass(method: string): string {
-  if (method === 'GET') return 'text-green-400'
+  if (method === 'GET') return 'text-cyan-300'
   if (method === 'DELETE') return 'text-red-400'
   if (method === 'PATCH') return 'text-yellow-400'
   return 'text-blue-400'
@@ -491,7 +491,7 @@ function methodClass(method: string): string {
 
 <template>
   <section class="flex min-h-0 flex-1 flex-col">
-    <header class="page-x overflow-hidden border-b border-line py-4 [scrollbar-gutter:stable]">
+    <header class="aurora-enter page-x overflow-hidden border-b border-line py-4 [scrollbar-gutter:stable]">
       <h2 class="text-xl font-semibold text-white">{{ t('section.access.title') }}</h2>
     </header>
 
@@ -975,7 +975,7 @@ function methodClass(method: string): string {
               @select="capabilityID = $event"
             />
 
-            <article class="mt-5 rounded-lg border border-line bg-panel">
+            <article class="aurora-enter mt-5 rounded-xl border border-line bg-panel backdrop-blur-xl">
               <div class="border-b border-line p-4">
                 <h4 class="text-base font-semibold text-white">{{ t(capability.label) }}</h4>
                 <p class="mt-1 text-sm text-gray-400">{{ t(capability.description) }}</p>
@@ -1078,7 +1078,7 @@ function methodClass(method: string): string {
               <article
                 v-for="group in endpointGroups"
                 :key="group.name"
-                class="rounded-lg border border-line bg-panel"
+                class="aurora-enter aurora-glow-hover rounded-xl border border-line bg-panel backdrop-blur-xl"
               >
                 <div class="border-b border-line px-4 py-3">
                   <h4 class="text-sm font-semibold text-gray-200">{{ group.name }}</h4>

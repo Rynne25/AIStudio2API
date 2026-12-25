@@ -219,8 +219,10 @@ function focusInitial(event: Event): void {
   position: fixed;
   z-index: 900;
   inset: 0;
-  backdrop-filter: blur(8px);
-  background-color: var(--color-v3-overlay-background);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  background-color: var(--aurora-glass-overlay, rgba(4, 6, 15, 0.78));
+  animation: ms-panel-overlay-in 200ms ease-out;
 }
 
 .ms-panel {
@@ -233,22 +235,27 @@ function focusInitial(event: Event): void {
   flex-direction: column;
   max-width: 100dvw;
   contain: layout style;
-  border: 1px solid var(--color-v3-outline-var);
-  background-color: var(--color-v3-surface);
+  border-left: 1px solid rgba(199, 210, 254, 0.18);
+  background: var(--aurora-glass-modal, rgba(13, 17, 34, 0.94));
+  backdrop-filter: blur(28px) saturate(145%);
+  -webkit-backdrop-filter: blur(28px) saturate(145%);
   color: var(--color-v3-text);
-  box-shadow: var(--shadow-v3-md);
-  animation: ms-panel-enter 300ms ease-in-out;
+  box-shadow:
+    inset 1px 0 0 rgba(255, 255, 255, 0.1),
+    -18px 0 56px -12px rgba(2, 4, 12, 0.85);
+  animation: ms-panel-enter 280ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .ms-panel[data-state='closed'] {
-  animation: ms-panel-exit 300ms ease-in-out forwards;
+  animation: ms-panel-exit 220ms cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 
 .ms-panel-header {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 18px 12px 18px 20px;
+  padding: 18px 14px 16px 20px;
+  border-bottom: 1px solid rgba(199, 210, 254, 0.1);
 }
 
 /* has-back 为带返回按钮的标题栏：按钮距面板左边 12px，与官网 Selected model 面板相同 */
@@ -277,9 +284,15 @@ function focusInitial(event: Event): void {
   flex-direction: column;
   min-height: 0;
   overflow: auto;
-  padding: 0 16px 24px;
+  padding: 14px 18px 24px;
   color: var(--mat-sys-on-surface-variant);
-  line-height: 17.5px;
+  line-height: 18.5px;
+}
+
+@keyframes ms-panel-overlay-in {
+  from {
+    opacity: 0;
+  }
 }
 
 @keyframes ms-panel-enter {

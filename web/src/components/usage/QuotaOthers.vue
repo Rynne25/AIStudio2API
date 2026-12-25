@@ -35,7 +35,7 @@ const summary = computed(() => {
 <template>
   <button
     type="button"
-    class="flex w-full items-center justify-center gap-1 border-t border-line px-4 py-2 text-xs text-gray-400 hover:bg-raised/40 hover:text-gray-200"
+    class="flex w-full items-center justify-center gap-1.5 border-t border-indigo-200/15 bg-white/[0.015] px-4 py-2.5 text-xs text-slate-400 transition-colors hover:bg-white/[0.04] hover:text-cyan-200"
     :aria-expanded="open"
     @click="open = !open"
   >
@@ -46,19 +46,19 @@ const summary = computed(() => {
   </button>
   <UiCollapse :open="open">
     <div
-      class="max-h-[min(26rem,48vh)] space-y-3 overflow-y-auto border-t border-line/60 px-4 py-3"
+      class="max-h-[min(26rem,48vh)] space-y-3 overflow-y-auto border-t border-indigo-200/10 bg-[rgba(7,9,20,0.5)] px-4 py-3.5"
     >
-      <section v-for="group in groups" :key="group.label">
-        <h4 class="text-xs text-gray-500">
-          {{ group.label }} <span class="tabular-nums">{{ group.rows.length }}</span>
+      <section v-for="group in groups" :key="group.label" class="rounded-xl border border-indigo-200/10 bg-white/[0.02] p-3">
+        <h4 class="text-[11px] font-medium tracking-wide text-slate-400 uppercase">
+          {{ group.label }} <span class="font-mono text-slate-300 tabular-nums">{{ group.rows.length }}</span>
         </h4>
-        <ul class="mt-1 grid grid-cols-1 gap-x-6 @xl:grid-cols-3">
+        <ul class="mt-1.5 grid grid-cols-1 gap-x-6 @xl:grid-cols-3">
           <li
             v-for="row in group.rows"
             :key="row.id"
             class="group/model flex h-7 min-w-0 items-center gap-1"
           >
-            <span v-tooltip="row.id" class="truncate text-xs text-gray-200">{{ row.name }}</span>
+            <span v-tooltip="row.id" class="truncate text-xs text-slate-200">{{ row.name }}</span>
             <CopyButton
               class="opacity-0 group-hover/model:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
               :text="row.id"

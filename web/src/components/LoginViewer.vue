@@ -433,7 +433,7 @@ onBeforeUnmount(() => {
             v-else
             class="h-2 w-2 rounded-full"
             :class="
-              error !== '' ? 'bg-red-500' : checkError !== '' ? 'bg-amber-400' : 'bg-green-500'
+              error !== '' ? 'bg-red-500' : checkError !== '' ? 'bg-amber-400' : 'bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.8)]'
             "
           ></span>
           <span class="max-sm:sr-only">{{ statusText }}</span>
@@ -458,7 +458,7 @@ onBeforeUnmount(() => {
         </button>
         <button
           type="button"
-          class="shrink-0 rounded border border-line bg-raised px-3 py-1.5 text-sm text-gray-200 transition hover:bg-line"
+          class="glass-btn shrink-0 rounded-lg px-3 py-1.5 text-sm text-gray-200 transition hover:text-white"
           @click="error === '' ? emit('cancel') : emit('close')"
         >
           {{ error === '' ? t('common.cancel') : t('common.close') }}
@@ -476,7 +476,7 @@ onBeforeUnmount(() => {
         </p>
         <button
           type="button"
-          class="shrink-0 rounded border border-amber-500/35 bg-panel px-2 py-0.5 text-xs text-amber-200 transition hover:bg-raised"
+          class="glass-btn shrink-0 rounded-md border-amber-500/35 px-2 py-0.5 text-xs text-amber-200 transition hover:text-amber-100"
           @click="showCheckDetail = true"
         >
           {{ t('accounts.reason') }}
@@ -542,17 +542,17 @@ onBeforeUnmount(() => {
         </div>
         <div
           v-if="reconnecting && error === ''"
-          class="absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full border border-amber-500/30 bg-panel px-3 py-1.5 text-xs text-amber-200 shadow-lg"
+          class="glass-popover absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full border-amber-500/35 px-3 py-1.5 text-xs text-amber-200 shadow-lg"
         >
           <UiIcon name="spinner" :size="13" />
           {{ t('accounts.liveReconnecting') }}
         </div>
         <div
           v-if="dialog && error === ''"
-          class="absolute inset-0 flex items-start justify-center bg-black/30 px-4 pt-16"
+          class="glass-overlay absolute inset-0 flex items-start justify-center px-4 pt-16"
         >
           <form
-            class="w-full max-w-md rounded-lg border border-line bg-panel p-5 shadow-2xl"
+            class="glass-modal w-full max-w-md rounded-xl p-5"
             @submit.prevent="answer(true)"
           >
             <p class="mb-2 text-sm font-medium text-white">
@@ -573,7 +573,7 @@ onBeforeUnmount(() => {
               <button
                 v-if="dialog.kind !== 'alert'"
                 type="button"
-                class="rounded border border-line bg-raised px-4 py-1.5 text-sm text-gray-200 transition hover:bg-line"
+                class="glass-btn rounded-lg px-4 py-1.5 text-sm text-gray-200 transition hover:text-white"
                 @click="answer(false)"
               >
                 {{ t('common.cancel') }}
@@ -581,7 +581,7 @@ onBeforeUnmount(() => {
               <button
                 ref="dialogConfirm"
                 type="submit"
-                class="rounded bg-blue-600 px-4 py-1.5 text-sm text-white transition hover:bg-blue-500"
+                class="glass-btn-primary rounded-lg px-4 py-1.5 text-sm font-medium text-white transition"
               >
                 {{ t('accounts.liveOk') }}
               </button>
@@ -590,7 +590,7 @@ onBeforeUnmount(() => {
         </div>
         <div
           v-if="showCheckDetail && checkError !== '' && error === ''"
-          class="absolute inset-0 flex items-center justify-center bg-black/40 p-4"
+          class="glass-overlay absolute inset-0 flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
           :aria-label="t('accounts.liveCheckFailed')"
@@ -598,7 +598,7 @@ onBeforeUnmount(() => {
           @click="dismissDetailOverlay"
         >
           <div
-            class="flex max-h-full w-full max-w-md flex-col rounded-lg border border-line bg-panel p-5 shadow-2xl"
+            class="glass-modal flex max-h-full w-full max-w-md flex-col rounded-xl p-5"
           >
             <p class="mb-2 flex shrink-0 items-center gap-2 text-sm font-medium text-amber-300">
               <UiIcon name="warning" :size="16" />
@@ -612,7 +612,7 @@ onBeforeUnmount(() => {
             <div class="flex justify-end">
               <button
                 type="button"
-                class="rounded border border-line bg-raised px-4 py-1.5 text-sm text-gray-200 transition hover:bg-line"
+                class="glass-btn rounded-lg px-4 py-1.5 text-sm text-gray-200 transition hover:text-white"
                 @click="showCheckDetail = false"
               >
                 {{ t('common.close') }}
@@ -622,11 +622,11 @@ onBeforeUnmount(() => {
         </div>
         <div
           v-if="error !== ''"
-          class="absolute inset-0 flex items-center justify-center bg-black/40 p-4"
+          class="glass-overlay absolute inset-0 flex items-center justify-center p-4"
           role="alert"
         >
           <div
-            class="flex max-h-full w-full max-w-md flex-col rounded-lg border border-line bg-panel p-5 shadow-2xl"
+            class="glass-modal flex max-h-full w-full max-w-md flex-col rounded-xl p-5"
           >
             <p class="mb-2 flex shrink-0 items-center gap-2 text-sm font-medium text-red-300">
               <UiIcon name="warning" :size="16" />
@@ -640,7 +640,7 @@ onBeforeUnmount(() => {
             <div class="flex justify-end">
               <button
                 type="button"
-                class="rounded border border-line bg-raised px-4 py-1.5 text-sm text-gray-200 transition hover:bg-line"
+                class="glass-btn rounded-lg px-4 py-1.5 text-sm text-gray-200 transition hover:text-white"
                 @click="emit('close')"
               >
                 {{ t('common.close') }}

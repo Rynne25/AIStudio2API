@@ -1122,7 +1122,7 @@ async function saveConfig(): Promise<void> {
               >
                 <template #note>
                   <pre
-                    class="mt-2 overflow-x-auto rounded-md bg-black/30 px-3 py-2 font-mono text-xs text-gray-300"
+                    class="glass-sub mt-2 overflow-x-auto rounded-lg border border-line px-3 py-2 font-mono text-xs text-gray-300"
                     >{{ kind.example }}</pre>
                 </template>
                 <UiSwitch
@@ -1921,7 +1921,7 @@ async function saveConfig(): Promise<void> {
             >
               <div class="space-y-2">
                 <div
-                  class="grid grid-cols-3 rounded-md border border-line bg-panel p-0.5"
+                  class="glass-sub grid grid-cols-3 rounded-lg border border-line p-0.5"
                   role="radiogroup"
                   aria-labelledby="setting-user-message-rewrite-label"
                 >
@@ -1944,7 +1944,7 @@ async function saveConfig(): Promise<void> {
                 </div>
                 <p
                   data-user-message-rewrite-preview
-                  class="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 rounded-md border border-line bg-panel px-3 py-2 text-xs leading-5"
+                  class="glass-sub flex flex-wrap items-baseline gap-x-2 gap-y-0.5 rounded-lg border border-line px-3 py-2 text-xs leading-5"
                 >
                   <span class="shrink-0 font-medium text-gray-400">{{
                     t('settings.userMessageRewritePreview')
@@ -1990,7 +1990,7 @@ async function saveConfig(): Promise<void> {
                     <span class="break-all text-gray-300">{{ maskedProxy(entry.proxy) }}</span>
                     <span
                       v-tooltip="entry.error"
-                      :class="entry.available ? 'text-green-400' : 'text-red-400'"
+                      :class="entry.available ? 'text-cyan-300' : 'text-red-400'"
                     >
                       {{
                         entry.available
@@ -2193,7 +2193,7 @@ async function saveConfig(): Promise<void> {
         <div
           v-if="changedCount > 0"
           ref="unsavedBar"
-          class="fixed right-4 bottom-4 left-4 z-40 flex items-center gap-3 rounded-lg border border-line bg-overlay px-4 py-3 shadow-2xl shadow-black/50 md:left-auto md:min-w-[26rem]"
+          class="glass-popover fixed right-4 bottom-4 left-4 z-40 flex items-center gap-3 rounded-xl px-4 py-3 shadow-2xl md:left-auto md:min-w-[26rem]"
           role="region"
           :aria-label="t('settings.unsavedBar')"
         >
@@ -2214,7 +2214,7 @@ async function saveConfig(): Promise<void> {
             {{ t('settings.discard') }}
           </button>
           <button
-            class="flex items-center gap-2 rounded-md bg-blue-600 px-4 py-1.5 text-sm font-medium text-white transition hover:bg-blue-500 disabled:opacity-50"
+            class="glass-btn-primary flex items-center gap-2 rounded-lg px-4 py-1.5 text-sm font-medium text-white transition disabled:opacity-50"
             type="submit"
             :disabled="saving"
           >
@@ -2241,14 +2241,14 @@ async function saveConfig(): Promise<void> {
       <div class="mt-5 flex items-center justify-end gap-2">
         <button
           type="button"
-          class="rounded border border-line bg-raised px-3 py-1.5 text-sm text-gray-300 transition hover:bg-line"
+          class="glass-btn rounded-lg px-3 py-1.5 text-sm text-gray-200 transition hover:text-white"
           @click="restartDialog = false"
         >
           {{ t('settings.restartLater') }}
         </button>
         <button
           type="button"
-          class="rounded bg-blue-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-blue-500"
+          class="glass-btn-primary rounded-lg px-3 py-1.5 text-sm font-medium text-white transition"
           @click="restartService"
         >
           {{ t('settings.restartService') }}

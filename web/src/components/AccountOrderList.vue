@@ -136,7 +136,7 @@ function endDrag(): void {
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
       <FilterMenu
         field
-        class="w-full rounded-md border border-line bg-canvas px-3 py-2 text-sm text-white"
+        class="glass-sub w-full rounded-lg border border-line px-3 py-2 text-sm text-white"
         :label="t('settings.accountOrderAdd')"
         :options="accounts.map((account) => account.id)"
         :selected="priority"

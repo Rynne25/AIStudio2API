@@ -84,7 +84,7 @@ onBeforeUnmount(() => window.clearTimeout(duplicateTimer))
 <template>
   <div class="relative">
     <div
-      class="overflow-hidden rounded-md border border-line bg-canvas transition focus-within:border-blue-500"
+      class="glass-sub overflow-hidden rounded-lg border border-line transition focus-within:border-blue-400"
     >
       <div
         v-if="keys.length > 0"
@@ -167,10 +167,10 @@ onBeforeUnmount(() => window.clearTimeout(duplicateTimer))
       <p
         v-if="duplicate"
         role="status"
-        class="pointer-events-none absolute top-full left-0 z-30 mt-1.5 max-w-full rounded border border-amber-500/50 bg-overlay px-2.5 py-1.5 text-xs text-amber-200 shadow-xl"
+        class="glass-popover pointer-events-none absolute top-full left-0 z-30 mt-1.5 max-w-full rounded-lg border-amber-500/45 px-2.5 py-1.5 text-xs text-amber-200 shadow-xl"
       >
         <span
-          class="absolute -top-1 left-3 size-2 rotate-45 border-t border-l border-amber-500/50 bg-overlay"
+          class="absolute -top-1 left-3 size-2 rotate-45 border-t border-l border-amber-500/45 bg-[rgba(15,19,38,0.95)]"
           aria-hidden="true"
         ></span>
         {{ t('settings.keyDuplicate').replace('{key}', maskKey(duplicate)) }}

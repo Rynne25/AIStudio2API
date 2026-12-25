@@ -18,15 +18,15 @@ const fullscreen = ref(false)
 let timer: number | undefined
 let version = 0
 
-// darkColors 是官网深色主题下图的配色
+// darkColors 是官网深色主题下图的配色 (Obsidian Aurora)
 const darkColors = {
-  bg: '#141414',
-  fg: '#fafafa',
-  line: '#8a8a8a',
-  accent: '#8cb7fa',
-  muted: '#b5b5b5',
-  surface: '#1f1f1f',
-  border: '#424242',
+  bg: '#0b0f1e',
+  fg: '#f1f5f9',
+  line: '#818cf8',
+  accent: '#22d3ee',
+  muted: '#94a3b8',
+  surface: '#11162c',
+  border: 'rgba(199, 210, 254, 0.2)',
 }
 
 async function render(): Promise<void> {

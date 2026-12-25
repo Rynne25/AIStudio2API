@@ -289,8 +289,23 @@ func removeHiddenModels(catalog, modelsMap, groupedMap map[string]any, hidden []
 
 func hasEnabledCustomModel(custom []CustomModel) bool {
 	for _, cm := range custom {
-		if cm.Enabled && cm.ID != "" && cm.TargetModel != "" {
+		if !cm.Enabled || cm.ID == "" || cm.TargetModel == "" {
+			continue
+		}
+		if len(cm.ThinkingLevels) == 0 {
 			return true
+		}
+		for _, lvl := range cm.ThinkingLevels {
+			norm := strings.ToLower(strings.TrimSpace(lvl))
+			if norm == "med" {
+				norm = "medium"
+			}
+			if norm == "extra" {
+				norm = "xhigh"
+			}
+			if _, ok := effortSpecs[norm]; ok {
+				return true
+			}
 		}
 	}
 	return false

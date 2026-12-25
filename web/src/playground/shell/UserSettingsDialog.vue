@@ -145,18 +145,18 @@ watch(open, (value) => {
 }
 
 .section-title {
-  margin: 0 0 8px;
+  margin: 0 0 6px;
   color: var(--color-v3-text);
-  font-size: 16px;
-  font-weight: 500;
-  line-height: 24px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
 }
 
 .section-description {
   margin: 0 0 12px;
   color: var(--color-v3-text-var);
-  font-size: 14px;
-  line-height: 21px;
+  font-size: 13px;
+  line-height: 20px;
 }
 
 .chips {
@@ -168,7 +168,7 @@ watch(open, (value) => {
 .divider {
   margin: 0;
   border: none;
-  border-top: 1px solid var(--color-v3-outline-var);
+  border-top: 1px solid rgba(199, 210, 254, 0.14);
 }
 
 .microphone-label {
@@ -176,6 +176,7 @@ watch(open, (value) => {
   margin-bottom: 8px;
   color: var(--color-v3-text);
   font-size: 14px;
+  font-weight: 500;
   line-height: 21px;
 }
 </style>

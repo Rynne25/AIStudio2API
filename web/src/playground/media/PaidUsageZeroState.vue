@@ -136,7 +136,7 @@ onUnmounted(() => observer.disconnect())
 
 /* hero-text 的颜色为官网 --color-logo-lockup */
 .hero-text {
-  color: #191919;
+  color: var(--color-v3-text-primary, #f1f5f9);
   font-family: var(--font-heading);
   font-size: 24px;
   font-weight: 600;
@@ -144,7 +144,7 @@ onUnmounted(() => observer.disconnect())
 }
 
 :root[data-theme='dark'] .hero-text {
-  color: #fcfcfc;
+  color: #f8fafc;
 }
 
 .suggestion-gallery-host {

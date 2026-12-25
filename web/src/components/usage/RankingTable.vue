@@ -284,11 +284,14 @@ function childCells(stats: UsageStats): { key: string; text: string; tone?: stri
 <template>
   <!-- 不在屏幕内时跳过排版，占位高度按行高估算 -->
   <section
-    class="min-w-0 rounded-lg border border-line bg-panel [content-visibility:auto]"
+    class="min-w-0 overflow-hidden rounded-2xl border border-indigo-200/15 bg-[rgba(15,19,38,0.68)] shadow-[0_8px_32px_-8px_rgba(3,5,15,0.65),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-xl [content-visibility:auto]"
     :style="{ containIntrinsicHeight: `auto ${pagedRows.length * 43 + 119}px` }"
   >
-    <header class="flex flex-wrap items-center gap-3 border-b border-line px-4 pt-3">
-      <h3 class="mr-auto pb-3 text-sm font-semibold text-gray-200">{{ t('usage.ranking') }}</h3>
+    <header class="flex flex-wrap items-center gap-3 border-b border-indigo-200/15 bg-white/[0.02] px-4 pt-3.5">
+      <h3 class="mr-auto flex items-center gap-2 pb-3 text-sm font-semibold text-slate-100">
+        <span class="h-3.5 w-1 rounded-full bg-gradient-to-b from-indigo-400 to-cyan-400" aria-hidden="true"></span>
+        {{ t('usage.ranking') }}
+      </h3>
       <div
         ref="tabList"
         role="tablist"
@@ -304,18 +307,18 @@ function childCells(stats: UsageStats): { key: string; text: string; tone?: stri
           :aria-selected="tab === item"
           :aria-controls="`${id}-panel`"
           :tabindex="tab === item ? 0 : -1"
-          class="border-b-2 px-2.5 pb-2.5 text-xs whitespace-nowrap transition-colors"
+          class="border-b-2 px-3 pb-2.5 text-xs font-medium whitespace-nowrap transition-all duration-200"
           :class="
             tab === item
-              ? 'border-blue-500 text-white'
-              : 'border-transparent text-gray-400 hover:text-gray-200'
+              ? 'border-cyan-400 text-cyan-200'
+              : 'border-transparent text-slate-400 hover:text-slate-200'
           "
           @click="tab = item"
           @keydown.right.prevent="selectTabByKey(item, 1)"
           @keydown.left.prevent="selectTabByKey(item, -1)"
         >
           {{ t(`usage.dimension.${item}`) }}
-          <span class="ml-1 text-gray-500 tabular-nums">{{ report.groups[item].length }}</span>
+          <span class="ml-1 font-mono text-slate-500 tabular-nums">{{ report.groups[item].length }}</span>
         </button>
       </div>
     </header>
@@ -329,13 +332,13 @@ function childCells(stats: UsageStats): { key: string; text: string; tone?: stri
         class="w-full text-left text-xs whitespace-nowrap"
         :class="breakdown !== null ? 'min-w-[67rem]' : 'min-w-[60rem]'"
       >
-        <thead class="text-gray-500">
+        <thead class="sticky top-0 z-10 border-b border-indigo-200/15 bg-[rgba(11,14,28,0.92)] text-[11px] tracking-wider text-slate-400 uppercase backdrop-blur-xl">
           <tr>
             <th
               v-for="column in columns"
               :key="column.key"
               scope="col"
-              class="py-2 font-normal"
+              class="py-2.5 font-medium"
               :class="column.numeric ? 'px-1.5 text-right' : 'px-4'"
               :aria-sort="
                 sort.key === column.key ? (sort.descending ? 'descending' : 'ascending') : 'none'
@@ -344,8 +347,8 @@ function childCells(stats: UsageStats): { key: string; text: string; tone?: stri
               <button
                 v-tooltip="columnTip(column)"
                 type="button"
-                class="inline-flex items-center gap-1 text-right hover:text-gray-200"
-                :class="sort.key === column.key ? 'text-gray-200' : ''"
+                class="inline-flex items-center gap-1 text-right transition-colors hover:text-cyan-200"
+                :class="sort.key === column.key ? 'text-cyan-200' : ''"
                 @click="toggleSort(column.key)"
               >
                 {{ column.label() }}
@@ -365,16 +368,16 @@ function childCells(stats: UsageStats): { key: string; text: string; tone?: stri
         <tbody>
           <template v-for="row in pagedRows" :key="row.key">
             <tr
-              class="border-t border-line/60 text-gray-300 hover:bg-raised/40"
+              class="border-t border-indigo-200/10 text-slate-200 transition-colors hover:bg-white/[0.045]"
               :class="{ 'cursor-pointer': breakdown !== null }"
               @click="breakdown !== null && toggleRow(row.key)"
             >
-              <th scope="row" class="w-[30%] max-w-0 min-w-52 px-4 py-2 font-normal">
+              <th scope="row" class="w-[30%] max-w-0 min-w-52 px-4 py-2.5 font-normal">
                 <div class="flex items-center gap-1.5">
                   <button
                     v-if="breakdown !== null"
                     type="button"
-                    class="flex size-4 shrink-0 items-center justify-center rounded text-gray-500 hover:bg-raised hover:text-white"
+                    class="flex size-4 shrink-0 items-center justify-center rounded text-slate-400 transition-colors hover:bg-white/10 hover:text-white"
                     :aria-expanded="expanded.has(row.key)"
                     :aria-label="
                       expanded.has(row.key) ? t('usage.hideBreakdown') : t('usage.showBreakdown')
@@ -389,55 +392,55 @@ function childCells(stats: UsageStats): { key: string; text: string; tone?: stri
                   <div class="min-w-0 flex-1">
                     <span
                       v-tooltip="dimensionLabel(tab, row.key)"
-                      class="block truncate text-gray-200"
+                      class="block truncate font-medium text-slate-100"
                       >{{ dimensionLabel(tab, row.key) }}</span
                     >
-                    <div class="mt-1 h-1 rounded-full bg-raised">
+                    <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/[0.07]">
                       <div
-                        class="h-1 rounded-full bg-blue-500/70"
+                        class="h-full rounded-full bg-gradient-to-r from-indigo-400 to-cyan-400 transition-all duration-300"
                         :style="{ width: `${Math.max((row.requests / total) * 100, 1)}%` }"
                       ></div>
                     </div>
                   </div>
                 </div>
               </th>
-              <td class="px-1.5 py-2 text-right tabular-nums">
+              <td class="px-1.5 py-2.5 text-right font-mono tabular-nums">
                 {{ integer(row.requests) }}
-                <span class="ml-1 text-gray-500">{{ percent(row.requests / total, 0) }}</span>
+                <span class="ml-1 text-slate-400">{{ percent(row.requests / total, 0) }}</span>
               </td>
-              <td class="px-1.5 py-2 text-right tabular-nums" :class="rateTone(successRate(row))">
+              <td class="px-1.5 py-2.5 text-right font-mono tabular-nums" :class="rateTone(successRate(row))">
                 {{ percent(successRate(row)) }}
               </td>
               <template v-if="breakdown !== null">
-                <td class="px-1.5 py-2 text-right tabular-nums">
+                <td class="px-1.5 py-2.5 text-right font-mono tabular-nums">
                   {{ integer(row.upstream?.calls ?? 0) }}
                 </td>
                 <td
-                  class="px-1.5 py-2 text-right tabular-nums"
+                  class="px-1.5 py-2.5 text-right font-mono tabular-nums"
                   :class="rateTone(upstreamRate(row.upstream))"
                 >
                   {{ percent(upstreamRate(row.upstream)) }}
                 </td>
               </template>
-              <td class="px-1.5 py-2 text-right tabular-nums">{{ integer(row.searches) }}</td>
-              <td class="px-1.5 py-2 text-right tabular-nums">{{ compact(row.total_tokens) }}</td>
-              <td class="px-1.5 py-2 text-right tabular-nums">
+              <td class="px-1.5 py-2.5 text-right font-mono tabular-nums">{{ integer(row.searches) }}</td>
+              <td class="px-1.5 py-2.5 text-right font-mono tabular-nums">{{ compact(row.total_tokens) }}</td>
+              <td class="px-1.5 py-2.5 text-right font-mono tabular-nums">
                 {{ duration(row.duration.p50_ms) }}
               </td>
-              <td class="px-1.5 py-2 text-right tabular-nums">
+              <td class="px-1.5 py-2.5 text-right font-mono tabular-nums">
                 {{ duration(row.duration.p95_ms) }}
               </td>
-              <td class="px-1.5 py-2 text-right tabular-nums">
+              <td class="px-1.5 py-2.5 text-right font-mono tabular-nums">
                 {{ duration(row.first_event.p95_ms) }}
               </td>
-              <td class="px-1.5 py-2 text-right text-gray-400">
+              <td class="px-1.5 py-2.5 text-right font-mono text-slate-400">
                 <UsageAgo v-if="row.last_at" :at="row.last_at" /><template v-else>—</template>
               </td>
-              <td class="px-2 py-2 text-right">
+              <td class="px-2 py-2.5 text-right">
                 <button
                   v-tooltip="t('usage.onlyThis')"
                   type="button"
-                  class="rounded p-1 text-gray-500 hover:bg-raised hover:text-white"
+                  class="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-indigo-400/15 hover:text-cyan-200"
                   :aria-label="`${t('usage.onlyThis')}: ${dimensionLabel(tab, row.key)}`"
                   @click.stop="applyFilter(row.key)"
                 >
@@ -446,7 +449,7 @@ function childCells(stats: UsageStats): { key: string; text: string; tone?: stri
               </td>
             </tr>
             <template v-if="details.has(row.key)">
-              <tr v-if="details.get(row.key)!.note !== null" class="bg-canvas/60 text-gray-500">
+              <tr v-if="details.get(row.key)!.note !== null" class="bg-[rgba(7,9,20,0.6)] text-slate-400">
                 <td :colspan="columns.length + 1" class="p-0">
                   <UiCollapse :open="expanded.has(row.key)" @closed="hideRow(row.key)">
                     <div class="py-1.5 pr-4 pl-11">{{ details.get(row.key)!.note }}</div>
@@ -456,7 +459,7 @@ function childCells(stats: UsageStats): { key: string; text: string; tone?: stri
               <tr
                 v-for="child in details.get(row.key)!.rows"
                 :key="`${row.key}/${child.key}`"
-                class="bg-canvas/60 text-gray-400"
+                class="bg-[rgba(7,9,20,0.6)] text-slate-300"
               >
                 <th scope="row" class="w-[30%] max-w-0 min-w-52 p-0 font-normal">
                   <UiCollapse :open="expanded.has(row.key)" @closed="hideRow(row.key)">
@@ -467,7 +470,7 @@ function childCells(stats: UsageStats): { key: string; text: string; tone?: stri
                 </th>
                 <td v-for="cell in childCells(child.stats)" :key="cell.key" class="p-0">
                   <UiCollapse :open="expanded.has(row.key)">
-                    <div class="px-1.5 py-1.5 text-right tabular-nums" :class="cell.tone">
+                    <div class="px-1.5 py-1.5 text-right font-mono tabular-nums" :class="cell.tone">
                       <UsageAgo
                         v-if="cell.key === 'last' && child.stats.last_at"
                         :at="child.stats.last_at"

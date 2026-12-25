@@ -103,13 +103,13 @@ function note(group: Group, item: Detail): { text: string; count?: number } | un
 </script>
 
 <template>
-  <div class="@container border-t border-line/60 bg-canvas/60 py-3 pr-4 pl-9.5 text-xs">
+  <div class="@container border-t border-indigo-200/15 bg-[rgba(7,9,20,0.68)] py-3.5 pr-4 pl-9.5 text-xs">
     <QuotaDetailsHead class="pb-3" :row="row" :view="view" :now="now" />
-    <div class="flex flex-wrap gap-x-6 gap-y-4">
+    <div class="flex flex-wrap gap-3">
       <section
         v-for="group in groups"
         :key="group.status"
-        class="min-w-0 basis-full @md:basis-[calc(50%-0.75rem)] @3xl:basis-0"
+        class="min-w-0 basis-full rounded-xl border border-indigo-200/10 bg-white/[0.025] p-3 @md:basis-[calc(50%-0.375rem)] @3xl:basis-0"
         :class="[
           group.status === 'available' ? '@3xl:grow-[1.45]' : '@3xl:grow',
           groups.length === 1 ? 'grow' : '',
@@ -117,7 +117,7 @@ function note(group: Group, item: Detail): { text: string; count?: number } | un
         :data-status="group.status"
       >
         <h4
-          class="border-b border-line/60 pb-2 whitespace-nowrap text-gray-500"
+          class="border-b border-indigo-200/10 pb-2 text-[11px] font-medium whitespace-nowrap text-slate-400"
           :class="columnClasses[columnsOf(group) - 1]"
         >
           <span
@@ -129,7 +129,7 @@ function note(group: Group, item: Detail): { text: string; count?: number } | un
             <template v-if="column === 1">
               <span class="size-2 shrink-0 rounded-full" :class="group.color"></span>
               <span v-tooltip.overflow="title(group)" class="truncate">{{ title(group) }}</span>
-              <span class="text-gray-200 tabular-nums">{{ integer(group.items.length) }}</span>
+              <span class="font-mono text-slate-200 tabular-nums">{{ integer(group.items.length) }}</span>
             </template>
             <span v-if="headCells(group)" class="ml-auto pl-1">{{ t('quota.left') }}</span>
           </span>
@@ -139,41 +139,41 @@ function note(group: Group, item: Detail): { text: string; count?: number } | un
           :class="columnClasses[columnsOf(group) - 1]"
         >
           <li v-for="item in shown(group)" :key="item.key" class="flex h-8 items-center gap-2">
-            <span v-tooltip="nameTip(item)" class="min-w-0 flex-1 truncate text-gray-200">{{
+            <span v-tooltip="nameTip(item)" class="min-w-0 flex-1 truncate text-slate-200">{{
               name(item)
             }}</span>
             <template v-if="counted(group)">
               <template v-if="item.remaining">
                 <span
                   v-if="item.status === 'available'"
-                  class="h-1 shrink-0 overflow-hidden rounded-full bg-raised"
+                  class="h-1.5 shrink-0 overflow-hidden rounded-full bg-white/[0.08]"
                   :class="columnsOf(group) === 2 ? 'w-16' : 'w-20'"
                   ><span
-                    class="block h-full rounded-full bg-green-500"
+                    class="block h-full rounded-full bg-gradient-to-r from-indigo-400 to-cyan-400 transition-all duration-300"
                     :style="{ width: `${share(item)! * 100}%` }"
                   ></span
                 ></span>
                 <span
                   v-tooltip="hint(item)"
-                  class="min-w-8 text-right text-gray-200 tabular-nums"
+                  class="min-w-8 text-right font-mono text-cyan-200 tabular-nums"
                   >{{ rough(item.remaining.count) }}</span
                 >
               </template>
-              <span v-else v-tooltip="unknownTip(item)" class="text-gray-500">{{
+              <span v-else v-tooltip="unknownTip(item)" class="text-slate-500">{{
                 t('quota.unknown')
               }}</span>
             </template>
-            <span v-else-if="note(group, item)" class="shrink-0 text-gray-500 tabular-nums"
+            <span v-else-if="note(group, item)" class="shrink-0 text-slate-400 tabular-nums"
               >{{ note(group, item)!.text
               }}<template v-if="note(group, item)!.count">
-                {{ ' ' }}<span class="text-gray-200">{{ integer(note(group, item)!.count!) }}</span>
+                {{ ' ' }}<span class="font-mono text-slate-200">{{ integer(note(group, item)!.count!) }}</span>
               </template></span
             >
           </li>
           <li v-if="rest(group)">
             <button
               type="button"
-              class="flex h-8 items-center text-gray-500 tabular-nums hover:text-gray-200"
+              class="flex h-8 items-center text-cyan-300/80 tabular-nums transition-colors hover:text-cyan-200"
               @click="reveal(group, $event)"
             >
               {{ rest(group) }}

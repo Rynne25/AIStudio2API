@@ -74,11 +74,18 @@ watch(open, (value) => (shown.value ||= value))
   position: fixed;
   z-index: 900;
   inset: 0;
+  background-color: var(--aurora-glass-overlay, rgba(4, 6, 15, 0.78));
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  animation: ms-overlay-enter 160ms ease-out;
+}
+
+.ms-dialog-overlay[data-state='closed'] {
+  animation: ms-overlay-exit 120ms ease-in forwards;
 }
 
 .ms-dialog-scrim {
-  background-color: var(--color-v3-surface);
-  opacity: 0.3;
+  background-color: var(--aurora-glass-overlay, rgba(4, 6, 15, 0.82));
 }
 
 .ms-dialog {
@@ -92,13 +99,21 @@ watch(open, (value) => (shown.value ||= value))
   flex-direction: column;
   max-width: var(--dialog-max-width);
   max-height: calc(100dvh - 48px);
-  border: 1px solid var(--color-v3-outline-var);
-  border-radius: 12px;
-  background-color: var(--color-v3-surface-container);
-  box-shadow: var(--shadow-v3-md);
+  border: 1px solid rgba(199, 210, 254, 0.2);
+  border-radius: 16px;
+  background: var(--aurora-glass-modal, rgba(13, 17, 34, 0.94));
+  backdrop-filter: blur(28px) saturate(145%);
+  -webkit-backdrop-filter: blur(28px) saturate(145%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 24px 64px -12px rgba(2, 4, 12, 0.88);
   color: var(--color-v3-text);
   transform: translate(-50%, -50%);
-  animation: ms-dialog-enter 150ms cubic-bezier(0, 0, 0.2, 1);
+  animation: ms-dialog-enter 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ms-dialog[data-state='closed'] {
+  animation: ms-dialog-exit 130ms ease-in forwards;
 }
 
 @media screen and (max-width: 600px) {
@@ -126,10 +141,11 @@ watch(open, (value) => (shown.value ||= value))
   justify-content: space-between;
   gap: 8px;
   margin-bottom: 1px;
-  padding: 24px 16px 16px;
+  padding: 20px 20px 14px;
+  border-bottom: 1px solid rgba(199, 210, 254, 0.08);
   color: var(--mat-sys-on-surface);
   font-size: 16px;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 24px;
 }
 
@@ -156,23 +172,42 @@ watch(open, (value) => (shown.value ||= value))
 .ms-dialog-content {
   min-height: 0;
   overflow: auto;
-  padding: 0 16px 24px;
+  padding: 16px 20px 20px;
   color: var(--mat-sys-on-surface-variant);
-  line-height: 17.5px;
+  line-height: 19px;
 }
 
 .ms-dialog-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 12px;
-  padding: 0 16px 24px;
-  border-top: 1px solid transparent;
+  gap: 10px;
+  padding: 12px 20px 18px;
+  border-top: 1px solid rgba(199, 210, 254, 0.1);
+}
+
+@keyframes ms-overlay-enter {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes ms-overlay-exit {
+  to {
+    opacity: 0;
+  }
 }
 
 @keyframes ms-dialog-enter {
   from {
     opacity: 0;
-    transform: translate(-50%, -50%) scale(0.8);
+    transform: translate(-50%, -48%) scale(0.95);
+  }
+}
+
+@keyframes ms-dialog-exit {
+  to {
+    opacity: 0;
+    transform: translate(-50%, -49%) scale(0.97);
   }
 }
 </style>

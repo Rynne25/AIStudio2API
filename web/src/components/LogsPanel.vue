@@ -562,7 +562,7 @@ onUnmounted(() => {
 <template>
   <section class="flex min-h-0 flex-1 flex-col bg-canvas">
     <div
-      class="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-2 border-b border-line bg-panel px-4 py-1"
+      class="aurora-enter flex min-h-10 flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-line bg-panel px-4 py-1.5 backdrop-blur-xl"
     >
       <div class="flex items-center gap-2" role="group" :aria-label="t('logs.level')">
         <span class="hidden text-xs text-gray-400 sm:inline">{{ t('logs.level') }}:</span>
@@ -641,8 +641,8 @@ onUnmounted(() => {
     </div>
 
     <div
+      class="aurora-enter min-h-0 flex-1 overflow-auto [scrollbar-gutter:stable] rounded-xl border border-line bg-panel p-2 text-[13px] leading-5 backdrop-blur-xl"
       ref="output"
-      class="min-h-0 flex-1 overflow-auto [scrollbar-gutter:stable] bg-canvas p-2 text-[13px] leading-5"
       @scroll.passive="followScroll"
       @wheel.passive="cancelGlide"
       @pointerdown.passive="cancelGlide"
@@ -953,8 +953,8 @@ onUnmounted(() => {
 }
 .log-state-completed,
 .log-state-tool_calls {
-  color: var(--color-green-400);
-  background: color-mix(in oklab, var(--color-green-400) 8%, transparent);
+  color: var(--color-cyan-400, #22d3ee);
+  background: color-mix(in oklab, #22d3ee 10%, transparent);
 }
 .log-state-limited,
 .log-state-blocked,

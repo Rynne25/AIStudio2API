@@ -352,21 +352,22 @@ const errors = computed(() =>
 
 <template>
   <section
-    class="@container min-w-0 rounded-lg border border-line bg-panel"
+    class="@container min-w-0 overflow-hidden rounded-2xl border border-indigo-200/15 bg-[rgba(15,19,38,0.68)] shadow-[0_8px_32px_-8px_rgba(3,5,15,0.65),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-xl"
     :aria-label="t('quota.title')"
   >
-    <header class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-4 py-3">
+    <header class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-indigo-200/15 bg-white/[0.02] px-4 py-3.5">
       <h3
-        class="group/row flex items-center gap-1.5 text-sm font-semibold whitespace-nowrap text-gray-200"
+        class="group/row flex items-center gap-2 text-sm font-semibold whitespace-nowrap text-slate-100"
       >
+        <span class="h-3.5 w-1 rounded-full bg-gradient-to-b from-indigo-400 to-cyan-400" aria-hidden="true"></span>
         {{ t('quota.title') }}
         <HelpHint :label="t('quota.title')">{{ t('quota.help') }}</HelpHint>
       </h3>
-      <span class="text-xs text-gray-500 tabular-nums @max-xl:order-1 @max-xl:basis-full">{{
+      <span class="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 font-mono text-[11px] text-slate-300 tabular-nums @max-xl:order-1">{{
         fill(t('quota.usableAccounts'), { usable, total: accounts.length })
       }}</span>
       <div
-        class="ml-auto inline-flex rounded-md border border-line bg-canvas p-0.5"
+        class="ml-auto inline-flex rounded-xl border border-indigo-200/15 bg-[rgba(8,10,22,0.75)] p-0.5 shadow-inner"
         role="radiogroup"
         :aria-label="t('quota.view')"
       >
@@ -376,25 +377,29 @@ const errors = computed(() =>
           type="button"
           role="radio"
           :aria-checked="view === item"
-          class="rounded px-2.5 py-0.5 text-xs whitespace-nowrap transition-colors"
-          :class="view === item ? 'bg-raised text-white' : 'text-gray-400 hover:text-gray-200'"
+          class="rounded-lg px-3 py-1 text-xs font-medium whitespace-nowrap transition-all duration-200"
+          :class="
+            view === item
+              ? 'bg-gradient-to-r from-indigo-500/35 to-cyan-500/25 text-cyan-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] ring-1 ring-cyan-400/35'
+              : 'text-slate-400 hover:text-slate-200'
+          "
           @click="view = item"
         >
           {{ t(item === 'model' ? 'quota.byModel' : 'quota.byAccount') }}
         </button>
       </div>
       <div class="flex basis-full flex-wrap items-center gap-x-3 gap-y-1 text-xs @max-xl:order-1">
-        <span class="text-gray-500 tabular-nums">{{ resetText }}</span>
+        <span class="font-mono text-[11px] text-slate-400 tabular-nums">{{ resetText }}</span>
         <button
           v-if="!quotaDay"
           type="button"
-          class="text-left text-blue-400 hover:text-blue-300"
+          class="text-left font-medium text-cyan-300 transition-colors hover:text-cyan-200"
           @click="emit('quotaDay')"
         >
           {{ t('quota.showQuotaDay') }}
         </button>
         <ul
-          class="ml-auto flex flex-wrap items-center gap-x-3 text-gray-500 @max-xl:ml-0"
+          class="ml-auto flex flex-wrap items-center gap-x-3 text-slate-400 @max-xl:ml-0"
           :aria-label="t('quota.legend')"
         >
           <li v-for="segment in segments" :key="segment.status" class="flex items-center gap-1.5">
@@ -408,14 +413,14 @@ const errors = computed(() =>
       v-for="item in errors"
       :key="item.kind"
       role="alert"
-      class="border-b border-line px-4 py-2 text-xs text-red-300"
+      class="border-b border-rose-400/20 bg-rose-500/10 px-4 py-2 text-xs text-rose-200"
     >
       <div class="flex items-center gap-2">
-        <UiIcon name="warning" :size="13" />
+        <UiIcon name="warning" :size="13" class="text-rose-300" />
         <span class="min-w-0 flex-1 truncate">{{ item.text }}</span>
         <button
           type="button"
-          class="text-red-300/80 hover:text-red-200"
+          class="text-rose-300/80 transition-colors hover:text-rose-100"
           :aria-expanded="errorOpen.has(item.kind)"
           @click="toggleError(item.kind)"
         >
@@ -423,7 +428,7 @@ const errors = computed(() =>
         </button>
         <button
           type="button"
-          class="rounded border border-red-500/40 px-2 py-0.5 hover:bg-red-500/10"
+          class="rounded-lg border border-rose-400/40 px-2.5 py-0.5 transition-colors hover:bg-rose-500/20"
           @click="loadPairs"
         >
           {{ t('usage.retry') }}
@@ -431,13 +436,13 @@ const errors = computed(() =>
       </div>
       <UiCollapse :open="errorOpen.has(item.kind)">
         <p
-          class="mt-1.5 max-h-20 overflow-y-auto pl-5 break-all whitespace-pre-wrap text-red-300/80"
+          class="mt-1.5 max-h-20 overflow-y-auto pl-5 break-all whitespace-pre-wrap text-rose-200/80"
         >
           {{ item.detail }}
         </p>
       </UiCollapse>
     </div>
-    <p v-if="accounts.length === 0" class="px-4 py-6 text-center text-xs text-gray-500">
+    <p v-if="accounts.length === 0" class="px-4 py-6 text-center text-xs text-slate-400">
       {{ t('quota.noAccounts') }}
     </p>
     <QuotaList

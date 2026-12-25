@@ -324,9 +324,10 @@ const tooltipData = computed(() => {
 })
 
 const tooltipThemeStyle = computed(() => ({
-  backgroundColor: props.spec.theme.surface,
-  borderColor: props.spec.theme.line,
-  color: props.spec.theme.text,
+  backgroundColor: 'rgba(10, 13, 26, 0.96)',
+  borderColor: 'rgba(199, 210, 254, 0.25)',
+  color: '#f1f5f9',
+  boxShadow: '0 18px 40px -10px rgba(2, 4, 14, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.1)',
 }))
 
 // positionTooltip 用合成层位移直接定位提示框，避免指针移动触发 Vue 重渲染
@@ -541,31 +542,31 @@ function onPointerLeave(): void {
     <div
       v-if="tooltipData"
       ref="tipRef"
-      class="pointer-events-none absolute top-0 left-0 z-10 min-w-[180px] rounded border px-2.5 py-2 text-xs shadow-lg"
+      class="pointer-events-none absolute top-0 left-0 z-20 min-w-[190px] rounded-xl border px-3 py-2.5 text-xs backdrop-blur-2xl"
       :style="tooltipThemeStyle"
     >
-      <div class="mb-1" :style="{ color: spec.theme.axis }">{{ tooltipData.title }}</div>
+      <div class="mb-1.5 font-mono text-[11px] font-medium" :style="{ color: spec.theme.axis }">{{ tooltipData.title }}</div>
       <div
         v-for="row in tooltipData.rows"
         :key="row.name"
-        class="flex justify-between gap-3 leading-5"
+        class="flex justify-between gap-4 leading-5"
       >
-        <span class="flex items-center">
+        <span class="flex items-center text-slate-200">
           <span
-            class="mr-1.5 inline-block h-2 w-2 shrink-0 rounded-[2px]"
-            :style="{ backgroundColor: row.color }"
+            class="mr-2 inline-block h-2 w-2 shrink-0 rounded-full"
+            :style="{ backgroundColor: row.color, boxShadow: `0 0 6px ${row.color}aa` }"
           ></span>
           {{ row.name }}
         </span>
-        <span class="tabular-nums">{{ row.text }}</span>
+        <span class="font-mono font-medium text-slate-50 tabular-nums">{{ row.text }}</span>
       </div>
       <div
         v-if="tooltipData.total"
-        class="mt-1 flex justify-between gap-3 border-t pt-1 leading-5"
+        class="mt-1.5 flex justify-between gap-4 border-t pt-1.5 leading-5 font-medium text-cyan-200"
         :style="{ borderColor: spec.theme.line }"
       >
         <span>{{ tooltipData.total.label }}</span>
-        <span class="tabular-nums">{{ tooltipData.total.text }}</span>
+        <span class="font-mono tabular-nums">{{ tooltipData.total.text }}</span>
       </div>
     </div>
   </div>

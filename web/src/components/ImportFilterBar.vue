@@ -15,7 +15,7 @@ export function tierBadgeClass(tier?: string): string {
     case 'Pro':
       return 'border-blue-500/40 bg-blue-500/12 text-blue-300'
     case 'Plus':
-      return 'border-green-500/40 bg-green-500/12 text-green-300'
+      return 'border-cyan-500/40 bg-cyan-500/12 text-cyan-300'
     default:
       return 'border-line bg-raised text-gray-400'
   }

@@ -212,27 +212,34 @@ function dayClasses(day: DateValue, state: DaySlotState): string[] {
   const inBand = !endpoint && !previewEdge && (state.selected || state.highlighted)
 
   if (endpoint) {
-    classes.push('bg-blue-600', 'font-medium', 'text-white')
+    classes.push(
+      'bg-gradient-to-br',
+      'from-indigo-500',
+      'to-cyan-500',
+      'font-semibold',
+      'text-slate-950',
+      'shadow-[0_0_12px_rgba(34,211,238,0.45)]',
+    )
     if (state.selectionStart && state.selectionEnd) {
-      classes.push('rounded-md')
+      classes.push('rounded-lg')
     } else if (state.selectionStart) {
       if (
         selectingEnd.value &&
         (!state.highlighted || (state.highlightedStart && state.highlightedEnd))
       )
-        classes.push('rounded-md')
-      else if (selectingEnd.value && state.highlightedEnd) classes.push('rounded-r-md')
-      else classes.push('rounded-l-md')
+        classes.push('rounded-lg')
+      else if (selectingEnd.value && state.highlightedEnd) classes.push('rounded-r-lg')
+      else classes.push('rounded-l-lg')
     } else {
-      classes.push('rounded-r-md')
+      classes.push('rounded-r-lg')
     }
   } else if (previewEdge) {
-    classes.push('bg-blue-600/25', 'text-blue-300', 'ring-1', 'ring-inset', 'ring-blue-500/60')
-    classes.push(state.highlightedStart ? 'rounded-l-md' : 'rounded-r-md')
+    classes.push('bg-indigo-500/30', 'text-cyan-200', 'ring-1', 'ring-inset', 'ring-cyan-400/60')
+    classes.push(state.highlightedStart ? 'rounded-l-lg' : 'rounded-r-lg')
   } else if (inBand) {
-    classes.push('rounded-none', 'bg-blue-600/20', 'text-blue-300', 'hover:bg-blue-600/30')
+    classes.push('rounded-none', 'bg-indigo-500/20', 'text-indigo-200', 'hover:bg-indigo-500/30')
   } else {
-    classes.push('rounded-md', 'text-gray-200', 'hover:bg-raised', 'hover:text-white')
+    classes.push('rounded-lg', 'text-slate-200', 'hover:bg-white/10', 'hover:text-white')
   }
 
   if (state.outsideView) classes.push('opacity-40')
@@ -250,7 +257,7 @@ function dayClasses(day: DateValue, state: DaySlotState): string[] {
       'after:w-[3px]',
       'after:-translate-x-1/2',
       'after:rounded-full',
-      endpoint ? 'after:bg-current' : 'after:bg-blue-400',
+      endpoint ? 'after:bg-current' : 'after:bg-cyan-400',
     )
   }
 
@@ -273,43 +280,43 @@ function applyCustom(): void {
 <template>
   <PopoverRoot :open="open" @update:open="prepare">
     <PopoverTrigger
-      class="flex min-w-0 items-center gap-2 rounded-md border border-line bg-canvas px-3 py-1 text-left text-sm text-gray-200 transition-colors hover:border-gray-600 data-[state=open]:border-blue-500"
+      class="flex min-w-0 items-center gap-2 rounded-xl border border-indigo-200/20 bg-[rgba(13,17,34,0.82)] px-3 py-1.5 text-left text-sm text-slate-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition-all duration-200 hover:border-indigo-300/35 hover:bg-[rgba(20,25,48,0.88)] data-[state=open]:border-cyan-400/60 data-[state=open]:shadow-[0_0_0_1px_rgba(34,211,238,0.2)]"
       :aria-label="`${t('usage.range')}: ${presetLabel(range)} ${summary}`"
     >
-      <UiIcon name="calendar" :size="14" class="text-gray-400" />
+      <UiIcon name="calendar" :size="14" class="text-cyan-300/80" />
       <span class="font-medium whitespace-nowrap">{{ presetLabel(range) }}</span>
       <span
         v-tooltip.overflow="summary"
-        class="hidden truncate text-xs text-gray-500 tabular-nums sm:inline"
+        class="hidden truncate font-mono text-xs text-slate-400 tabular-nums sm:inline"
         >{{ summary }}</span
       >
-      <UiIcon name="chevronDown" :size="12" class="text-gray-500" />
+      <UiIcon name="chevronDown" :size="12" class="text-slate-400" />
     </PopoverTrigger>
     <PopoverPortal>
       <PopoverContent
         align="start"
-        :side-offset="6"
+        :side-offset="8"
         :collision-padding="12"
-        class="ui-popover z-[60] max-h-(--reka-popover-content-available-height) w-[min(36rem,calc(100vw-24px))] overflow-y-auto rounded-lg border border-line bg-panel p-3 text-sm shadow-xl shadow-black/40"
+        class="ui-popover glass-popover z-[60] max-h-(--reka-popover-content-available-height) w-[min(36rem,calc(100vw-24px))] overflow-y-auto rounded-2xl border border-indigo-200/25 bg-[rgba(10,13,26,0.97)] p-4 text-sm shadow-[0_24px_60px_-12px_rgba(2,4,14,0.92),inset_0_1px_0_rgba(255,255,255,0.1)] backdrop-blur-2xl"
       >
         <div class="grid gap-4 sm:grid-cols-[1fr_1.1fr]">
           <div class="space-y-3">
             <section v-for="group in presetGroups" :key="group.label">
-              <h4 class="mb-1.5 text-xs font-medium tracking-wide text-gray-500 uppercase">
+              <h4 class="mb-1.5 text-[11px] font-medium tracking-wider text-slate-400 uppercase">
                 {{ t(group.label) }}
               </h4>
-              <div class="grid grid-cols-2 gap-1">
+              <div class="grid grid-cols-2 gap-1.5">
                 <button
                   v-for="item in group.items"
                   :key="item"
                   v-tooltip="item === 'quotaDay' ? t('usage.range.quotaDayHelp') : undefined"
                   type="button"
                   :aria-pressed="range === item"
-                  class="rounded px-2 py-1.5 text-left text-xs transition-colors"
+                  class="rounded-xl border px-2.5 py-1.5 text-left text-xs transition-all duration-150"
                   :class="
                     range === item
-                      ? 'bg-blue-600/20 text-blue-300'
-                      : 'text-gray-300 hover:bg-raised hover:text-white'
+                      ? 'border-cyan-400/40 bg-gradient-to-r from-indigo-500/30 to-cyan-500/20 font-medium text-cyan-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]'
+                      : 'border-transparent bg-white/[0.03] text-slate-300 hover:border-indigo-200/20 hover:bg-white/[0.08] hover:text-white'
                   "
                   @click="choose(item)"
                 >
@@ -417,40 +424,40 @@ function applyCustom(): void {
                 granularity="minute"
                 :locale="locale"
                 :aria-label="t('usage.rangeStart')"
-                class="inline-flex items-center rounded-md border bg-canvas px-1.5 py-0.5 text-xs text-gray-200 tabular-nums transition-colors focus-within:border-blue-500"
-                :class="customError !== '' ? 'border-red-500/60' : 'border-line'"
+                class="inline-flex items-center rounded-lg border bg-[rgba(7,9,19,0.9)] px-1.5 py-0.5 text-xs text-slate-100 tabular-nums transition-colors focus-within:border-cyan-400/70"
+                :class="customError !== '' ? 'border-rose-400/60' : 'border-indigo-200/20'"
                 @update:model-value="updateStartTime"
               >
                 <template v-for="(item, index) in segments" :key="`${item.part}-${index}`">
                   <TimeFieldInput
                     v-if="item.part === 'literal'"
                     :part="item.part"
-                    class="px-0.5 text-gray-500 select-none"
+                    class="px-0.5 text-slate-500 select-none"
                   >
                     {{ item.value }}
                   </TimeFieldInput>
                   <TimeFieldInput
                     v-else
                     :part="item.part"
-                    class="min-w-[1.5rem] rounded px-1 py-0.5 text-center outline-none focus:bg-blue-600/20 focus:text-blue-300 data-[placeholder]:text-gray-500"
+                    class="min-w-[1.5rem] rounded px-1 py-0.5 text-center outline-none focus:bg-cyan-500/20 focus:text-cyan-200 data-[placeholder]:text-slate-500"
                   >
                     {{ item.value }}
                   </TimeFieldInput>
                 </template>
               </TimeFieldRoot>
 
-              <label for="usage-range-end-time" class="text-xs text-gray-400">
+              <label for="usage-range-end-time" class="text-xs text-slate-400">
                 {{ t('usage.rangeEnd') }}
               </label>
               <button
                 v-if="selectedDates.end"
                 type="button"
-                class="justify-self-start rounded px-1.5 py-0.5 text-xs text-gray-200 tabular-nums transition-colors hover:bg-raised hover:text-white"
+                class="justify-self-start rounded-md px-1.5 py-0.5 text-xs text-slate-200 tabular-nums transition-colors hover:bg-white/10 hover:text-white"
                 @click="focusMonth(selectedDates.end)"
               >
                 {{ formatIsoDate(selectedDates.end) }}
               </button>
-              <span v-else class="px-1.5 py-0.5 text-xs text-gray-500">—</span>
+              <span v-else class="px-1.5 py-0.5 text-xs text-slate-500">—</span>
               <TimeFieldRoot
                 id="usage-range-end-time"
                 v-slot="{ segments }"
@@ -459,38 +466,38 @@ function applyCustom(): void {
                 granularity="minute"
                 :locale="locale"
                 :aria-label="t('usage.rangeEnd')"
-                class="inline-flex items-center rounded-md border bg-canvas px-1.5 py-0.5 text-xs text-gray-200 tabular-nums transition-colors focus-within:border-blue-500"
-                :class="customError !== '' ? 'border-red-500/60' : 'border-line'"
+                class="inline-flex items-center rounded-lg border bg-[rgba(7,9,19,0.9)] px-1.5 py-0.5 text-xs text-slate-100 tabular-nums transition-colors focus-within:border-cyan-400/70"
+                :class="customError !== '' ? 'border-rose-400/60' : 'border-indigo-200/20'"
                 @update:model-value="updateEndTime"
               >
                 <template v-for="(item, index) in segments" :key="`${item.part}-${index}`">
                   <TimeFieldInput
                     v-if="item.part === 'literal'"
                     :part="item.part"
-                    class="px-0.5 text-gray-500 select-none"
+                    class="px-0.5 text-slate-500 select-none"
                   >
                     {{ item.value }}
                   </TimeFieldInput>
                   <TimeFieldInput
                     v-else
                     :part="item.part"
-                    class="min-w-[1.5rem] rounded px-1 py-0.5 text-center outline-none focus:bg-blue-600/20 focus:text-blue-300 data-[placeholder]:text-gray-500"
+                    class="min-w-[1.5rem] rounded px-1 py-0.5 text-center outline-none focus:bg-cyan-500/20 focus:text-cyan-200 data-[placeholder]:text-slate-500"
                   >
                     {{ item.value }}
                   </TimeFieldInput>
                 </template>
               </TimeFieldRoot>
             </div>
-            <p v-if="customError !== ''" class="text-xs text-red-400" role="alert">
+            <p v-if="customError !== ''" class="text-xs text-rose-300" role="alert">
               {{ customError }}
             </p>
-            <p v-else-if="selectingEnd" class="text-xs text-gray-400">
+            <p v-else-if="selectingEnd" class="text-xs text-slate-400">
               {{ t('usage.rangeSelectEnd') }}
             </p>
             <button
               type="submit"
               :disabled="!canApply"
-              class="w-full rounded-md bg-blue-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-blue-500 disabled:opacity-50"
+              class="w-full rounded-xl bg-gradient-to-r from-indigo-500 to-cyan-500 px-3 py-1.5 text-xs font-semibold text-slate-950 shadow-[0_8px_20px_-6px_rgba(34,211,238,0.5)] transition-all duration-200 hover:brightness-110 active:scale-[0.98] disabled:opacity-45"
             >
               {{ t('usage.rangeApply') }}
             </button>

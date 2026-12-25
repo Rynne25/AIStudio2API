@@ -271,14 +271,14 @@ const switching = computed(
 )
 const statusColor = computed(() => {
   if (disconnected.value) return 'bg-amber-400 animate-pulse'
-  if (serviceState.value === 'running') return 'bg-green-500'
-  if (switching.value) return 'bg-cyan-400 animate-pulse'
+  if (serviceState.value === 'running') return 'status-dot-live'
+  if (switching.value) return 'bg-sky-400 animate-pulse'
   return 'bg-gray-600'
 })
 const statusTextColor = computed(() => {
   if (disconnected.value) return 'text-amber-300'
-  if (serviceState.value === 'running') return 'text-green-400'
-  if (switching.value) return 'text-cyan-300'
+  if (serviceState.value === 'running') return 'text-cyan-300'
+  if (switching.value) return 'text-sky-300'
   return 'text-gray-500'
 })
 const serviceStateLabel = computed(() =>
@@ -387,45 +387,84 @@ onUnmounted(() => {
       :style="{ '--sidebar-width': `${sidebarWidth}px` }"
     >
       <div
-        class="flex h-14 min-w-0 items-center gap-2.5 border-b border-line px-4 [grid-area:brand]"
+        class="flex min-w-0 flex-col gap-2 border-b border-line px-4 py-3 [grid-area:brand]"
       >
-        <span v-tooltip="`${t('app.status')}: ${serviceStateLabel}`" class="relative shrink-0">
-          <img src="/favicon.svg" alt="" class="h-6 w-6" />
-          <span
-            class="absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-panel"
-            :class="statusColor"
-          ></span>
-        </span>
-        <h1 class="kpi-accent-gradient relative top-px min-w-0 flex-1 truncate text-base font-bold">
-          AIStudio2API
-        </h1>
-        <div class="flex shrink-0 items-center gap-1">
-          <DropdownMenuRoot :modal="false">
-            <DropdownMenuTrigger
-              v-tooltip="t('app.language')"
-              :aria-label="t('app.language')"
-              class="flex h-6 w-6 shrink-0 items-center justify-center rounded border border-gray-700 text-gray-500 transition hover:text-white data-[state=open]:text-white"
+        <div class="flex min-w-0 items-center gap-2.5">
+          <div
+            v-tooltip="`${t('app.status')}: ${serviceStateLabel}`"
+            class="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-blue-400/40 bg-blue-500/20 shadow-[0_0_20px_-4px_rgba(99,102,241,0.55)]"
+          >
+            <svg
+              class="h-5 w-5 text-cyan-300"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              aria-hidden="true"
             >
-              <UiIcon name="language" :size="13" />
-            </DropdownMenuTrigger>
-            <DropdownMenuPortal>
-              <DropdownMenuContent
-                align="end"
-                :side-offset="4"
-                class="z-[60] max-h-[var(--reka-dropdown-menu-content-available-height)] overflow-y-auto rounded border border-line bg-panel shadow-xl"
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M12 3L20 7.5V16.5L12 21L4 16.5V7.5L12 3Z"
+              />
+              <path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                d="M12 12L20 7.5M12 12V21M12 12L4 7.5"
+              />
+            </svg>
+          </div>
+          <div class="min-w-0 flex-1">
+            <h1 class="kpi-accent-gradient truncate text-sm leading-tight font-bold tracking-tight">
+              AIStudio2API
+            </h1>
+            <p class="truncate text-xs leading-tight text-gray-400">Antigravity 2.0</p>
+          </div>
+          <div class="flex shrink-0 items-center gap-1">
+            <DropdownMenuRoot :modal="false">
+              <DropdownMenuTrigger
+                v-tooltip="t('app.language')"
+                :aria-label="t('app.language')"
+                class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-line bg-white/5 text-gray-400 transition hover:border-line-strong hover:bg-white/10 hover:text-white data-[state=open]:border-blue-400/50 data-[state=open]:text-white"
               >
-                <DropdownMenuItem
-                  v-for="item in availableLocales"
-                  :key="item.code"
-                  class="flex w-full cursor-pointer items-center justify-between gap-4 px-4 py-2 text-left text-xs whitespace-nowrap text-gray-300 outline-none data-[highlighted]:bg-blue-600 data-[highlighted]:text-white"
-                  @select="setLocale(item.code)"
+                <UiIcon name="language" :size="13" />
+              </DropdownMenuTrigger>
+              <DropdownMenuPortal>
+                <DropdownMenuContent
+                  align="end"
+                  :side-offset="6"
+                  class="glass-popover z-[80] max-h-[var(--reka-dropdown-menu-content-available-height)] overflow-y-auto rounded-lg p-1"
                 >
-                  {{ item.label }}
-                  <UiIcon v-if="item.code === locale" name="check" :size="12" />
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenuPortal>
-          </DropdownMenuRoot>
+                  <DropdownMenuItem
+                    v-for="item in availableLocales"
+                    :key="item.code"
+                    class="flex w-full cursor-pointer items-center justify-between gap-4 rounded-md px-3 py-1.5 text-left text-xs whitespace-nowrap text-gray-200 outline-none data-[highlighted]:bg-blue-500/30 data-[highlighted]:text-white"
+                    @select="setLocale(item.code)"
+                  >
+                    {{ item.label }}
+                    <UiIcon
+                      v-if="item.code === locale"
+                      name="check"
+                      :size="12"
+                      class="text-cyan-300"
+                    />
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenuPortal>
+            </DropdownMenuRoot>
+          </div>
+        </div>
+        <div
+          class="hidden w-full items-center gap-2 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 md:flex"
+          :title="`${t('app.status')}: ${serviceStateLabel}`"
+        >
+          <span class="h-2 w-2 shrink-0 rounded-full" :class="statusColor"></span>
+          <span class="min-w-0 truncate text-xs text-gray-300 tabular-nums">
+            {{ serviceStateLabel }}
+            <template v-if="!loading.accounts && visibleAccounts.length > 0">
+              · {{ visibleAccounts.length }}
+            </template>
+          </span>
         </div>
       </div>
 
@@ -533,7 +572,7 @@ onUnmounted(() => {
           <button
             v-if="serviceState === 'stopped' || serviceState === 'unavailable' || disconnected"
             :class="{ invisible: serviceState === 'unavailable' || disconnected }"
-            class="flex shrink-0 items-center gap-1.5 rounded bg-green-600 px-3 py-1 text-xs font-bold text-white shadow transition hover:bg-green-500 disabled:opacity-50 md:hidden"
+            class="glass-btn-primary flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold text-white disabled:opacity-50 md:hidden"
             type="button"
             :disabled="startPending || stopPending || disconnected"
             @click="handleStartService"
@@ -543,7 +582,7 @@ onUnmounted(() => {
           </button>
           <button
             v-else
-            class="flex shrink-0 items-center gap-1.5 rounded bg-red-600 px-3 py-1 text-xs font-bold text-white shadow transition hover:bg-red-500 disabled:opacity-50 md:hidden"
+            class="flex shrink-0 items-center gap-1.5 rounded-lg border border-red-400/35 bg-red-600/80 px-3 py-1 text-xs font-semibold text-white shadow transition hover:bg-red-500 disabled:opacity-50 md:hidden"
             type="button"
             :disabled="stopPending || serviceState === 'stopping'"
             @click="stopService"
@@ -558,7 +597,7 @@ onUnmounted(() => {
         <button
           v-if="serviceState === 'stopped' || serviceState === 'unavailable' || disconnected"
           :class="{ invisible: serviceState === 'unavailable' || disconnected }"
-          class="hidden w-full items-center justify-center gap-2 rounded bg-green-600 py-2 font-bold text-white shadow transition hover:bg-green-500 disabled:opacity-50 md:flex"
+          class="glass-btn-primary hidden w-full items-center justify-center gap-2 rounded-lg py-2 font-semibold text-white disabled:opacity-50 md:flex"
           type="button"
           :disabled="startPending || stopPending || disconnected"
           @click="handleStartService"
@@ -568,7 +607,7 @@ onUnmounted(() => {
         </button>
         <button
           v-else
-          class="hidden w-full items-center justify-center gap-2 rounded bg-red-600 py-2 font-bold text-white shadow transition hover:bg-red-500 disabled:opacity-50 md:flex"
+          class="hidden w-full items-center justify-center gap-2 rounded-lg border border-red-400/35 bg-red-600/80 py-2 font-semibold text-white shadow transition hover:bg-red-500 disabled:opacity-50 md:flex"
           type="button"
           :disabled="stopPending || serviceState === 'stopping'"
           @click="stopService"
@@ -731,13 +770,13 @@ onUnmounted(() => {
             :bar="false"
             :reset-key="notice.id"
             role="status"
-            class="pointer-events-auto flex max-w-full items-start gap-2 rounded border bg-panel py-3 pr-2 pl-4 text-sm shadow-xl"
+            class="glass-popover pointer-events-auto flex max-w-full items-start gap-2 rounded-lg py-3 pr-2 pl-4 text-sm"
             :class="
               notice.tone === 'error'
-                ? 'border-red-500/50 text-red-300'
+                ? '!border-red-500/50 text-red-300'
                 : notice.tone === 'info'
                   ? 'border-line-strong text-gray-200'
-                  : 'border-green-500/50 text-green-300'
+                  : '!border-cyan-400/45 text-cyan-200'
             "
             @dismiss="closeNotice(notice.id)"
           >
@@ -767,7 +806,7 @@ onUnmounted(() => {
             :active="true"
             :duration="6000"
             :reset-key="pendingDelete.id"
-            class="pointer-events-auto flex max-w-full items-center gap-2 overflow-hidden rounded border border-line-strong bg-panel py-3 pr-2 pl-4 text-sm text-gray-200 shadow-xl"
+            class="glass-popover pointer-events-auto flex max-w-full items-center gap-2 overflow-hidden rounded-lg py-3 pr-2 pl-4 text-sm text-gray-200"
             role="status"
             @dismiss="commitDelete(false, pendingDelete.id)"
           >

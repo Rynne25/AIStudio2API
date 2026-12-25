@@ -1415,7 +1415,7 @@ watch(
       <div class="ml-auto flex flex-wrap justify-end gap-2">
         <button
           v-tooltip="refreshTotal > 0 ? refreshAllProgress : undefined"
-          class="relative isolate flex items-center gap-2 overflow-hidden rounded border border-line bg-raised px-4 py-2 text-sm font-medium text-gray-200 transition hover:bg-line disabled:opacity-50"
+          class="glass-btn relative isolate flex items-center gap-2 overflow-hidden rounded-lg px-4 py-2 text-sm font-medium text-gray-200 transition hover:text-white disabled:opacity-50"
           type="button"
           :disabled="refreshTotal > 0 || accounts.length === 0"
           :aria-busy="refreshTotal > 0"
@@ -1437,7 +1437,7 @@ watch(
         }}</span>
         <DropdownMenuRoot v-model:open="addMenuOpen" :modal="false">
           <DropdownMenuTrigger
-            class="flex items-center gap-2 rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-500 disabled:opacity-50"
+            class="glass-btn-primary flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium text-white transition disabled:opacity-50"
             :disabled="pendingAction !== ''"
             @pointerdown="rememberAddTrigger"
             @keydown="rememberAddTrigger"
@@ -1450,7 +1450,7 @@ watch(
             <DropdownMenuContent
               align="end"
               :side-offset="6"
-              class="z-[60] max-h-[var(--reka-dropdown-menu-content-available-height)] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-lg border border-line bg-panel p-1 shadow-xl"
+              class="glass-popover z-[60] max-h-[var(--reka-dropdown-menu-content-available-height)] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl p-1 shadow-xl"
             >
               <DropdownMenuItem
                 v-for="item in addMethods"
@@ -1484,7 +1484,7 @@ watch(
           <ul
             v-if="listedTasks.length > 0"
             v-show="panelActive"
-            class="pointer-events-auto max-h-60 w-full divide-y divide-line/60 overflow-y-auto rounded border border-line-strong bg-panel shadow-xl sm:w-[28rem]"
+            class="glass-popover pointer-events-auto max-h-60 w-full divide-y divide-line/60 overflow-y-auto rounded-xl border-line-strong shadow-xl sm:w-[28rem]"
             :aria-label="t('accounts.tasks')"
           >
             <AutoDismissRow
@@ -1719,13 +1719,13 @@ watch(
       </div>
       <div
         v-else-if="accounts.length === 0"
-        class="rounded border border-line bg-panel py-10 text-center text-gray-500"
+        class="rounded-xl border border-line bg-panel py-10 text-center text-gray-500"
       >
         <p class="mb-2">{{ t('accounts.empty') }}</p>
         <p class="text-xs">{{ t('accounts.emptyHint') }}</p>
         <button
           type="button"
-          class="mt-4 inline-flex items-center gap-2 rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-500 disabled:opacity-50"
+          class="glass-btn-primary mt-4 inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium text-white transition disabled:opacity-50"
           :disabled="pendingAction !== ''"
           @click.stop="openEmptyAddMenu"
         >
@@ -1735,12 +1735,12 @@ watch(
       </div>
       <div
         v-else-if="visibleAccounts.length === 0"
-        class="rounded border border-line bg-panel py-10 text-center text-sm text-gray-500"
+        class="rounded-xl border border-line bg-panel py-10 text-center text-sm text-gray-500"
       >
         <p>{{ t('accounts.noMatches') }}</p>
         <button
           type="button"
-          class="mt-4 rounded-md border border-line px-3 py-1.5 text-xs text-gray-300 hover:bg-raised"
+          class="glass-btn mt-4 rounded-lg px-3 py-1.5 text-xs text-gray-200 hover:text-white"
           @click="clearFilters"
         >
           {{ t('usage.filtersClear') }}
@@ -1748,7 +1748,7 @@ watch(
       </div>
       <div
         v-else
-        class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-line bg-panel max-md:max-h-[70vh] max-md:shrink-0 max-md:basis-auto"
+        class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-panel max-md:max-h-[70vh] max-md:shrink-0 max-md:basis-auto"
       >
         <div
           class="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line px-4 py-1.5 text-xs"
@@ -1781,7 +1781,7 @@ watch(
               <DropdownMenuContent
                 align="start"
                 :side-offset="4"
-                class="z-[60] min-w-36 rounded-lg border border-line bg-panel p-1 shadow-xl"
+                class="glass-popover z-[60] min-w-36 rounded-xl p-1 shadow-xl"
               >
                 <DropdownMenuItem
                   class="flex cursor-pointer items-center gap-2.5 rounded-md px-3 py-1.5 text-sm text-gray-200 outline-none data-[disabled]:cursor-default data-[disabled]:opacity-40 data-[highlighted]:bg-raised"
@@ -1950,13 +1950,13 @@ watch(
       <Teleport v-if="panelActive" to="body">
         <div
           v-if="showEditor"
-          class="modal-overlay"
+          class="glass-overlay modal-overlay"
           @pointerdown="pressOverlay"
           @click="dismissOverlay($event, closeEditor)"
         >
           <FocusScope trapped loop as-child @unmount-auto-focus="restoreModalFocus">
             <form
-              class="mx-4 w-full max-w-md rounded-lg border border-line bg-panel p-6 shadow-xl focus:outline-none"
+              class="glass-modal mx-4 w-full max-w-md rounded-xl p-6 focus:outline-none"
               role="dialog"
               aria-modal="true"
               aria-labelledby="account-editor-title"
@@ -2009,14 +2009,14 @@ watch(
               </p>
               <div class="mt-6 flex gap-2">
                 <button
-                  class="flex-1 rounded bg-raised py-2 text-sm text-gray-300 transition hover:bg-line"
+                  class="glass-btn flex-1 rounded-lg py-2 text-sm text-gray-200 transition hover:text-white"
                   type="button"
                   @click="closeEditor"
                 >
                   {{ t('common.cancel') }}
                 </button>
                 <button
-                  class="flex flex-1 items-center justify-center gap-2 rounded bg-blue-600 py-2 text-sm text-white transition hover:bg-blue-500 disabled:opacity-50"
+                  class="glass-btn-primary flex flex-1 items-center justify-center gap-2 rounded-lg py-2 text-sm font-medium text-white transition disabled:opacity-50"
                   type="submit"
                   :disabled="pendingAction !== ''"
                   :aria-busy="pendingAction.startsWith('edit:')"
@@ -2031,13 +2031,13 @@ watch(
 
         <div
           v-if="showBrowserLogin"
-          class="modal-overlay"
+          class="glass-overlay modal-overlay"
           @pointerdown="pressOverlay"
           @click="dismissOverlay($event, closeBrowserLogin)"
         >
           <FocusScope trapped loop as-child @unmount-auto-focus="restoreModalFocus">
             <form
-              class="mx-4 w-full max-w-md rounded-lg border border-line bg-panel p-6 shadow-xl focus:outline-none"
+              class="glass-modal mx-4 w-full max-w-md rounded-xl p-6 focus:outline-none"
               role="dialog"
               aria-modal="true"
               aria-labelledby="browser-login-title"
@@ -2064,7 +2064,7 @@ watch(
               </div>
               <div class="mt-6 flex gap-2">
                 <button
-                  class="flex-1 rounded bg-raised py-2 text-sm text-gray-300 transition hover:bg-line disabled:opacity-50"
+                  class="glass-btn flex-1 rounded-lg py-2 text-sm text-gray-200 transition hover:text-white disabled:opacity-50"
                   type="button"
                   :disabled="pendingAction === 'browser-login'"
                   @click="closeBrowserLogin"
@@ -2072,7 +2072,7 @@ watch(
                   {{ t('common.cancel') }}
                 </button>
                 <button
-                  class="flex-1 rounded bg-blue-600 py-2 text-sm text-white transition hover:bg-blue-500 disabled:opacity-50"
+                  class="glass-btn-primary flex-1 rounded-lg py-2 text-sm font-medium text-white transition disabled:opacity-50"
                   type="submit"
                   :disabled="pendingAction !== ''"
                   :aria-busy="pendingAction === 'browser-login'"
@@ -2086,13 +2086,13 @@ watch(
 
         <div
           v-if="showChromeImport"
-          class="modal-overlay"
+          class="glass-overlay modal-overlay"
           @pointerdown="pressOverlay"
           @click="dismissOverlay($event, closeChromeImport)"
         >
           <FocusScope trapped loop as-child @unmount-auto-focus="restoreModalFocus">
             <form
-              class="mx-4 flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col rounded-lg border border-line bg-panel p-6 shadow-xl focus:outline-none"
+              class="glass-modal mx-4 flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col rounded-xl p-6 focus:outline-none"
               role="dialog"
               aria-modal="true"
               aria-labelledby="chrome-import-title"
@@ -2153,7 +2153,7 @@ watch(
                   </span>
                   <div class="flex items-center gap-2.5">
                     <button
-                      class="inline-flex items-center gap-1.5 rounded border border-line bg-raised px-2 py-0.5 text-xs text-gray-200 tabular-nums transition hover:bg-line disabled:opacity-50"
+                      class="glass-btn inline-flex items-center gap-1.5 rounded-lg px-2 py-0.5 text-xs text-gray-200 tabular-nums transition hover:text-white disabled:opacity-50"
                       type="button"
                       :disabled="probingChromeTiers || pendingAction === 'chrome-import'"
                       :aria-busy="probingChromeTiers"
@@ -2262,7 +2262,7 @@ watch(
               </template>
               <div class="mt-6 flex gap-2">
                 <button
-                  class="flex-1 rounded bg-raised py-2 text-sm text-gray-300 transition hover:bg-line disabled:opacity-50"
+                  class="glass-btn flex-1 rounded-lg py-2 text-sm text-gray-200 transition hover:text-white disabled:opacity-50"
                   type="button"
                   :disabled="pendingAction === 'chrome-import'"
                   @click="closeChromeImport"
@@ -2270,7 +2270,7 @@ watch(
                   {{ t('common.cancel') }}
                 </button>
                 <button
-                  class="flex-1 rounded bg-blue-600 py-2 text-sm text-white tabular-nums transition hover:bg-blue-500 disabled:opacity-50"
+                  class="glass-btn-primary flex-1 rounded-lg py-2 text-sm font-medium text-white tabular-nums transition disabled:opacity-50"
                   type="submit"
                   :disabled="pendingAction !== '' || selectedChromeProfiles.length === 0"
                   :aria-busy="pendingAction === 'chrome-import'"
@@ -2291,13 +2291,13 @@ watch(
 
         <div
           v-if="showCookieImport"
-          class="modal-overlay"
+          class="glass-overlay modal-overlay"
           @pointerdown="pressOverlay"
           @click="dismissOverlay($event, closeCookieImport)"
         >
           <FocusScope trapped loop as-child @unmount-auto-focus="restoreModalFocus">
             <form
-              class="mx-4 max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto rounded-lg border border-line bg-panel p-6 shadow-xl focus:outline-none"
+              class="glass-modal mx-4 max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto rounded-xl p-6 focus:outline-none"
               role="dialog"
               aria-modal="true"
               aria-labelledby="cookie-import-title"
@@ -2512,7 +2512,7 @@ watch(
               </div>
               <div class="mt-6 flex gap-2">
                 <button
-                  class="flex-1 rounded bg-raised py-2 text-sm text-gray-300 transition hover:bg-line disabled:opacity-50"
+                  class="glass-btn flex-1 rounded-lg py-2 text-sm text-gray-200 transition hover:text-white disabled:opacity-50"
                   type="button"
                   :disabled="pendingAction === 'cookie-import'"
                   @click="closeCookieImport"
@@ -2520,7 +2520,7 @@ watch(
                   {{ t('common.cancel') }}
                 </button>
                 <button
-                  class="flex-1 rounded bg-blue-600 py-2 text-sm text-white tabular-nums transition hover:bg-blue-500 disabled:opacity-50"
+                  class="glass-btn-primary flex-1 rounded-lg py-2 text-sm font-medium text-white tabular-nums transition disabled:opacity-50"
                   type="submit"
                   :disabled="
                     pendingAction !== '' ||
@@ -2546,13 +2546,13 @@ watch(
         </div>
         <div
           v-if="showBrowserImport"
-          class="modal-overlay"
+          class="glass-overlay modal-overlay"
           @pointerdown="pressOverlay"
           @click="dismissOverlay($event, closeBrowserImport)"
         >
           <FocusScope trapped loop as-child @unmount-auto-focus="restoreModalFocus">
             <form
-              class="mx-4 max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto rounded-lg border border-line bg-panel p-6 shadow-xl focus:outline-none"
+              class="glass-modal mx-4 max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto rounded-xl p-6 focus:outline-none"
               role="dialog"
               aria-modal="true"
               aria-labelledby="browser-import-title"
@@ -2741,7 +2741,7 @@ watch(
               </div>
               <div class="mt-6 flex gap-2">
                 <button
-                  class="flex-1 rounded bg-raised py-2 text-sm text-gray-300 transition hover:bg-line disabled:opacity-50"
+                  class="glass-btn flex-1 rounded-lg py-2 text-sm text-gray-200 transition hover:text-white disabled:opacity-50"
                   type="button"
                   :disabled="pendingAction === 'browser-import'"
                   @click="closeBrowserImport"
@@ -2749,7 +2749,7 @@ watch(
                   {{ t('common.cancel') }}
                 </button>
                 <button
-                  class="flex-1 rounded bg-blue-600 py-2 text-sm text-white tabular-nums transition hover:bg-blue-500 disabled:opacity-50"
+                  class="glass-btn-primary flex-1 rounded-lg py-2 text-sm font-medium text-white tabular-nums transition disabled:opacity-50"
                   type="submit"
                   :disabled="selectedBrowsers.length === 0 || pendingAction !== ''"
                   :aria-busy="pendingAction === 'browser-import'"
@@ -2769,13 +2769,13 @@ watch(
         </div>
         <div
           v-if="showPairingDialog"
-          class="modal-overlay"
+          class="glass-overlay modal-overlay"
           @pointerdown="pressOverlay"
           @click="dismissOverlay($event, closePairing)"
         >
           <FocusScope trapped loop as-child @unmount-auto-focus="restoreModalFocus">
             <div
-              class="mx-4 w-full max-w-lg rounded-lg border border-line bg-panel p-6 shadow-xl focus:outline-none"
+              class="glass-modal mx-4 w-full max-w-lg rounded-xl p-6 focus:outline-none"
               role="dialog"
               aria-modal="true"
               aria-labelledby="pairing-title"

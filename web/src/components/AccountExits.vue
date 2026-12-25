@@ -169,7 +169,7 @@ function proxyText(proxies: string[]): string {
       class="relative flex flex-wrap gap-2"
       :class="[
         expanded
-          ? 'col-span-full mt-2 max-h-40 cursor-auto overflow-y-auto rounded-md border border-line bg-panel p-2'
+          ? 'glass-popover col-span-full mt-2 max-h-40 cursor-auto overflow-y-auto rounded-xl p-2 shadow-xl'
           : 'h-6 overflow-hidden max-md:col-span-full max-md:mt-2',
         { invisible: groups.length === 0 },
       ]"
@@ -188,7 +188,7 @@ function proxyText(proxies: string[]): string {
             ? 'border-red-400/30 bg-red-400/10 text-red-300'
             : group.accounts > 1
               ? 'border-yellow-400/30 bg-yellow-400/10 text-yellow-300'
-              : 'border-line bg-panel text-gray-300',
+              : 'glass-sub border-line text-gray-300',
           { invisible: !expanded && index >= groups.length - hidden },
         ]"
         @click="(expanded || hidden === 0) && tapTooltip($event)"
@@ -210,7 +210,7 @@ function proxyText(proxies: string[]): string {
         expanded ? undefined : t('accounts.exitsExpand').replace('{count}', String(groups.length))
       "
       type="button"
-      class="col-start-4 row-start-1 inline-flex h-6 items-center gap-1 rounded-md border border-line bg-panel px-2 text-gray-300 tabular-nums transition hover:bg-line hover:text-white"
+      class="glass-btn col-start-4 row-start-1 inline-flex h-6 items-center gap-1 rounded-lg px-2 text-gray-300 tabular-nums transition hover:text-white"
       :aria-expanded="expanded"
       aria-controls="account-exit-list"
       :aria-label="

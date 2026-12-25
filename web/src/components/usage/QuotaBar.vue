@@ -17,22 +17,23 @@ const tip = (row: Row) =>
   <span class="flex items-center gap-2.5">
     <span
       v-tooltip="tip(row)"
-      class="flex h-2 w-24 shrink-0 gap-px overflow-hidden rounded-full bg-raised @max-4xl:w-14"
+      class="flex h-2 w-24 shrink-0 gap-px overflow-hidden rounded-full bg-white/[0.08] p-[1px] ring-1 ring-white/5 @max-4xl:w-14"
     >
       <span
         v-for="segment in segments"
         v-show="row[segment.status] > 0"
         :key="segment.status"
+        class="rounded-full transition-all duration-300"
         :class="segment.color"
         :style="{ flexGrow: row[segment.status] }"
       ></span>
     </span>
-    <span class="text-sm whitespace-nowrap tabular-nums"
+    <span class="font-mono text-sm whitespace-nowrap tabular-nums"
       ><span
         class="font-semibold"
-        :class="row.available === 0 ? 'text-red-400' : 'text-gray-200'"
+        :class="row.available === 0 ? 'text-rose-400' : 'text-cyan-200'"
         >{{ row.available }}</span
-      ><span class="text-gray-500"> / {{ row.total }}</span></span
+      ><span class="text-slate-500"> / {{ row.total }}</span></span
     >
   </span>
 </template>

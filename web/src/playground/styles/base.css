@@ -1,4 +1,4 @@
-/* base 为 API 试用页与官网 AI Studio 一致的排版与 ms-button 按钮样式，进入 API 试用页时根元素带 studio 类 */
+/* base 为 API 试用页排版与 Obsidian Aurora 玻璃态 ms-button 样式，进入 API 试用页时根元素带 studio 类 */
 html.studio {
   --font-sans: 'Inter Variable', Inter, var(--font-cjk), sans-serif;
   --font-heading: 'Inter Tight Variable', 'Inter Tight', var(--font-cjk), sans-serif;
@@ -17,10 +17,12 @@ html.studio {
 
 html.studio[data-theme='dark'] {
   color-scheme: dark;
+  background-color: #07080f;
 }
 
 html.studio * {
-  scrollbar-width: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(165, 180, 252, 0.22) transparent;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -32,9 +34,74 @@ html.studio body {
   line-height: 20px;
 }
 
+html.studio[data-theme='dark'] body {
+  position: relative;
+  isolation: isolate;
+  background-color: #07080f;
+  background-image:
+    radial-gradient(
+      ellipse 68% 54% at 14% 12%,
+      rgba(99, 102, 241, 0.34) 0%,
+      rgba(99, 102, 241, 0.08) 45%,
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 56% 52% at 86% 18%,
+      rgba(34, 211, 238, 0.28) 0%,
+      rgba(34, 211, 238, 0.06) 46%,
+      transparent 74%
+    ),
+    radial-gradient(
+      ellipse 62% 50% at 54% 88%,
+      rgba(244, 114, 182, 0.24) 0%,
+      rgba(168, 85, 247, 0.08) 48%,
+      transparent 75%
+    ),
+    radial-gradient(
+      ellipse 40% 38% at 24% 72%,
+      rgba(56, 189, 248, 0.16) 0%,
+      transparent 65%
+    );
+  background-attachment: fixed;
+}
+
+html.studio[data-theme='dark'] body::before {
+  position: fixed;
+  z-index: -1;
+  inset: -12%;
+  background:
+    radial-gradient(ellipse 52% 42% at 20% 25%, rgba(99, 102, 241, 0.18) 0%, transparent 65%),
+    radial-gradient(ellipse 48% 40% at 82% 28%, rgba(34, 211, 238, 0.15) 0%, transparent 65%),
+    radial-gradient(ellipse 46% 38% at 55% 80%, rgba(244, 114, 182, 0.12) 0%, transparent 68%);
+  content: '';
+  pointer-events: none;
+  transform: translate3d(0, 0, 0);
+  will-change: transform;
+  animation: studio-aurora-drift 28s ease-in-out infinite alternate;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.studio[data-theme='dark'] body::before {
+    animation: none;
+  }
+}
+
+@keyframes studio-aurora-drift {
+  0% {
+    transform: translate3d(-1.5%, -1%, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(1.5%, 1.2%, 0) scale(1.04);
+  }
+  100% {
+    transform: translate3d(-0.8%, 1.8%, 0) scale(1.02);
+  }
+}
+
 html.studio #app {
   display: flex;
   flex-direction: column;
+  background: transparent;
 }
 
 :where(html.studio) :where(button, input, select, textarea) {
@@ -66,16 +133,23 @@ html.studio :is(code, pre, kbd) {
   user-select: none;
   white-space: nowrap;
   transition:
-    background-color 0.15s ease-in-out,
-    border-color 0.15s ease-in-out,
-    color 0.15s ease-in-out,
-    box-shadow 0.1s ease-in-out;
+    background-color 0.16s cubic-bezier(0.2, 0, 0, 1),
+    border-color 0.16s cubic-bezier(0.2, 0, 0, 1),
+    color 0.16s cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 0.16s cubic-bezier(0.2, 0, 0, 1),
+    transform 0.14s cubic-bezier(0.2, 0, 0, 1);
 }
 
 [ms-button].ms-button-primary {
   border-color: var(--color-v3-outline);
   background-color: var(--color-v3-button-container);
   color: var(--color-v3-text-on-button);
+}
+
+:root[data-theme='dark'] [ms-button].ms-button-primary {
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
 [ms-button].ms-button-secondary {
@@ -112,19 +186,24 @@ html.studio :is(code, pre, kbd) {
   background-color: var(--color-v3-surface-container);
   background-image: radial-gradient(
     circle at 16px center,
-    var(--color-v3-text) 3px,
+    var(--color-v3-accent-4) 3px,
     transparent 3.4px
   );
   background-repeat: no-repeat;
   background-size: 0;
   color: var(--color-v3-text);
   transition:
-    background-color 0.15s ease-in-out,
-    border-color 0.15s ease-in-out,
-    color 0.15s ease-in-out,
-    box-shadow 0.1s ease-in-out,
+    background-color 0.16s ease-in-out,
+    border-color 0.16s ease-in-out,
+    color 0.16s ease-in-out,
+    box-shadow 0.16s ease-in-out,
     padding-left 0.2s ease-in-out,
     background-size 0.2s ease-in-out;
+}
+
+:root[data-theme='dark'] [ms-button].ms-button-filter-chip {
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
 }
 
 :root:not([data-theme='dark']) [ms-button].ms-button-filter-chip {
@@ -133,8 +212,11 @@ html.studio :is(code, pre, kbd) {
 
 [ms-button].ms-button-filter-chip.ms-button-active {
   padding-left: 26px;
-  border-color: var(--color-v3-outline);
-  background-color: var(--color-v3-surface-container-highest);
+  border-color: rgba(129, 140, 248, 0.45);
+  background-color: var(--color-v3-button-container-accent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 0 16px -4px rgba(99, 102, 241, 0.42);
   background-size: 100%;
 }
 
@@ -182,7 +264,7 @@ html.studio :is(code, pre, kbd) {
 }
 
 [ms-button]:focus-visible {
-  outline: 2px solid var(--color-v3-outline);
+  outline: 2px solid var(--color-v3-outline-accent);
   outline-offset: -2px;
 }
 
@@ -200,9 +282,9 @@ html.studio :is(code, pre, kbd) {
   z-index: 1000;
   min-width: 112px;
   max-width: calc(100vw - 16px);
-  padding: 4px;
+  padding: 6px;
   border: 1px solid var(--color-v3-outline-var);
-  border-radius: 8px;
+  border-radius: 12px;
   background-color: var(--color-v3-surface-container);
   box-shadow: var(--shadow-v3-dropdown);
   color: var(--color-v3-text);
@@ -210,13 +292,24 @@ html.studio :is(code, pre, kbd) {
   line-height: 20px;
 }
 
+:root[data-theme='dark'] .ms-menu-panel {
+  border-color: rgba(199, 210, 254, 0.18);
+  background: var(--aurora-glass-popover, rgba(15, 19, 38, 0.95));
+  backdrop-filter: blur(28px) saturate(145%);
+  -webkit-backdrop-filter: blur(28px) saturate(145%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 20px 48px -10px rgba(2, 4, 12, 0.88);
+  animation: studio-pop-in 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 .ms-menu-item {
   display: flex;
   align-items: center;
   gap: 12px;
-  height: 32px;
-  padding: 6px 8px;
-  border-radius: 4px;
+  height: 34px;
+  padding: 6px 10px;
+  border-radius: 8px;
   color: var(--color-v3-text);
   font-size: 14px;
   font-weight: 500;
@@ -225,10 +318,14 @@ html.studio :is(code, pre, kbd) {
   white-space: nowrap;
   cursor: pointer;
   outline: none;
+  transition:
+    background-color 0.14s ease,
+    color 0.14s ease;
 }
 
 .ms-menu-item[data-highlighted] {
-  background-color: var(--color-v3-hover);
+  background: linear-gradient(90deg, rgba(99, 102, 241, 0.26) 0%, rgba(34, 211, 238, 0.12) 100%);
+  color: #f8fafc;
 }
 
 .ms-menu-item[data-disabled] {
@@ -242,12 +339,12 @@ html.studio :is(code, pre, kbd) {
 
 .ms-menu-divider {
   height: 1px;
-  margin: 8px 0;
+  margin: 6px 4px;
   background-color: var(--color-v3-outline-var);
 }
 
 :root[data-theme='dark'] .ms-menu-divider {
-  background-color: #444748;
+  background-color: rgba(199, 210, 254, 0.14);
 }
 
 .ms-tooltip {
@@ -256,7 +353,7 @@ html.studio :is(code, pre, kbd) {
   max-width: 320px;
   padding: 8px 12px;
   border: 1px solid var(--color-v3-outline-var);
-  border-radius: 12px;
+  border-radius: 10px;
   background-color: var(--color-v3-surface-container);
   box-shadow: var(--shadow-v3-md);
   color: var(--color-v3-text-on-button);
@@ -266,6 +363,16 @@ html.studio :is(code, pre, kbd) {
   opacity: 0;
   pointer-events: none;
   transition: opacity 150ms cubic-bezier(0, 0, 0.2, 1);
+}
+
+:root[data-theme='dark'] .ms-tooltip {
+  border-color: rgba(199, 210, 254, 0.2);
+  background: rgba(13, 17, 34, 0.94);
+  backdrop-filter: blur(22px) saturate(145%);
+  -webkit-backdrop-filter: blur(22px) saturate(145%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 12px 28px rgba(2, 4, 12, 0.78);
 }
 
 .ms-tooltip.visible {
@@ -283,15 +390,23 @@ label:has(+ [ms-input]) {
 [ms-input] {
   width: var(--ms-input-width, 100%);
   border: 1px solid var(--color-v3-outline-var);
-  border-radius: 8px;
-  background-color: transparent;
+  border-radius: 10px;
+  background-color: rgba(8, 11, 24, 0.45);
   font-size: 14px;
   line-height: 21px;
-  transition: border-color 0.15s ease-in-out;
+  transition:
+    border-color 0.16s ease-in-out,
+    box-shadow 0.16s ease-in-out,
+    background-color 0.16s ease-in-out;
+}
+
+:root:not([data-theme='dark']) [ms-input] {
+  background-color: transparent;
 }
 
 [ms-input]:focus {
   border-color: var(--color-v3-outline-active);
+  box-shadow: 0 0 0 1px rgba(129, 140, 248, 0.35);
   outline: none;
 }
 
@@ -311,7 +426,7 @@ label:has(+ [ms-input]) {
 
 input[ms-input] {
   height: 32px;
-  padding-inline: 8px;
+  padding-inline: 10px;
 }
 
 input[ms-input].small {
@@ -319,7 +434,7 @@ input[ms-input].small {
 }
 
 textarea[ms-input] {
-  padding: 8px;
+  padding: 8px 10px;
   color: var(--color-v3-text);
   resize: none;
 }
@@ -333,8 +448,16 @@ textarea[ms-input] {
   gap: 4px;
   width: 100%;
   padding: 16px 20px 8px var(--ms-header-padding-left, 20px);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  background-color: rgba(10, 12, 24, 0.42);
+  border-bottom: 1px solid rgba(199, 210, 254, 0.08);
+}
+
+:root:not([data-theme='dark']) .ms-header {
   backdrop-filter: blur(5px);
   background-color: var(--color-v3-overlay-background);
+  border-bottom: none;
 }
 
 .ms-header::after {
@@ -342,8 +465,7 @@ textarea[ms-input] {
   right: 0;
   bottom: 0;
   left: 0;
-  height: 32px;
-  /* 1×32 纵向透明位图遮罩，避免首次进入试用页触发 4x MSAA 线性渐变着色器编译 */
+  height: 24px;
   background-color: var(--color-v3-surface);
   mask-image: url('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAgCAYAAADT5RIaAAAAVklEQVR42hXEERTCAAAFwA/DcDgMw+FwGIbDMBzOhsMwHIZhGA7DcBgOk94dXJL8kmTTV6s+emvRS089dNesm66aNGpQr4vO6nTSUa0a1Tpor0qldir+i9IP8aUHzykAAAAASUVORK5CYII=');
   mask-size: 100% 100%;
@@ -360,6 +482,17 @@ textarea[ms-input] {
 
 .spin {
   animation: spin 0.66s linear infinite;
+}
+
+@keyframes studio-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 @keyframes spin {

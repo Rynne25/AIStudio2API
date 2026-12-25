@@ -14,7 +14,7 @@ const stateLabel = computed(() => t(`state.${serviceState.value}`))
 // serviceStates 是标题栏徽标可能显示的服务状态，各状态文案叠放在同一格，徽标宽度取最长的一项
 const serviceStates = ['running', 'launching', 'stopping', 'stopped', 'unavailable'] as const
 // avatarPalette 是 Google 账户默认头像的底色
-const avatarPalette = ['#1a73e8', '#e8710a', '#188038', '#d93025', '#9334e6', '#e52592', '#12b5cb']
+const avatarPalette = ['#4f46e5', '#0891b2', '#6366f1', '#e11d48', '#7c3aed', '#db2777', '#0284c7']
 const name = computed(() => props.adminUsername || 'AIStudio2API')
 const avatar = computed(() => ({
   letter: name.value.charAt(0).toUpperCase(),
@@ -128,15 +128,18 @@ const avatar = computed(() => ({
   gap: 8px;
   width: 100%;
   height: auto;
-  margin-top: 4px;
-  padding: 8px 12px;
-  border-color: var(--color-v3-outline-var);
-  background-color: var(--color-v3-surface-container);
-  color: var(--color-v3-text-var);
+  margin-top: 2px;
+  padding: 8px 10px;
+  border: 1px solid rgba(199, 210, 254, 0.14);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  color: var(--color-v3-text);
 }
 
 .account-switcher-button:hover {
-  background-color: var(--color-v3-hover);
+  border-color: rgba(165, 180, 252, 0.3);
+  background: rgba(165, 180, 252, 0.1);
 }
 
 .account-switcher-labels {
@@ -167,13 +170,14 @@ const avatar = computed(() => ({
   align-items: center;
   gap: 6px;
   margin-left: auto;
-  padding: 4px 8px;
-  border-radius: 8px;
-  background-color: var(--color-v3-button-container);
+  padding: 3px 8px;
+  border: 1px solid rgba(199, 210, 254, 0.14);
+  border-radius: 9999px;
+  background: rgba(8, 11, 24, 0.56);
   color: var(--color-v3-text);
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 18px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
   text-transform: uppercase;
 }
 
@@ -230,6 +234,8 @@ const avatar = computed(() => ({
 
 .status-dot.running {
   background-color: var(--color-v3-accent-4);
+  box-shadow: 0 0 8px rgba(34, 211, 238, 0.85);
+  animation: status-pulse 2s ease-in-out infinite;
 }
 
 .status-dot.launching,
@@ -295,23 +301,27 @@ const avatar = computed(() => ({
 }
 
 .account-panel [ms-button].ms-button-as.ms-button-primary {
-  border: 1px solid var(--color-v3-outline);
-  background-color: transparent;
+  border: 1px solid rgba(199, 210, 254, 0.2);
+  background: rgba(255, 255, 255, 0.06);
   color: var(--color-v3-text-on-button);
 }
 
 .account-panel [ms-button].ms-button-as.ms-button-primary:hover {
-  background-color: var(--color-v3-hover);
+  border-color: rgba(165, 180, 252, 0.36);
+  background: rgba(255, 255, 255, 0.12);
 }
 
 .account-panel [ms-button].ms-button-as.ms-button-secondary {
-  border: none;
-  background-color: var(--color-v3-text-on-button);
-  color: var(--color-v3-surface);
+  border: 1px solid rgba(199, 210, 254, 0.36);
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.92) 0%, rgba(56, 189, 248, 0.88) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 0 20px -6px rgba(99, 102, 241, 0.6);
+  color: #f8fafc;
 }
 
 .account-panel [ms-button].ms-button-as.ms-button-secondary:hover {
-  background-color: var(--color-v3-text-var);
+  filter: brightness(1.08);
 }
 </style>
 
@@ -321,15 +331,19 @@ const avatar = computed(() => ({
   z-index: 1000;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   width: 295px;
   padding: 16px 20px 20px;
+  border: 1px solid rgba(199, 210, 254, 0.2);
   border-radius: 20px;
-  background: color-mix(in srgb, var(--color-v3-surface-container-high) 50%, transparent);
-  box-shadow: 0 16px 32px -8px rgb(0 0 0 / 40%);
-  backdrop-filter: blur(80px);
+  background: var(--aurora-glass-modal, rgba(13, 17, 34, 0.94));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 24px 56px -12px rgba(2, 4, 12, 0.88);
+  backdrop-filter: blur(28px) saturate(145%);
+  -webkit-backdrop-filter: blur(28px) saturate(145%);
   transform-origin: bottom left;
-  animation: account-switcher-open 0.2s cubic-bezier(0.2, 0, 0, 1) forwards;
+  animation: account-switcher-open 0.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 @keyframes account-switcher-open {

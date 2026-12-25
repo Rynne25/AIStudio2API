@@ -58,19 +58,22 @@ defineProps<{ id?: string; disabled?: boolean; label?: string }>()
   position: absolute;
   inset: 0;
   box-sizing: border-box;
-  border: 1px solid var(--color-v3-outline);
+  border: 1px solid rgba(199, 210, 254, 0.22);
   border-radius: inherit;
   content: '';
-  transition: opacity 75ms;
+  transition:
+    opacity 160ms ease,
+    box-shadow 160ms ease;
 }
 
 .ms-switch-track::before {
-  background: var(--color-v3-surface-container-highest);
+  background: rgba(255, 255, 255, 0.08);
 }
 
 .ms-switch-track::after {
-  border-color: transparent;
-  background: var(--color-v3-text);
+  border-color: rgba(165, 243, 252, 0.35);
+  background: linear-gradient(135deg, #6366f1 0%, #22d3ee 100%);
+  box-shadow: 0 0 14px -2px rgba(34, 211, 238, 0.55);
   opacity: 0;
 }
 
@@ -99,20 +102,23 @@ defineProps<{ id?: string; disabled?: boolean; label?: string }>()
   position: absolute;
   top: 50%;
   left: 0;
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
   margin: 0 3px;
   border-radius: 50%;
-  background-color: var(--color-v3-text-var);
+  background-color: #cbd5e1;
+  box-shadow: 0 1px 3px rgba(2, 4, 12, 0.45);
   transform: translateY(-50%);
   transition:
-    margin 75ms cubic-bezier(0.4, 0, 0.2, 1),
-    background-color 75ms cubic-bezier(0.4, 0, 0.2, 1);
+    margin 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 160ms ease,
+    box-shadow 160ms ease;
 }
 
 .ms-switch[data-state='checked'] .ms-switch-handle {
-  margin: 0 16px;
-  background-color: var(--color-v3-surface);
+  margin: 0 17px;
+  background-color: #ffffff;
+  box-shadow: 0 0 8px rgba(103, 232, 249, 0.75);
 }
 
 .ms-switch:not(:disabled):active[data-state='unchecked'] .ms-switch-handle {

@@ -33,11 +33,11 @@ const tip = computed(() =>
   <button
     v-tooltip="tip"
     type="button"
-    class="flex w-10 items-center justify-center text-gray-400 transition hover:bg-raised hover:text-white"
-    :class="live ? 'rounded-l' : 'rounded'"
+    class="flex w-10 items-center justify-center text-slate-300 transition-all duration-200 hover:bg-indigo-400/15 hover:text-cyan-300 active:scale-95"
+    :class="live ? 'rounded-l-xl' : 'rounded-xl'"
     :aria-label="t('app.refresh')"
     @click="$emit('refresh')"
   >
-    <UiIcon name="refresh" :size="15" :class="{ 'animate-spin': loading }" />
+    <UiIcon name="refresh" :size="15" :class="{ 'animate-spin text-cyan-300': loading }" />
   </button>
 </template>

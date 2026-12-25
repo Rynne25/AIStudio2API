@@ -29,6 +29,7 @@ const entries: NavEntry[] = [
   { tab: 'models', label: 'nav.models', icon: 'models' },
   { tab: 'requests', label: 'nav.requests', icon: 'requests' },
   { tab: 'usage', label: 'nav.usage', icon: 'usage' },
+  { tab: 'antigravity', label: 'nav.antigravity', icon: 'verified' },
   { tab: 'settings', label: 'nav.settings', icon: 'settings' },
   { tab: 'playground', label: 'nav.playground', icon: 'playground' },
   { tab: 'history', label: 'pg.history', icon: 'history' },
@@ -69,8 +70,13 @@ function consoleTab(tab: string): RouteLocationRaw {
         aria-label="AIStudio2API"
         @click="emit('navigate')"
       >
-        <img src="/favicon.svg" alt="" class="logo-icon" />
-        <span class="logo-text">AIStudio2API</span>
+        <span class="logo-badge">
+          <img src="/favicon.svg" alt="" class="logo-icon" />
+        </span>
+        <span class="logo-meta">
+          <span class="logo-text">AIStudio2API</span>
+          <span class="logo-subtitle">Antigravity 2.0</span>
+        </span>
       </RouterLink>
       <button
         v-tooltip="t('nav.collapse')"
@@ -97,6 +103,7 @@ function consoleTab(tab: string): RouteLocationRaw {
         >
           <UiIcon :name="entry.icon" :size="20" class="ms-button-icon-symbol" />
           <span class="nav-item-main-text">{{ t(entry.label) }}</span>
+          <span v-if="active(entry)" class="active-dot" aria-hidden="true"></span>
         </RouterLink>
       </div>
       <div class="empty-space"></div>
@@ -144,9 +151,12 @@ function consoleTab(tab: string): RouteLocationRaw {
   flex-direction: column;
   height: 100%;
   overflow: hidden auto;
-  padding: 0 8px;
-  border-right: 1px solid var(--color-v3-outline-var);
-  background-color: var(--color-v3-surface-left-nav);
+  padding: 0 10px;
+  border-right: 1px solid rgba(199, 210, 254, 0.12);
+  background: linear-gradient(180deg, rgba(16, 19, 36, 0.72) 0%, rgba(10, 12, 24, 0.66) 100%);
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(28px) saturate(145%);
+  -webkit-backdrop-filter: blur(28px) saturate(145%);
   user-select: none;
   transition:
     width 0.2s cubic-bezier(0.4, 0, 0.2, 0),
@@ -155,12 +165,13 @@ function consoleTab(tab: string): RouteLocationRaw {
 }
 
 .nav-content.expanded {
-  width: 220px;
+  width: 236px;
 }
 
 .nav-content.collapsed {
   width: 0;
   padding: 0;
+  border-right-color: transparent;
 }
 
 .nav-content.narrow {
@@ -168,23 +179,22 @@ function consoleTab(tab: string): RouteLocationRaw {
   top: var(--desktop-titlebar, 0px);
   bottom: 0;
   left: 0;
-  width: 220px;
+  width: 236px;
   height: auto;
-  padding: 0 8px;
-  background-color: var(--color-v3-surface-container);
+  padding: 0 10px;
+  background: rgba(13, 17, 34, 0.94);
+  backdrop-filter: blur(28px) saturate(145%);
+  -webkit-backdrop-filter: blur(28px) saturate(145%);
   transform: translate(-100%);
   transition:
-    transform 0.2s ease-out,
-    opacity 0.2s ease-out;
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.22s ease-out;
 }
 
 .nav-content.narrow.expanded {
-  box-shadow: var(--shadow-v3-xl);
+  box-shadow: 16px 0 48px rgba(2, 4, 12, 0.78);
   opacity: 1;
   transform: translate(0);
-  transition:
-    transform 0.2s ease-in,
-    opacity 0.2s ease-in;
 }
 
 .navbar-header {
@@ -195,30 +205,71 @@ function consoleTab(tab: string): RouteLocationRaw {
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 16px 0;
-  background: inherit;
+  padding: 14px 0 12px;
+  background: transparent;
 }
 
 .logo-wrapper {
   justify-content: start;
+  gap: 10px;
   width: 100%;
+  height: auto;
   min-width: 0;
-  padding: 0 8px;
+  padding: 4px 6px;
+  border-radius: 12px;
   color: inherit;
 }
 
+.logo-wrapper:hover {
+  background: rgba(165, 180, 252, 0.08);
+}
+
+.logo-badge {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid rgba(165, 180, 252, 0.36);
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.34) 0%, rgba(34, 211, 238, 0.22) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 0 18px -4px rgba(99, 102, 241, 0.55);
+}
+
 .logo-icon {
-  width: 22px;
-  height: 22px;
+  width: 18px;
+  height: 18px;
+}
+
+.logo-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.15;
 }
 
 .logo-text {
   overflow: hidden;
+  background: linear-gradient(120deg, #f8fafc 0%, #c7d2fe 58%, #67e8f9 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
   font-family: var(--font-heading);
-  font-size: 17px;
-  font-weight: 500;
-  line-height: 22px;
+  font-size: 15px;
+  font-weight: 700;
   letter-spacing: -0.2px;
+  text-overflow: ellipsis;
+}
+
+.logo-subtitle {
+  overflow: hidden;
+  color: #94a3b8;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
   text-overflow: ellipsis;
 }
 
@@ -232,29 +283,36 @@ nav {
   display: flex;
   flex: 1 0;
   flex-direction: column;
-  background: inherit;
+  background: transparent;
 }
 
 .nav-items {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 3px;
 }
 
 .nav-items [ms-button] {
   justify-content: start;
+  gap: 8px;
   width: 100%;
   height: auto;
-  min-height: var(--ms-button-height);
-  padding: 4px 8px;
-  border-radius: 12px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  transition:
+    background 0.16s cubic-bezier(0.2, 0, 0, 1),
+    border-color 0.16s cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 0.16s cubic-bezier(0.2, 0, 0, 1),
+    color 0.16s cubic-bezier(0.2, 0, 0, 1);
 }
 
 .nav-items [ms-button] .ms-button-icon-symbol {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
+  width: 20px;
   height: 20px;
 }
 
@@ -263,14 +321,32 @@ nav {
 }
 
 .nav-items [ms-button]:hover:not(.active) {
+  border-color: rgba(199, 210, 254, 0.12);
   background: var(--color-nav-item-hover);
   color: var(--color-v3-text);
 }
 
 .nav-items [ms-button].active {
-  background: var(--color-nav-item-active);
-  color: var(--color-v3-text);
-  font-weight: 500;
+  border-color: rgba(129, 140, 248, 0.42);
+  background: linear-gradient(90deg, rgba(99, 102, 241, 0.28) 0%, rgba(34, 211, 238, 0.16) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 0 20px -6px rgba(99, 102, 241, 0.52);
+  color: #f8fafc;
+  font-weight: 600;
+}
+
+.nav-items [ms-button].active .ms-button-icon-symbol {
+  color: #67e8f9;
+}
+
+.active-dot {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: #22d3ee;
+  box-shadow: 0 0 10px rgba(34, 211, 238, 0.85);
 }
 
 .nav-item-main-text {
@@ -291,9 +367,9 @@ nav {
   bottom: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding-bottom: 16px;
-  background: inherit;
+  gap: 6px;
+  padding: 10px 0 14px;
+  background: transparent;
 }
 
 .icon-button-row {
@@ -309,15 +385,22 @@ nav {
   justify-content: center;
   min-width: 0;
   height: 32px;
-  border: 1px solid var(--color-v3-outline-var);
-  border-radius: 8px;
+  border: 1px solid rgba(199, 210, 254, 0.14);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   color: var(--color-v3-text-var);
   cursor: pointer;
-  transition: background-color 0.15s ease;
+  transition:
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease;
 }
 
 .icon-box:hover {
+  border-color: rgba(165, 180, 252, 0.3);
   background-color: var(--color-v3-hover);
+  color: var(--color-v3-text);
 }
 
 .icon-box :deep([ms-button]) {
@@ -340,5 +423,6 @@ nav {
   height: 6px;
   border-radius: 50%;
   background-color: var(--color-v3-accent-4);
+  box-shadow: 0 0 8px rgba(34, 211, 238, 0.8);
 }
 </style>

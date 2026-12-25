@@ -98,21 +98,22 @@ async function copy(kind: string, text: string): Promise<void> {
 <template>
   <DialogRoot :open="record !== null" @update:open="(open: boolean) => !open && emit('close')">
     <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-[70] bg-black/60" />
+      <DialogOverlay class="glass-overlay fixed inset-0 z-[70] bg-[rgba(4,6,14,0.72)] backdrop-blur-md transition-opacity duration-200" />
       <DialogContent
         v-if="record"
-        class="fixed top-1/2 left-1/2 z-[71] flex max-h-[85vh] w-[calc(100vw-2rem)] max-w-3xl -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border border-line bg-panel shadow-2xl focus:outline-none"
+        class="glass-modal fixed inset-y-0 right-0 z-[71] flex h-dvh w-full max-w-2xl flex-col border-l border-indigo-200/20 bg-[rgba(10,13,26,0.97)] shadow-[-24px_0_64px_-12px_rgba(2,4,14,0.92),inset_1px_0_0_rgba(255,255,255,0.08)] backdrop-blur-2xl transition-transform duration-300 ease-out focus:outline-none data-[state=closed]:translate-x-full data-[state=open]:translate-x-0"
       >
-        <header class="flex items-start gap-3 border-b border-line px-5 py-4">
+        <header class="flex items-start gap-3 border-b border-indigo-200/15 bg-white/[0.02] px-5 py-4">
           <div class="min-w-0 flex-1">
-            <DialogTitle class="text-base font-semibold text-white">
+            <DialogTitle class="flex items-center gap-2 text-base font-semibold text-slate-50">
+              <span class="h-4 w-1 rounded-full bg-gradient-to-b from-indigo-400 to-cyan-400" aria-hidden="true"></span>
               {{ t('usage.detailTitle') }}
             </DialogTitle>
-            <DialogDescription class="mt-1 flex flex-wrap items-center gap-2 text-xs text-gray-400">
-              <code class="font-mono text-gray-300">{{ record.id }}</code>
+            <DialogDescription class="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-400">
+              <code class="rounded-md border border-indigo-200/15 bg-white/[0.04] px-1.5 py-0.5 font-mono text-cyan-200">{{ record.id }}</code>
               <button
                 type="button"
-                class="flex items-center gap-1 rounded px-1.5 py-0.5 text-gray-500 hover:bg-raised hover:text-white"
+                class="flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-slate-400 transition-colors hover:bg-white/10 hover:text-white"
                 @click="copy('id', record.id)"
               >
                 <UiIcon :name="copied === 'id' ? 'check' : 'copy'" :size="12" />
@@ -142,25 +143,25 @@ async function copy(kind: string, text: string): Promise<void> {
           </DialogClose>
         </header>
         <div class="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4 text-sm">
-          <section>
-            <h3 class="mb-2 text-xs font-medium tracking-wide text-gray-500 uppercase">
+          <section class="rounded-2xl border border-indigo-200/12 bg-white/[0.025] p-4">
+            <h3 class="mb-2.5 text-[11px] font-medium tracking-wider text-slate-400 uppercase">
               {{ t('usage.detailSummary') }}
             </h3>
-            <div class="mb-3 flex items-center gap-2">
+            <div class="mb-3 flex items-center gap-2.5">
               <span
-                class="rounded px-2 py-0.5 text-xs"
+                class="rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset"
                 :class="
                   record.state === 'failed'
-                    ? 'bg-red-500/15 text-red-300'
+                    ? 'bg-rose-500/15 text-rose-300 ring-rose-400/30'
                     : record.state === 'cancelled'
-                      ? 'bg-gray-500/15 text-gray-300'
+                      ? 'bg-slate-500/15 text-slate-300 ring-slate-400/25'
                       : record.state === 'completed' || record.state === 'tool_calls'
-                        ? 'bg-green-500/15 text-green-300'
-                        : 'bg-yellow-500/15 text-yellow-300'
+                        ? 'bg-cyan-500/15 text-cyan-200 ring-cyan-400/30'
+                        : 'bg-amber-500/15 text-amber-200 ring-amber-400/30'
                 "
                 >{{ dimensionLabel('state', record.state) }}</span
               >
-              <span class="flex items-center gap-1.5 text-xs text-gray-400">
+              <span class="flex items-center gap-1.5 font-mono text-xs text-slate-300">
                 <span
                   class="h-1.5 w-1.5 rounded-full"
                   :class="latencyTone(record.duration_ms, 'duration')"
@@ -175,60 +176,60 @@ async function copy(kind: string, text: string): Promise<void> {
                 class="flex min-w-0 justify-between gap-3"
                 :class="item.wide ? 'sm:col-span-2' : ''"
               >
-                <dt class="shrink-0 text-gray-500">{{ item.label }}</dt>
-                <dd v-tooltip="item.value" class="truncate text-right text-gray-200 tabular-nums">
+                <dt class="shrink-0 text-slate-400">{{ item.label }}</dt>
+                <dd v-tooltip="item.value" class="truncate text-right font-mono text-slate-100 tabular-nums">
                   {{ item.value }}
                 </dd>
               </div>
             </dl>
           </section>
-          <section v-if="record.error">
-            <h3 class="mb-2 text-xs font-medium tracking-wide text-gray-500 uppercase">
+          <section v-if="record.error" class="rounded-2xl border border-rose-400/25 bg-rose-500/[0.06] p-4">
+            <h3 class="mb-2 text-[11px] font-medium tracking-wider text-rose-300 uppercase">
               {{ t('usage.detailError') }}
             </h3>
             <pre
-              class="rounded-md border border-red-500/30 bg-red-500/5 p-3 font-mono text-xs leading-5 whitespace-pre-wrap [overflow-wrap:anywhere] text-red-200"
+              class="rounded-xl border border-rose-400/25 bg-[rgba(7,9,19,0.7)] p-3 font-mono text-xs leading-5 whitespace-pre-wrap [overflow-wrap:anywhere] text-rose-200"
               >{{ logText(record.error) }}</pre>
           </section>
-          <section>
-            <h3 class="mb-2 text-xs font-medium tracking-wide text-gray-500 uppercase">
+          <section class="rounded-2xl border border-indigo-200/12 bg-white/[0.025] p-4">
+            <h3 class="mb-2.5 text-[11px] font-medium tracking-wider text-slate-400 uppercase">
               {{ t('usage.detailAttempts') }}
             </h3>
-            <p v-if="record.attempts.length === 0" class="text-xs text-gray-500">
+            <p v-if="record.attempts.length === 0" class="text-xs text-slate-400">
               {{ t('usage.detailAttemptsNone') }}
             </p>
-            <ol v-else class="space-y-2 border-l border-line pl-4">
+            <ol v-else class="space-y-2.5 border-l border-indigo-200/20 pl-4">
               <li v-for="(attempt, index) in record.attempts" :key="index" class="relative text-xs">
                 <span
-                  class="absolute top-1.5 -left-[1.3rem] h-2 w-2 rounded-full bg-red-500"
+                  class="absolute top-1.5 -left-[1.3rem] h-2 w-2 rounded-full bg-rose-400 shadow-[0_0_8px_rgba(251,113,133,0.7)]"
                   aria-hidden="true"
                 ></span>
-                <div class="flex flex-wrap gap-x-3 text-gray-300">
+                <div class="flex flex-wrap gap-x-3 text-slate-200">
                   <span>{{ attempt.account }}</span>
-                  <span class="text-gray-500">{{
+                  <span class="text-slate-400">{{
                     dimensionLabel('channel', attempt.channel)
                   }}</span>
-                  <span class="text-gray-500 tabular-nums">{{
+                  <span class="font-mono text-slate-400 tabular-nums">{{
                     duration(attempt.duration_ms)
                   }}</span>
                 </div>
-                <p class="mt-0.5 font-mono [overflow-wrap:anywhere] text-red-300/90">
+                <p class="mt-0.5 font-mono [overflow-wrap:anywhere] text-rose-300/90">
                   {{ logText(attempt.error) }}
                 </p>
               </li>
             </ol>
           </section>
-          <section>
-            <h3 class="mb-2 text-xs font-medium tracking-wide text-gray-500 uppercase">
+          <section class="rounded-2xl border border-indigo-200/12 bg-white/[0.025] p-4">
+            <h3 class="mb-2.5 text-[11px] font-medium tracking-wider text-slate-400 uppercase">
               {{ t('usage.detailBody') }}
             </h3>
-            <p v-if="!record.has_body" class="text-xs text-gray-500">
+            <p v-if="!record.has_body" class="text-xs text-slate-400">
               {{ t('usage.detailBodyNone') }}
             </p>
-            <p v-else-if="bodyState === 'loading'" class="text-xs text-gray-500">
+            <p v-else-if="bodyState === 'loading'" class="text-xs text-slate-400">
               {{ t('common.loading') }}
             </p>
-            <p v-else-if="bodyState === 'error'" class="text-xs text-red-300" role="alert">
+            <p v-else-if="bodyState === 'error'" class="text-xs text-rose-300" role="alert">
               {{ bodyError }}
             </p>
             <template v-else-if="body">
@@ -248,18 +249,18 @@ async function copy(kind: string, text: string): Promise<void> {
                   },
                 ]"
                 :key="part.kind"
-                class="mb-3"
+                class="mb-3 last:mb-0"
               >
-                <div class="mb-1 flex items-center gap-2 text-xs text-gray-400">
-                  <span class="font-medium text-gray-300">{{ part.label }}</span>
-                  <span v-if="part.size > byteLength(part.text)" class="text-yellow-400/80">{{
+                <div class="mb-1.5 flex items-center gap-2 text-xs text-slate-400">
+                  <span class="font-medium text-slate-200">{{ part.label }}</span>
+                  <span v-if="part.size > byteLength(part.text)" class="text-amber-300/90">{{
                     t('usage.detailTruncated')
                       .replace('{saved}', formatBytes(byteLength(part.text)))
                       .replace('{size}', formatBytes(part.size))
                   }}</span>
                   <button
                     type="button"
-                    class="ml-auto flex items-center gap-1 rounded px-1.5 py-0.5 text-gray-500 hover:bg-raised hover:text-white"
+                    class="ml-auto flex items-center gap-1 rounded-lg px-2 py-0.5 text-slate-400 transition-colors hover:bg-white/10 hover:text-white"
                     @click="copy(part.kind, part.text)"
                   >
                     <UiIcon :name="copied === part.kind ? 'check' : 'copy'" :size="12" />
@@ -280,7 +281,7 @@ async function copy(kind: string, text: string): Promise<void> {
                   </button>
                 </div>
                 <pre
-                  class="max-h-80 overflow-auto rounded-md border border-line bg-canvas p-3 font-mono text-xs leading-5 whitespace-pre-wrap [overflow-wrap:anywhere] text-gray-300"
+                  class="max-h-80 overflow-auto rounded-xl border border-indigo-200/15 bg-[rgba(7,9,19,0.85)] p-3 font-mono text-xs leading-5 whitespace-pre-wrap [overflow-wrap:anywhere] text-slate-200"
                   >{{ prettyBody(part.text) }}</pre>
               </div>
             </template>

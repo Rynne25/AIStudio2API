@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Mag1cFall/AIStudio2API/internal/api"
@@ -18,7 +19,46 @@ import (
 const (
 	defaultSwitcherAdminURL = "http://127.0.0.1:2049"
 	defaultStartupTaskName  = "AIStudio2API"
+	autoStartCacheTTL       = 30 * time.Second
 )
+
+type autoStartCacheEntry struct {
+	mu        sync.Mutex
+	taskName  string
+	status    api.AntigravityAutoStartStatus
+	expiresAt time.Time
+	valid     bool
+}
+
+var autoStartCache autoStartCacheEntry
+
+func getCachedAutoStartStatus(ctx context.Context, taskName string) api.AntigravityAutoStartStatus {
+	now := time.Now()
+	autoStartCache.mu.Lock()
+	if autoStartCache.valid && autoStartCache.taskName == taskName && now.Before(autoStartCache.expiresAt) {
+		cached := autoStartCache.status
+		autoStartCache.mu.Unlock()
+		return cached
+	}
+	autoStartCache.mu.Unlock()
+
+	status := queryAutoStartStatus(ctx, taskName)
+	autoStartCache.mu.Lock()
+	autoStartCache.taskName = taskName
+	autoStartCache.status = status
+	autoStartCache.expiresAt = time.Now().Add(autoStartCacheTTL)
+	autoStartCache.valid = true
+	autoStartCache.mu.Unlock()
+	return status
+}
+
+func invalidateAutoStartCache() {
+	autoStartCache.mu.Lock()
+	autoStartCache.valid = false
+	autoStartCache.expiresAt = time.Time{}
+	autoStartCache.status = api.AntigravityAutoStartStatus{}
+	autoStartCache.mu.Unlock()
+}
 
 type systemPrefs struct {
 	AutoUpdateEnabled *bool `json:"autoUpdateEnabled,omitempty"`
@@ -45,18 +85,41 @@ func loadSystemPrefs(path string) systemPrefs {
 }
 
 func saveSystemPrefs(path string, prefs systemPrefs) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
 	raw, err := json.MarshalIndent(prefs, "", "  ")
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+	tmpFile, err := os.CreateTemp(dir, ".system-prefs-*.tmp")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	tmpName := tmpFile.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpName)
+		}
+	}()
+	if _, err := tmpFile.Write(raw); err != nil {
+		_ = tmpFile.Close()
+		return err
+	}
+	if err := tmpFile.Chmod(0o600); err != nil {
+		_ = tmpFile.Close()
+		return err
+	}
+	if err := tmpFile.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
 }
 
 func switcherAdminURL() string {
@@ -80,12 +143,15 @@ type switcherStatusResponse struct {
 func (c *antigravityController) systemStatus(ctx context.Context) api.AntigravitySystemStatus {
 	return api.AntigravitySystemStatus{
 		AutoUpdate: c.autoUpdateStatus(ctx),
-		AutoStart:  queryAutoStartStatus(ctx, defaultStartupTaskName),
+		AutoStart:  getCachedAutoStartStatus(ctx, defaultStartupTaskName),
 	}
 }
 
 func (c *antigravityController) autoUpdateStatus(ctx context.Context) api.AntigravityAutoUpdateStatus {
-	prefs := loadSystemPrefs(systemPrefsPath(c.mitmCfg.Dir))
+	c.mu.Lock()
+	mitmDir := c.mitmCfg.Dir
+	c.mu.Unlock()
+	prefs := loadSystemPrefs(systemPrefsPath(mitmDir))
 	enabledPref := true
 	if prefs.AutoUpdateEnabled != nil {
 		enabledPref = *prefs.AutoUpdateEnabled
@@ -140,14 +206,24 @@ func (c *antigravityController) SetAutoUpdate(ctx context.Context, enabled bool)
 	reqCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, switcherAdminURL()+"/auto-update", bytes.NewReader(payload))
+	var switcherErr string
 	if err == nil {
 		req.Header.Set("Content-Type", "application/json")
-		if resp, doErr := http.DefaultClient.Do(req); doErr == nil {
-			_ = resp.Body.Close()
+		resp, doErr := http.DefaultClient.Do(req)
+		if doErr == nil {
+			defer resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+				switcherErr = fmt.Sprintf("switcher rejected auto-update (%d): %s", resp.StatusCode, strings.TrimSpace(string(body)))
+			}
 		}
 	}
 	status := c.autoUpdateStatus(ctx)
-	status.Enabled = enabled
+	if switcherErr != "" {
+		status.LastError = switcherErr
+	} else if !status.Supported {
+		status.Enabled = enabled
+	}
 	return status, nil
 }
 
@@ -171,5 +247,8 @@ func (c *antigravityController) TriggerDeploy(ctx context.Context) (api.Antigrav
 }
 
 func (c *antigravityController) SetAutoStart(ctx context.Context, enabled bool) (api.AntigravityAutoStartStatus, error) {
-	return setAutoStartStatus(ctx, defaultStartupTaskName, enabled)
+	invalidateAutoStartCache()
+	status, err := setAutoStartStatus(ctx, defaultStartupTaskName, enabled)
+	invalidateAutoStartCache()
+	return status, err
 }

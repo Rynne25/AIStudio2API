@@ -1,15 +1,15 @@
-/* 运行设置面板内各页面共用的分组、卡片与设置项 */
+/* 运行设置面板内各页面共用的分组、Obsidian Aurora 玻璃卡片与设置项 */
 .ms-run-settings .field-group:not(:empty):has(~ .field-group:not(:empty)) {
-  margin-bottom: 8px;
-  padding-bottom: 8px;
+  margin-bottom: 10px;
+  padding-bottom: 10px;
   border-bottom: 1px solid var(--color-v3-outline-var);
 }
 
 .ms-run-settings .settings-card {
   display: block;
   width: 100%;
-  padding: 8px 12px;
-  border: none;
+  padding: 10px 12px;
+  border: 1px solid var(--color-v3-outline-var);
   border-radius: 12px;
   background: var(--color-v3-surface-container);
   box-shadow: var(--shadow-v3-card);
@@ -17,19 +17,28 @@
   cursor: pointer;
   font-weight: 500;
   text-align: start;
-  transition: box-shadow 0.2s ease;
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  transition:
+    box-shadow 0.2s cubic-bezier(0.2, 0, 0, 1),
+    border-color 0.2s cubic-bezier(0.2, 0, 0, 1),
+    background-color 0.2s cubic-bezier(0.2, 0, 0, 1),
+    transform 0.16s cubic-bezier(0.2, 0, 0, 1);
 }
 
 .ms-run-settings .settings-card:hover {
+  border-color: rgba(129, 140, 248, 0.4);
+  background: rgba(26, 32, 58, 0.72);
   box-shadow: var(--shadow-v3-card-hover);
+  transform: translateY(-1px);
 }
 
 .ms-run-settings .settings-card .title {
   display: block;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
   color: var(--color-v3-text);
   font-size: 14px;
-  font-weight: 400;
+  font-weight: 500;
   line-height: 21px;
 }
 
@@ -49,7 +58,7 @@
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  gap: 4px;
+  gap: 6px;
   margin-bottom: 8px;
 }
 
@@ -63,13 +72,14 @@
 
 .ms-run-settings .item-description-title {
   margin: 4px 0 0;
+  color: var(--color-v3-text);
   font-size: 14px;
-  font-weight: 400;
+  font-weight: 500;
   line-height: 21px;
 }
 
 .ms-run-settings .ms-slider {
-  --ms-input-width: 48px;
+  --ms-input-width: 52px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -86,21 +96,30 @@
   justify-content: space-between;
   width: 100%;
   margin: 8px 0;
-  padding: 0;
+  padding: 4px 6px;
   border: 0;
+  border-radius: 8px;
   background: none;
   color: inherit;
   cursor: pointer;
+  transition: background-color 0.16s ease;
+}
+
+.ms-run-settings .settings-group-header:hover {
+  background: var(--color-v3-hover);
 }
 
 .ms-run-settings .group-title {
   color: var(--color-v3-text-var);
   font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
   line-height: 18px;
 }
 
 .ms-run-settings .expand-icon {
-  margin-right: 6px;
+  margin-right: 4px;
+  color: var(--color-v3-text-var);
 }
 
 /* 分组内容区的首个开关行与分组标题相距 12 px */

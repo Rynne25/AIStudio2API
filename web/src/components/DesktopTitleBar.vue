@@ -25,7 +25,7 @@ onUnmounted(() => window.removeEventListener('resize', updateMaximised))
 <template>
   <header
     data-wails-region="caption"
-    class="desktop-drag flex h-[36px] shrink-0 items-center border-b border-line bg-panel select-none"
+    class="desktop-drag glass-sidebar flex h-[36px] shrink-0 items-center border-r-0 border-b border-line select-none"
     @dblclick="mac || sendDesktop('toggle-maximise')"
   >
     <div v-if="!mac" class="desktop-no-drag ml-auto flex h-full">

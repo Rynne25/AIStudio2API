@@ -20,7 +20,7 @@ const label = computed(() =>
       v-if="camoufox.preparing"
       key="preparing"
       role="status"
-      class="pointer-events-auto w-full rounded border border-blue-500/50 bg-panel px-4 py-3 text-sm text-blue-200 shadow-xl sm:w-96"
+      class="glass-popover pointer-events-auto w-full rounded-xl border-blue-500/45 px-4 py-3 text-sm text-blue-200 shadow-xl sm:w-96"
     >
       <div class="flex h-5 items-center justify-between gap-x-4">
         <span v-tooltip.overflow="label" class="min-w-0 truncate whitespace-nowrap">{{
@@ -39,14 +39,14 @@ const label = computed(() =>
       v-else-if="camoufox.error"
       key="error"
       role="alert"
-      class="pointer-events-auto flex w-full max-w-full items-start gap-3 rounded border border-red-500/50 bg-panel px-4 py-3 text-sm text-red-300 shadow-xl sm:w-96"
+      class="glass-popover pointer-events-auto flex w-full max-w-full items-start gap-3 rounded-xl border-red-500/45 px-4 py-3 text-sm text-red-300 shadow-xl sm:w-96"
     >
       <p class="min-w-0 flex-1 break-words">
         {{ t('camoufox.failed').replace('{reason}', logText(camoufox.error)) }}
       </p>
       <button
         type="button"
-        class="shrink-0 rounded border border-red-500/40 px-3 py-1 text-xs font-medium text-red-200 transition hover:bg-red-500/20"
+        class="shrink-0 rounded-lg border border-red-500/40 px-3 py-1 text-xs font-medium text-red-200 transition hover:bg-red-500/20"
         @click="emit('retry')"
       >
         {{ t('camoufox.retry') }}

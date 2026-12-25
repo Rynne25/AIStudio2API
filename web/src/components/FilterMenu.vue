@@ -69,7 +69,7 @@ function toggle(value: string, checked: boolean): void {
         align="start"
         :side-offset="6"
         :collision-padding="12"
-        class="ui-popover z-[80] w-80 max-w-[var(--reka-popover-content-available-width)] min-w-[var(--reka-popover-trigger-width)] rounded-lg border border-line bg-panel p-2 shadow-xl shadow-black/40"
+        class="ui-popover glass-popover z-[80] w-80 max-w-[var(--reka-popover-content-available-width)] min-w-[var(--reka-popover-trigger-width)] rounded-xl p-2"
       >
         <label class="relative mb-2 block">
           <span class="sr-only">{{ searchLabel }}</span>

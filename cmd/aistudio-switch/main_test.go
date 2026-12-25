@@ -178,3 +178,78 @@ func TestSwitcherRefusesUnhealthyTarget(t *testing.T) {
 		t.Fatalf("expected active slot to remain a, got %s", sw.activeSlot().id)
 	}
 }
+
+func TestAdminAutoUpdateToggleAndErrors(t *testing.T) {
+	aHTTP, stopA := startHealthServer(t, http.StatusOK)
+	defer stopA()
+	bHTTP, stopB := startHealthServer(t, http.StatusOK)
+	defer stopB()
+	aTLS, stopATLS := startEchoServer(t, "A")
+	defer stopATLS()
+	bTLS, stopBTLS := startEchoServer(t, "B")
+	defer stopBTLS()
+
+	sw, err := newSwitcher(aHTTP, aTLS, bHTTP, bTLS, slotA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminNoDeployer := httptest.NewServer(sw.adminHandler())
+	defer adminNoDeployer.Close()
+
+	// Without deployer configured, /auto-update and /deploy return 400.
+	resp, err := http.Post(adminNoDeployer.URL+"/auto-update", "application/json", strings.NewReader(`{"enabled":false}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 without deployer, got %d", resp.StatusCode)
+	}
+
+	sw.deployer = newAutoDeployer(sw, t.TempDir(), "watch.exe")
+	admin := httptest.NewServer(sw.adminHandler())
+	defer admin.Close()
+
+	// Invalid JSON returns 400.
+	resp, err = http.Post(admin.URL+"/auto-update", "application/json", strings.NewReader(`{invalid`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid json, got %d", resp.StatusCode)
+	}
+
+	// Toggle false -> status reflects enabled=false.
+	resp, err = http.Post(admin.URL+"/auto-update", "application/json", strings.NewReader(`{"enabled":false}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 toggling false, got %d", resp.StatusCode)
+	}
+	var snap statusSnapshot
+	if err := json.NewDecoder(resp.Body).Decode(&snap); err != nil {
+		t.Fatal(err)
+	}
+	if snap.AutoDeploy == nil || snap.AutoDeploy.Enabled {
+		t.Fatalf("expected autoDeploy.enabled=false, got %+v", snap.AutoDeploy)
+	}
+
+	// Toggle true -> status reflects enabled=true.
+	resp2, err := http.Post(admin.URL+"/auto-update", "application/json", strings.NewReader(`{"enabled":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp2.Body.Close()
+	if resp2.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 toggling true, got %d", resp2.StatusCode)
+	}
+	if err := json.NewDecoder(resp2.Body).Decode(&snap); err != nil {
+		t.Fatal(err)
+	}
+	if snap.AutoDeploy == nil || !snap.AutoDeploy.Enabled {
+		t.Fatalf("expected autoDeploy.enabled=true, got %+v", snap.AutoDeploy)
+	}
+}

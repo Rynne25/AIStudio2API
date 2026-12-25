@@ -298,7 +298,7 @@ async function confirmBulkClear(): Promise<void> {
     class="flex min-h-0 flex-1 flex-col overflow-auto max-md:[scrollbar-gutter:stable] md:overflow-hidden"
   >
     <header
-      class="page-x flex flex-wrap items-center gap-3 border-b border-line py-4 md:overflow-hidden md:[scrollbar-gutter:stable]"
+      class="aurora-enter page-x flex flex-wrap items-center gap-3 border-b border-line py-4 md:overflow-hidden md:[scrollbar-gutter:stable]"
     >
       <div class="min-w-0 flex-1 basis-56">
         <h2 class="text-xl font-semibold text-white">{{ t('section.requests.title') }}</h2>
@@ -331,7 +331,7 @@ async function confirmBulkClear(): Promise<void> {
       class="page-x grid min-h-0 flex-1 gap-4 py-4 max-md:shrink-0 max-md:basis-auto md:grid-rows-[minmax(0,3fr)_minmax(0,2fr)] md:overflow-hidden md:py-8 md:[scrollbar-gutter:stable] lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:grid-rows-1"
     >
       <article
-        class="flex min-h-0 flex-col overflow-hidden rounded-lg border border-line bg-panel max-md:max-h-[70vh]"
+        class="aurora-enter flex min-h-0 flex-col overflow-hidden rounded-xl border border-line bg-panel backdrop-blur-xl max-md:max-h-[70vh]"
       >
         <div class="flex items-start gap-2 border-b border-line px-4 py-3">
           <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
@@ -438,13 +438,16 @@ async function confirmBulkClear(): Promise<void> {
       </article>
 
       <article
-        class="flex min-h-0 flex-col overflow-hidden rounded-lg border border-line bg-panel max-md:max-h-[70vh]"
+        class="aurora-enter flex min-h-0 flex-col overflow-hidden rounded-xl border border-line bg-panel backdrop-blur-xl max-md:max-h-[70vh]"
       >
-        <div
-          class="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3"
-        >
-          <h3 class="text-sm font-semibold text-gray-200">{{ t('requests.history') }}</h3>
-          <span class="text-xs text-green-400"> {{ t('requests.live') }}: {{ activeCount }} </span>
+      <div
+        class="aurora-enter flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3"
+      >
+        <h3 class="text-sm font-semibold text-gray-200">{{ t('requests.history') }}</h3>
+        <span class="inline-flex items-center gap-1.5 text-xs text-cyan-300">
+          <span class="status-dot-live h-1.5 w-1.5 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]"></span>
+          {{ t('requests.live') }}: {{ activeCount }}
+        </span>
           <UiSelect
             v-model="requestModel"
             :aria-label="t('requests.filterModel')"

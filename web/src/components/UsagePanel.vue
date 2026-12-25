@@ -247,13 +247,13 @@ const kpis = computed(() => {
         {
           label: t('usage.failed'),
           value: integer(totals.failed),
-          tone: totals.failed > 0 ? 'text-red-400' : undefined,
+          tone: totals.failed > 0 ? 'text-rose-400' : undefined,
         },
         { label: t('usage.canceled'), value: integer(totals.canceled) },
       ],
       delta: delta(relative(totals.requests, previous.requests), (item) => percent(item), 'none'),
       spark: buckets.map((bucket) => bucket.requests),
-      color: '#60a5fa',
+      color: '#38bdf8',
     },
     {
       label: t('usage.successRate'),
@@ -265,12 +265,12 @@ const kpis = computed(() => {
         {
           label: t('usage.rateLimitedShort'),
           value: integer(totals.rate_limited),
-          tone: totals.rate_limited > 0 ? 'text-yellow-400' : undefined,
+          tone: totals.rate_limited > 0 ? 'text-amber-300' : undefined,
         },
         {
           label: t('usage.otherErrors'),
           value: integer(otherErrors),
-          tone: otherErrors > 0 ? 'text-red-400' : undefined,
+          tone: otherErrors > 0 ? 'text-rose-400' : undefined,
         },
       ],
       delta: delta(
@@ -282,7 +282,7 @@ const kpis = computed(() => {
         const item = successRate(bucket)
         return item === null ? null : item * 100
       }),
-      color: '#22c55e',
+      color: '#22d3ee',
       tone: rateTone(rate),
     },
     {
@@ -302,7 +302,7 @@ const kpis = computed(() => {
         'none',
       ),
       spark: buckets.map((bucket) => bucket.total_tokens),
-      color: '#2dd4bf',
+      color: '#818cf8',
     },
     {
       label: t('usage.throughput'),
@@ -315,7 +315,7 @@ const kpis = computed(() => {
         { label: 'TPM', value: compact(recent.tokens / recent.minutes) },
       ],
       spark: buckets.map((bucket) => bucket.requests),
-      color: '#f59e0b',
+      color: '#fbbf24',
     },
     {
       label: t('usage.cost'),
@@ -344,7 +344,7 @@ const kpis = computed(() => {
       ],
       delta: delta(relative(value.cost, value.previous_cost), (item) => percent(item), 'none'),
       spark: buckets.map((bucket) => bucket.cost),
-      color: '#34d399',
+      color: '#f472b6',
     },
     {
       label: `${t('usage.firstEvent')} P50`,
@@ -375,12 +375,18 @@ const statusOptions = computed(() =>
 
 <template>
   <section class="relative flex min-h-0 flex-1 flex-col overflow-auto [scrollbar-gutter:stable]">
-    <header class="page-x flex flex-wrap items-center gap-3 border-b border-line py-4">
+    <header class="page-x relative flex flex-wrap items-center gap-4 border-b border-indigo-200/15 bg-[linear-gradient(125deg,rgba(99,102,241,0.12)_0%,rgba(14,18,36,0.72)_45%,rgba(34,211,238,0.08)_100%)] py-5 backdrop-blur-xl">
       <div class="min-w-0 flex-1">
-        <h2 class="text-xl font-semibold text-white">{{ t('usage.title') }}</h2>
-        <p class="mt-1 text-sm text-gray-500">{{ t('usage.description') }}</p>
+        <div class="flex items-center gap-2.5">
+          <span
+            class="h-2 w-2 rounded-full bg-gradient-to-tr from-indigo-400 to-cyan-300 shadow-[0_0_12px_rgba(34,211,238,0.75)]"
+            aria-hidden="true"
+          ></span>
+          <h2 class="text-xl font-semibold tracking-tight text-slate-50">{{ t('usage.title') }}</h2>
+        </div>
+        <p class="mt-1 text-sm text-slate-400">{{ t('usage.description') }}</p>
       </div>
-      <div class="flex h-10 items-stretch rounded border border-line text-sm">
+      <div class="flex h-10 items-stretch rounded-xl border border-indigo-200/20 bg-[rgba(13,17,34,0.82)] text-sm shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-md">
         <RefreshButton
           :loading="loading"
           :live="live"
@@ -392,7 +398,7 @@ const statusOptions = computed(() =>
           v-if="live"
           :model-value="autoRefresh"
           :aria-label="t('usage.autoRefresh')"
-          class="w-max rounded-r border-l border-line px-3 text-gray-200 hover:bg-raised"
+          class="w-max rounded-r-xl border-l border-indigo-200/15 px-3 text-slate-200 transition-colors hover:bg-indigo-400/10"
           @update:model-value="autoRefresh = Number($event)"
         >
           <option v-for="choice in refreshChoices" :key="choice" :value="choice">
@@ -403,12 +409,12 @@ const statusOptions = computed(() =>
     </header>
 
     <div
-      class="page-x sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-line bg-canvas/95 py-2.5 backdrop-blur"
+      class="page-x sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-indigo-200/15 bg-[rgba(9,12,24,0.92)] py-2.5 shadow-[0_8px_24px_-12px_rgba(2,4,12,0.8)] backdrop-blur-xl"
       role="toolbar"
       :aria-label="t('usage.filters')"
     >
       <RangePicker :range="state.range" :resolved="resolved" @apply="applyRange" />
-      <span class="mx-1 hidden h-5 w-px bg-line sm:block" aria-hidden="true"></span>
+      <span class="mx-1 hidden h-5 w-px bg-indigo-200/15 sm:block" aria-hidden="true"></span>
       <FilterMenu
         v-for="dimension in shownDimensions"
         :key="dimension"
@@ -424,7 +430,7 @@ const statusOptions = computed(() =>
       <button
         v-if="hasFilters"
         type="button"
-        class="rounded-md px-2 py-1.5 text-xs text-gray-400 hover:bg-raised hover:text-white"
+        class="rounded-xl border border-transparent px-2.5 py-1.5 text-xs text-slate-400 transition-colors hover:border-indigo-200/20 hover:bg-white/[0.06] hover:text-white"
         @click="clearFilters"
       >
         {{ t('usage.filtersClear') }}
@@ -437,9 +443,9 @@ const statusOptions = computed(() =>
       <span
         v-for="chip in activeChips"
         :key="`${chip.dimension}:${chip.value}`"
-        class="flex max-w-full items-center gap-1 rounded-md border border-blue-500/40 bg-blue-600/10 py-0.5 pr-1 pl-2.5 text-xs text-blue-200"
+        class="flex max-w-full items-center gap-1 rounded-full border border-indigo-400/35 bg-indigo-500/15 py-0.5 pr-1 pl-2.5 text-xs text-indigo-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-sm"
       >
-        <span class="shrink-0 text-blue-300/70">{{ t(`usage.dimension.${chip.dimension}`) }}:</span>
+        <span class="shrink-0 text-cyan-300/80">{{ t(`usage.dimension.${chip.dimension}`) }}:</span>
         <span
           v-tooltip.overflow="dimensionLabel(chip.dimension, chip.value)"
           class="min-w-0 truncate"
@@ -447,7 +453,7 @@ const statusOptions = computed(() =>
         >
         <button
           type="button"
-          class="shrink-0 rounded-sm p-0.5 hover:bg-blue-500/20"
+          class="shrink-0 rounded-full p-0.5 transition-colors hover:bg-indigo-400/25 hover:text-white"
           :aria-label="`${t('common.close')} ${dimensionLabel(chip.dimension, chip.value)}`"
           @click="
             setFilter(
@@ -461,17 +467,17 @@ const statusOptions = computed(() =>
       </span>
     </div>
 
-    <div class="@container page-x space-y-4 py-4 md:py-8">
+    <div class="@container page-x space-y-5 py-4 md:py-7">
       <div
         v-if="error && status !== 'error'"
-        class="flex items-center gap-3 rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-300"
+        class="flex items-center gap-3 rounded-2xl border border-rose-400/35 bg-rose-500/10 px-4 py-3 text-sm text-rose-200 backdrop-blur-md"
         role="alert"
       >
-        <UiIcon name="warning" :size="16" />
+        <UiIcon name="warning" :size="16" class="text-rose-300" />
         <span class="flex-1">{{ error }}</span>
         <button
           type="button"
-          class="rounded-md border border-red-500/40 px-3 py-1 text-xs hover:bg-red-500/10"
+          class="rounded-xl border border-rose-400/40 px-3 py-1 text-xs transition-colors hover:bg-rose-500/20"
           @click="load()"
         >
           {{ t('usage.retry') }}
@@ -483,22 +489,29 @@ const statusOptions = computed(() =>
           class="grid grid-cols-1 gap-3 @min-[37rem]:grid-cols-2 @min-[56rem]:grid-cols-3 @min-[110rem]:grid-cols-6"
           aria-hidden="true"
         >
-          <div v-for="index in 6" :key="index" class="h-32 animate-pulse rounded-lg bg-panel"></div>
+          <div
+            v-for="index in 6"
+            :key="index"
+            class="h-36 animate-pulse rounded-2xl border border-indigo-200/10 bg-[rgba(15,19,38,0.55)]"
+          ></div>
         </div>
-        <div class="h-80 animate-pulse rounded-lg bg-panel" aria-hidden="true"></div>
+        <div
+          class="h-80 animate-pulse rounded-2xl border border-indigo-200/10 bg-[rgba(15,19,38,0.55)]"
+          aria-hidden="true"
+        ></div>
         <p class="sr-only" role="status">{{ t('common.loading') }}</p>
       </template>
 
       <div
         v-else-if="status === 'error'"
-        class="flex flex-col items-center gap-3 rounded-lg border border-red-500/40 bg-red-500/5 px-6 py-16 text-center"
+        class="flex flex-col items-center gap-3 rounded-2xl border border-rose-400/35 bg-rose-500/10 px-6 py-16 text-center backdrop-blur-xl"
         role="alert"
       >
-        <UiIcon name="warning" :size="28" class="text-red-400" />
-        <p class="text-sm text-red-300">{{ error }}</p>
+        <UiIcon name="warning" :size="28" class="text-rose-300" />
+        <p class="text-sm text-rose-200">{{ error }}</p>
         <button
           type="button"
-          class="rounded-md border border-red-500/40 px-3 py-1 text-xs text-red-200 hover:bg-red-500/10"
+          class="rounded-xl border border-rose-400/40 px-3.5 py-1.5 text-xs text-rose-100 transition-colors hover:bg-rose-500/20"
           @click="load()"
         >
           {{ t('usage.retry') }}
@@ -507,25 +520,25 @@ const statusOptions = computed(() =>
 
       <template v-else-if="report !== null">
         <div
-          class="space-y-4 transition-opacity duration-150"
-          :class="{ 'opacity-50': loading }"
+          class="space-y-5 transition-opacity duration-200"
+          :class="{ 'opacity-60': loading }"
           :aria-busy="loading"
         >
           <div
             v-if="report.totals.requests === 0"
-            class="flex flex-col items-center justify-center rounded-lg border border-dashed border-line px-6 py-20 text-center"
+            class="flex flex-col items-center justify-center rounded-2xl border border-dashed border-indigo-200/20 bg-[rgba(15,19,38,0.5)] px-6 py-20 text-center backdrop-blur-xl"
           >
-            <UiIcon name="empty" :size="40" class="mb-3 text-gray-600" />
-            <p class="text-sm font-medium text-gray-300">
+            <UiIcon name="empty" :size="40" class="mb-3 text-slate-600" />
+            <p class="text-sm font-medium text-slate-200">
               {{ hasFilters ? t('usage.emptyFiltered') : t('usage.empty') }}
             </p>
-            <p class="mt-1 max-w-md text-xs text-gray-500">
+            <p class="mt-1 max-w-md text-xs text-slate-400">
               {{ hasFilters ? t('usage.emptyFilteredHelp') : t('usage.emptyHelp') }}
             </p>
             <button
               v-if="hasFilters"
               type="button"
-              class="mt-4 rounded-md border border-line px-3 py-1.5 text-xs text-gray-300 hover:bg-raised"
+              class="mt-4 rounded-xl border border-indigo-200/20 bg-white/[0.05] px-3.5 py-1.5 text-xs text-slate-200 transition-colors hover:bg-indigo-400/15 hover:text-white"
               @click="clearFilters"
             >
               {{ t('usage.filtersClear') }}

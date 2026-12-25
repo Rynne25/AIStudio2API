@@ -85,7 +85,10 @@ const overhang = (key: TranslationKey) => (t(key).endsWith('）') ? '-mr-1.5' : 
 
 <template>
   <div class="max-h-[min(35rem,66vh)] overflow-y-auto [scrollbar-gutter:stable]">
-    <div :class="gridClass" class="sticky top-0 z-10 bg-panel py-2 text-xs text-gray-500">
+    <div
+      :class="gridClass"
+      class="sticky top-0 z-10 border-b border-indigo-200/15 bg-[rgba(11,14,28,0.92)] py-2.5 text-[11px] font-medium tracking-wider text-slate-400 uppercase backdrop-blur-xl"
+    >
       <span class="pl-5.5 @max-4xl:pl-0">{{
         t(view === 'model' ? 'quota.model' : 'quota.account')
       }}</span>
@@ -102,42 +105,42 @@ const overhang = (key: TranslationKey) => (t(key).endsWith('）') ? '-mr-1.5' : 
       }}</span>
       <span class="text-right @max-4xl:hidden">{{ t('quota.state') }}</span>
     </div>
-    <ul class="divide-y divide-line/60 border-t border-line/60">
+    <ul class="divide-y divide-indigo-200/10">
       <li v-for="{ row, expandable: more } in lines" :key="row.id">
         <button
           type="button"
-          :class="[gridClass, open.has(row.id) ? 'bg-raised/30' : '']"
-          class="min-h-13 py-2 enabled:hover:bg-raised/40 disabled:cursor-default!"
+          :class="[gridClass, open.has(row.id) ? 'bg-indigo-500/[0.08]' : '']"
+          class="min-h-13 py-2.5 transition-colors duration-150 enabled:hover:bg-white/[0.045] disabled:cursor-default!"
           :disabled="!more"
           :aria-expanded="open.has(row.id)"
           @click="toggle(row.id)"
         >
           <span class="flex min-w-0 items-center gap-1.5">
-            <span class="flex size-4 shrink-0 items-center justify-center text-gray-500">
+            <span class="flex size-4 shrink-0 items-center justify-center text-slate-400">
               <DisclosureChevron v-if="more" :open="open.has(row.id)"
                 ><UiIcon name="chevronRight" :size="12"
               /></DisclosureChevron>
             </span>
-            <span v-tooltip.overflow="row.name" class="truncate text-sm text-gray-200">{{
+            <span v-tooltip.overflow="row.name" class="truncate text-sm font-medium text-slate-100">{{
               row.name
             }}</span>
           </span>
           <QuotaBar :row="row" class="@max-4xl:order-3 @max-4xl:pl-5.5" />
           <span
             v-tooltip="usedTip(row)"
-            class="text-right text-sm text-gray-200 tabular-nums @max-4xl:hidden"
+            class="text-right font-mono text-sm text-slate-200 tabular-nums @max-4xl:hidden"
             >{{ integer(row.requests) }}</span
           >
-          <span class="text-right text-sm tabular-nums">
+          <span class="text-right font-mono text-sm tabular-nums">
             <span
               v-if="view === 'model'"
               v-tooltip="leftTip(row)"
-              :class="row.remaining === null ? 'text-gray-500' : 'text-gray-200'"
+              :class="row.remaining === null ? 'text-slate-500' : 'text-cyan-200'"
               >{{ left(row) }}</span
             >
           </span>
           <span
-            class="text-right text-xs whitespace-nowrap text-gray-200 tabular-nums @max-4xl:order-4"
+            class="text-right text-xs whitespace-nowrap text-slate-300 tabular-nums @max-4xl:order-4"
             >{{ state(row) }}</span
           >
         </button>
@@ -146,7 +149,7 @@ const overhang = (key: TranslationKey) => (t(key).endsWith('）') ? '-mr-1.5' : 
         </UiCollapse>
       </li>
     </ul>
-    <p v-if="lines.length === 0" class="px-4 py-5 text-center text-xs text-gray-500">
+    <p v-if="lines.length === 0" class="px-4 py-6 text-center text-xs text-slate-400">
       {{ t('quota.idle') }}
     </p>
   </div>

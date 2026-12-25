@@ -75,9 +75,9 @@ const theme = computed(() => {
   return {
     axis: '#94a3b8',
     grid: 'rgba(199, 210, 254, 0.08)',
-    line: 'rgba(199, 210, 254, 0.16)',
-    surface: 'rgba(16, 19, 36, 0.92)',
-    text: '#e2e8f0',
+    line: 'rgba(199, 210, 254, 0.22)',
+    surface: 'rgba(10, 13, 26, 0.96)',
+    text: '#f1f5f9',
   }
 })
 
@@ -190,17 +190,17 @@ const outcomesSpec = computed<ChartSpec>(() => {
     series: [
       bar(
         t('usage.succeeded'),
-        '#22c55e',
+        '#22d3ee',
         buckets.map((item) => item.succeeded),
       ),
       bar(
         t('usage.rateLimited'),
-        '#f59e0b',
+        '#fbbf24',
         buckets.map((item) => item.rate_limited),
       ),
       bar(
         t('usage.otherErrors'),
-        '#ef4444',
+        '#fb7185',
         buckets.map((item) => item.failed - item.rate_limited),
       ),
       bar(
@@ -212,7 +212,7 @@ const outcomesSpec = computed<ChartSpec>(() => {
         name: rateName,
         type: 'line',
         yAxisIndex: 1,
-        color: '#60a5fa',
+        color: '#818cf8',
         data: rates,
       },
     ],
@@ -275,27 +275,27 @@ const latencySpec = computed<ChartSpec>(() => {
     series: [
       line(
         `${t('usage.duration')} P50`,
-        '#60a5fa',
+        '#38bdf8',
         buckets.map((item) => zeroToNull(item.duration.p50_ms)),
       ),
       {
         ...line(
           `${t('usage.duration')} P95`,
-          '#a78bfa',
+          '#818cf8',
           buckets.map((item) => zeroToNull(item.duration.p95_ms)),
         ),
         markLine:
           totals.duration.p95_ms > 0
             ? {
                 value: Math.round(totals.duration.p95_ms),
-                color: '#a78bfa',
+                color: '#818cf8',
                 label: `P95\n${duration(totals.duration.p95_ms)}`,
               }
             : undefined,
       },
       line(
         `${t('usage.firstEvent')} P95`,
-        '#34d399',
+        '#f472b6',
         buckets.map((item) => zeroToNull(item.first_event.p95_ms)),
       ),
     ],
@@ -305,16 +305,17 @@ const latencySpec = computed<ChartSpec>(() => {
 
 <template>
   <div ref="root" class="grid grid-cols-1 gap-4 xl:grid-cols-2">
-    <figure class="min-w-0 rounded-lg border border-line bg-panel p-4 xl:col-span-2">
-      <div class="mb-2 flex flex-wrap items-center gap-2">
-        <figcaption class="mr-auto">
-          <span class="text-sm font-semibold text-gray-200">{{ t('usage.chartTraffic') }}</span>
-          <span class="ml-2 text-xs text-gray-500">{{ t('usage.chartTrafficHelp') }}</span>
+    <figure class="min-w-0 rounded-2xl border border-indigo-200/15 bg-[rgba(15,19,38,0.68)] p-4 shadow-[0_8px_32px_-8px_rgba(3,5,15,0.65),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-xl xl:col-span-2">
+      <div class="mb-3 flex flex-wrap items-center gap-2">
+        <figcaption class="mr-auto flex items-center gap-2">
+          <span class="h-3.5 w-1 rounded-full bg-gradient-to-b from-indigo-400 to-cyan-400" aria-hidden="true"></span>
+          <span class="text-sm font-semibold text-slate-100">{{ t('usage.chartTraffic') }}</span>
+          <span class="ml-1 text-xs text-slate-400">{{ t('usage.chartTrafficHelp') }}</span>
         </figcaption>
         <UiSelect
           :model-value="stack"
           :aria-label="t('usage.stackBy')"
-          class="w-32 rounded-md border border-line bg-canvas px-2 py-1 text-xs text-gray-200"
+          class="w-32 rounded-xl border border-indigo-200/20 bg-[rgba(8,10,22,0.82)] px-2.5 py-1 text-xs text-slate-200 transition-colors hover:border-indigo-300/35"
           @update:model-value="emit('update:stack', $event as UsageDimension)"
         >
           <option v-for="item in props.dimensions" :key="item" :value="item">
@@ -322,7 +323,7 @@ const latencySpec = computed<ChartSpec>(() => {
           </option>
         </UiSelect>
         <div
-          class="inline-flex rounded-md border border-line bg-canvas p-0.5"
+          class="inline-flex rounded-xl border border-indigo-200/15 bg-[rgba(8,10,22,0.75)] p-0.5"
           role="radiogroup"
           :aria-label="t('usage.chartTraffic')"
         >
@@ -332,8 +333,12 @@ const latencySpec = computed<ChartSpec>(() => {
             type="button"
             role="radio"
             :aria-checked="metric === item"
-            class="rounded px-2.5 py-0.5 text-xs transition-colors"
-            :class="metric === item ? 'bg-raised text-white' : 'text-gray-400 hover:text-gray-200'"
+            class="rounded-lg px-2.5 py-1 text-xs font-medium transition-all duration-200"
+            :class="
+              metric === item
+                ? 'bg-gradient-to-r from-indigo-500/35 to-cyan-500/25 text-cyan-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.12)] ring-1 ring-cyan-400/35'
+                : 'text-slate-400 hover:text-slate-200'
+            "
             @click="metric = item"
           >
             {{ t(item === 'requests' ? 'usage.metricRequests' : 'usage.metricTokens') }}
@@ -355,8 +360,9 @@ const latencySpec = computed<ChartSpec>(() => {
         />
       </div>
     </figure>
-    <figure class="flex min-w-0 flex-col rounded-lg border border-line bg-panel p-4">
-      <figcaption class="mb-2 text-sm font-semibold text-gray-200">
+    <figure class="flex min-w-0 flex-col rounded-2xl border border-indigo-200/15 bg-[rgba(15,19,38,0.68)] p-4 shadow-[0_8px_32px_-8px_rgba(3,5,15,0.65),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-xl">
+      <figcaption class="mb-2.5 flex items-center gap-2 text-sm font-semibold text-slate-100">
+        <span class="h-3.5 w-1 rounded-full bg-gradient-to-b from-cyan-400 to-indigo-400" aria-hidden="true"></span>
         {{ t('usage.chartOutcomes') }}
       </figcaption>
       <ChartLegend
@@ -374,39 +380,40 @@ const latencySpec = computed<ChartSpec>(() => {
         />
       </div>
     </figure>
-    <figure class="flex min-w-0 flex-col rounded-lg border border-line bg-panel p-4">
-      <figcaption class="mb-2 text-sm font-semibold text-gray-200">
+    <figure class="flex min-w-0 flex-col rounded-2xl border border-indigo-200/15 bg-[rgba(15,19,38,0.68)] p-4 shadow-[0_8px_32px_-8px_rgba(3,5,15,0.65),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-xl">
+      <figcaption class="mb-2.5 flex items-center gap-2 text-sm font-semibold text-slate-100">
+        <span class="h-3.5 w-1 rounded-full bg-gradient-to-b from-indigo-400 to-pink-400" aria-hidden="true"></span>
         {{ t('usage.chartLatency') }}
       </figcaption>
       <table class="mb-3 w-full text-xs tabular-nums">
-        <thead class="text-gray-500">
+        <thead class="text-slate-400">
           <tr>
-            <th scope="col" class="py-1 pr-2 text-left font-normal">
+            <th scope="col" class="py-1 pr-2 text-left font-medium">
               <span class="sr-only">{{ t('usage.metric') }}</span>
             </th>
             <th
               v-for="column in ['P50', 'P95', 'P99', t('usage.average')]"
               :key="column"
               scope="col"
-              class="py-1 pl-2 text-right font-normal"
+              class="py-1 pl-2 text-right font-medium"
             >
               {{ column }}
             </th>
           </tr>
         </thead>
-        <tbody class="text-gray-300">
-          <tr v-for="row in latencyRows" :key="row.label" class="border-t border-line/60">
-            <th scope="row" class="py-1 pr-2 text-left font-normal text-gray-400">
+        <tbody class="font-mono text-slate-200">
+          <tr v-for="row in latencyRows" :key="row.label" class="border-t border-indigo-200/10">
+            <th scope="row" class="py-1.5 pr-2 text-left font-sans font-normal text-slate-400">
               <span
                 v-tooltip="row.help"
-                class="cursor-help underline decoration-gray-700 decoration-dotted underline-offset-4"
+                class="cursor-help underline decoration-indigo-200/25 decoration-dotted underline-offset-4"
                 >{{ row.label }}</span
               >
             </th>
             <td
               v-for="(value, index) in row.values"
               :key="index"
-              class="py-1 pl-2 text-right whitespace-nowrap"
+              class="py-1.5 pl-2 text-right whitespace-nowrap"
             >
               {{ value === null ? '' : duration(value) }}
             </td>

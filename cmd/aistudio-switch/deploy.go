@@ -216,8 +216,8 @@ func (d *autoDeployer) Deploy(ctx context.Context, sourceExe, sig string) error 
 	d.lastError = ""
 	d.mu.Unlock()
 
-	// Drain old slot asynchronously without dropping active chats.
-	go d.drainAndStop(ctx, active, 120*time.Second)
+	// Drain old slot asynchronously without dropping active chats or aborting when an HTTP /deploy request finishes.
+	go d.drainAndStop(context.WithoutCancel(ctx), active, 120*time.Second)
 	slog.Info("zero-downtime deploy switched", "from", string(active), "to", string(target))
 	return nil
 }

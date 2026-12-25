@@ -231,18 +231,18 @@ export function upstreamRate(upstream: UsageUpstream | undefined): number | null
 }
 
 const palette = [
-  '#60a5fa',
-  '#34d399',
-  '#f59e0b',
-  '#a78bfa',
-  '#f472b6',
   '#22d3ee',
-  '#fb923c',
-  '#a3e635',
+  '#818cf8',
+  '#f472b6',
+  '#38bdf8',
+  '#fbbf24',
+  '#a78bfa',
+  '#fb7185',
+  '#60a5fa',
   '#e879f9',
-  '#2dd4bf',
+  '#c084fc',
 ]
-export const otherColor = '#6b7280'
+export const otherColor = '#64748b'
 
 // assignColors 为一组取值分配颜色，哈希冲突时顺延到未使用的颜色
 export function assignColors(keys: string[]): Map<string, string> {
@@ -275,14 +275,14 @@ export const protocolLabels: Record<string, string> = {
 
 export function latencyTone(milliseconds: number, kind: 'duration' | 'first'): string {
   const [warn, slow] = kind === 'first' ? [10_000, 30_000] : [60_000, 180_000]
-  if (milliseconds >= slow) return 'bg-red-500'
-  if (milliseconds >= warn) return 'bg-yellow-500'
-  return 'bg-green-500'
+  if (milliseconds >= slow) return 'bg-rose-500'
+  if (milliseconds >= warn) return 'bg-amber-400'
+  return 'bg-gradient-to-r from-indigo-400 to-cyan-400'
 }
 
 export function rateTone(rate: number | null): string {
-  if (rate === null) return 'text-gray-500'
-  if (rate >= 0.95) return 'text-green-400'
-  if (rate >= 0.8) return 'text-yellow-400'
-  return 'text-red-400'
+  if (rate === null) return 'text-slate-500'
+  if (rate >= 0.95) return 'text-cyan-300'
+  if (rate >= 0.8) return 'text-amber-300'
+  return 'text-rose-400'
 }

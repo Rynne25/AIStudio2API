@@ -359,7 +359,7 @@ function modelSummary(model: Model): string {
     class="flex min-h-0 flex-1 flex-col overflow-auto max-md:[scrollbar-gutter:stable] md:overflow-hidden"
   >
     <header
-      class="page-x flex flex-wrap items-center gap-3 border-b border-line py-4 md:overflow-hidden md:[scrollbar-gutter:stable]"
+      class="aurora-enter page-x flex flex-wrap items-center gap-3 border-b border-line py-4 md:overflow-hidden md:[scrollbar-gutter:stable]"
     >
       <div class="min-w-0 flex-1">
         <h2 class="text-xl font-semibold text-white">{{ t('section.models.title') }}</h2>
@@ -426,7 +426,7 @@ function modelSummary(model: Model): string {
       </div>
       <div
         v-else-if="filteredModels.length === 0"
-        class="rounded border border-line bg-panel py-10 text-center text-gray-500"
+        class="aurora-enter rounded-xl border border-line bg-panel py-10 text-center text-gray-500 backdrop-blur-xl"
       >
         <p>{{ props.models.length === 0 ? t('models.empty') : t('models.noMatches') }}</p>
         <button
@@ -441,11 +441,11 @@ function modelSummary(model: Model): string {
       <div
         v-else
         ref="listContainer"
-        class="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] rounded-lg border border-line bg-panel max-md:max-h-[70vh] max-md:shrink-0 max-md:basis-auto"
+        class="aurora-enter min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] rounded-xl border border-line bg-panel backdrop-blur-xl max-md:max-h-[70vh] max-md:shrink-0 max-md:basis-auto"
         @scroll.passive="onListScroll"
       >
         <div
-          class="sticky top-0 z-10 hidden items-center gap-3 border-b border-line bg-panel px-4 py-2 text-xs text-gray-500 sm:flex"
+          class="sticky top-0 z-10 hidden items-center gap-3 border-b border-line bg-overlay/90 px-4 py-2 text-xs text-gray-400 backdrop-blur-md sm:flex"
         >
           <span class="min-w-0 flex-1">{{ t('models.model') }}</span>
           <span class="w-40 shrink-0">{{ t('models.channels') }}</span>
@@ -510,7 +510,7 @@ function modelSummary(model: Model): string {
               <span
                 v-for="channel in model.channels ?? []"
                 :key="channel"
-                class="rounded border border-green-900/50 bg-green-900/20 px-1.5 py-0.5 text-xs text-green-300"
+                class="rounded border border-cyan-400/30 bg-cyan-500/12 px-1.5 py-0.5 text-xs text-cyan-300"
               >
                 {{ t(channelLabelKey(channel)) }}
               </span>
@@ -678,7 +678,7 @@ function modelSummary(model: Model): string {
             <span
               v-for="channel in detail.channels"
               :key="channel"
-              class="rounded border border-green-900/50 bg-green-900/20 px-2 py-1 text-xs text-green-300"
+              class="rounded border border-cyan-400/30 bg-cyan-500/12 px-2 py-1 text-xs text-cyan-300"
             >
               {{ t(channelLabelKey(channel)) }}
             </span>
