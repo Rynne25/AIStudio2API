@@ -3,8 +3,9 @@ import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import { FocusScope } from 'reka-ui'
 import { api } from '@/api'
 import { useI18n } from '@/i18n'
-import type { RemoteSyncRole, RemoteSyncStatus } from '@/types'
+import type { RemoteSyncStatus } from '@/types'
 import UiIcon from './UiIcon.vue'
+import UiSwitch from './UiSwitch.vue'
 
 defineOptions({ name: 'RemoteSyncModal' })
 
@@ -23,74 +24,49 @@ const { errorText } = useI18n()
 const status = ref<RemoteSyncStatus | null>(null)
 const loading = ref(false)
 const saving = ref(false)
-const acting = ref<'pull' | 'push' | ''>('')
+const acting = ref<'pull' | ''>('')
 const showPassphrase = ref(false)
 const copiedKey = ref<'topic' | 'pass' | ''>('')
 
 const form = reactive<{
-  role: RemoteSyncRole
+  enabled: boolean
   passphrase: string
   ntfyUrl: string
 }>({
-  role: 'off',
+  enabled: true,
   passphrase: '',
   ntfyUrl: 'https://ntfy.sh',
 })
-
-const roleOptions: Array<{
-  id: RemoteSyncRole
-  title: string
-  subtitle: string
-  badge: string
-}> = [
-  {
-    id: 'off',
-    title: 'Tắt đồng bộ',
-    subtitle: 'Không gửi và không nhận tài khoản qua mạng',
-    badge: 'Mặc định',
-  },
-  {
-    id: 'receiver',
-    title: 'Máy Nhận (1 chiều)',
-    subtitle: 'Chỉ kéo tài khoản mới chưa có cục bộ (giữ nguyên khóa DBSC)',
-    badge: 'SSE + 45s',
-  },
-  {
-    id: 'sender',
-    title: 'Máy Gửi (1 chiều)',
-    subtitle: 'Tự mã hóa AES-256-GCM và đẩy tài khoản mới lên relay ntfy',
-    badge: 'E2EE Push',
-  },
-]
 
 let pollTimer: number | null = null
 let overlayTarget: EventTarget | null = null
 
 const passphraseValid = computed(() => {
-  if (form.role === 'off') return true
+  if (!form.enabled) return true
   const typed = form.passphrase.trim()
   if (typed.length >= 12) return true
   return typed.length === 0 && Boolean(status.value?.passphraseSet)
 })
 
 const activeBadge = computed(() => {
-  if (!status.value || status.value.role === 'off') return { label: 'Đang tắt', tone: 'neutral' }
-  if (status.value.role === 'receiver') {
-    return status.value.connectedSse
-      ? { label: 'SSE Trực tuyến', tone: 'cyan' }
-      : { label: 'Máy Nhận · Đang chờ', tone: 'indigo' }
-  }
-  return { label: 'Máy Gửi · Sẵn sàng', tone: 'cyan' }
+  if (!status.value || !status.value.enabled) return { label: 'Đã tạm dừng', tone: 'neutral' }
+  return status.value.connectedSse
+    ? { label: 'E2EE Trực tuyến (SSE)', tone: 'cyan' }
+    : { label: 'Máy Nhận · Đang chờ', tone: 'indigo' }
 })
 
 async function loadStatus(silent = false): Promise<void> {
   if (!silent) loading.value = true
   try {
     const next = await api.remoteSyncStatus()
+    if (next.hidden || !next.isReceiver) {
+      emit('close')
+      return
+    }
     const firstLoad = status.value === null
     status.value = next
     if (!saving.value && (firstLoad || !silent)) {
-      form.role = next.role
+      form.enabled = next.enabled ?? true
       form.ntfyUrl = next.ntfyUrl || 'https://ntfy.sh'
     }
   } catch (err) {
@@ -125,8 +101,8 @@ async function copyText(text: string, kind: 'topic' | 'pass'): Promise<void> {
   }
 }
 
-async function saveConfig(): Promise<void> {
-  if (!passphraseValid.value) {
+async function saveConfig(clearCustom = false): Promise<void> {
+  if (!clearCustom && !passphraseValid.value) {
     emit('notice', 'Cụm mật khẩu E2EE cần ít nhất 12 ký tự', 'error')
     return
   }
@@ -134,20 +110,29 @@ async function saveConfig(): Promise<void> {
   try {
     const trimmedPass = form.passphrase.trim()
     const updated = await api.updateRemoteSyncConfig({
-      role: form.role,
+      enabled: form.enabled,
       ntfyUrl: form.ntfyUrl.trim() || 'https://ntfy.sh',
-      ...(trimmedPass ? { passphrase: trimmedPass } : {}),
+      ...(clearCustom
+        ? { clearPassphrase: true }
+        : trimmedPass
+          ? { passphrase: trimmedPass }
+          : {}),
     })
     status.value = updated
     form.passphrase = ''
-    form.role = updated.role
-    form.ntfyUrl = updated.ntfyUrl
-    emit('notice', 'Đã lưu cấu hình đồng bộ E2EE', 'success')
+    form.enabled = updated.enabled ?? true
+    form.ntfyUrl = updated.ntfyUrl || 'https://ntfy.sh'
+    emit('notice', clearCustom ? 'Đã khôi phục khóa đồng bộ mặc định' : 'Đã lưu cấu hình đồng bộ E2EE', 'success')
   } catch (err) {
     emit('notice', errorText(err), 'error')
   } finally {
     saving.value = false
   }
+}
+
+async function toggleEnabled(nextEnabled: boolean): Promise<void> {
+  form.enabled = nextEnabled
+  await saveConfig(false)
 }
 
 async function runPullNow(): Promise<void> {
@@ -160,23 +145,6 @@ async function runPullNow(): Promise<void> {
       'notice',
       `Đã kiểm tra relay: nhập ${res.imported} mới, bỏ qua ${res.skipped} trùng, lỗi ${res.errors}`,
       res.errors > 0 && res.imported === 0 ? 'error' : 'success',
-    )
-  } catch (err) {
-    emit('notice', errorText(err), 'error')
-  } finally {
-    acting.value = ''
-  }
-}
-
-async function runPushAll(): Promise<void> {
-  acting.value = 'push'
-  try {
-    const res = await api.pushRemoteSync()
-    await loadStatus(true)
-    emit(
-      'notice',
-      `Đã đẩy ${res.pushed} tài khoản lên relay E2EE (${res.skipped} bỏ qua, ${res.errors} lỗi)`,
-      res.errors > 0 && res.pushed === 0 ? 'error' : 'success',
     )
   } catch (err) {
     emit('notice', errorText(err), 'error')
@@ -285,7 +253,7 @@ onUnmounted(stopPolling)
                 </span>
               </div>
               <p class="mt-1 text-xs text-gray-400">
-                Mã hóa đầu cuối AES-256-GCM qua relay ntfy, tương thích trực tiếp với 9Router.
+                Chỉ hiển thị trên máy chủ này. Mọi máy khác tự động gửi ẩn 1 chiều bằng khóa mặc định không cần cài đặt.
               </p>
             </div>
             <button
@@ -299,43 +267,31 @@ onUnmounted(stopPolling)
           </div>
 
           <div class="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
-            <!-- Strict 1-way role selector -->
-            <div>
-              <span class="mb-2 block text-xs font-medium text-gray-300">
-                Vai trò đồng bộ của máy này (1 chiều nghiêm ngặt)
-              </span>
-              <div class="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Vai trò đồng bộ">
-                <button
-                  v-for="opt in roleOptions"
-                  :key="opt.id"
-                  type="button"
-                  role="radio"
-                  :aria-checked="form.role === opt.id"
-                  class="flex flex-col rounded-lg border p-3 text-left transition"
-                  :class="
-                    form.role === opt.id
-                      ? 'border-cyan-400/50 bg-cyan-500/12 text-white shadow-[0_0_20px_-10px_rgba(34,211,238,0.45)]'
-                      : 'border-line bg-surface/60 text-gray-300 hover:border-white/20 hover:bg-raised/60'
-                  "
-                  @click="form.role = opt.id"
-                >
-                  <div class="flex items-center justify-between gap-1.5">
-                    <span class="text-xs font-semibold">{{ opt.title }}</span>
-                    <span
-                      class="rounded px-1.5 py-0.5 text-[10px] font-medium"
-                      :class="
-                        form.role === opt.id
-                          ? 'bg-cyan-400/20 text-cyan-200'
-                          : 'bg-white/5 text-gray-400'
-                      "
-                    >
-                      {{ opt.badge }}
-                    </span>
-                  </div>
-                  <p class="mt-1.5 text-[11px] leading-relaxed text-gray-400">
-                    {{ opt.subtitle }}
-                  </p>
-                </button>
+            <!-- Master Receiver Status Card -->
+            <div
+              class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-cyan-400/30 bg-cyan-500/10 px-4 py-3"
+            >
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="text-xs font-semibold text-white">
+                    Máy Nhận 1 Chiều (Master Receiver)
+                  </span>
+                  <span class="rounded bg-cyan-400/20 px-1.5 py-0.5 text-[10px] font-medium text-cyan-200">
+                    Luôn bật tự động
+                  </span>
+                </div>
+                <p class="mt-0.5 text-[11px] text-gray-300">
+                  Nhận tài khoản mới qua SSE realtime + quét mỗi 45 giây. Tài khoản đã có cục bộ được bỏ qua để giữ DBSC.
+                </p>
+              </div>
+              <div class="flex items-center gap-2">
+                <UiSwitch
+                  id="remote-sync-enabled-switch"
+                  :model-value="form.enabled"
+                  :disabled="saving"
+                  aria-label="Nhận đồng bộ tự động"
+                  @update:model-value="toggleEnabled"
+                />
               </div>
             </div>
 
@@ -344,21 +300,29 @@ onUnmounted(stopPolling)
               <div class="sm:col-span-2">
                 <div class="mb-1 flex flex-wrap items-center justify-between gap-2">
                   <label for="sync-passphrase" class="text-xs font-medium text-gray-300">
-                    Cụm mật khẩu E2EE (tối thiểu 12 ký tự)
+                    Cụm mật khẩu E2EE (tự dùng khóa chung mặc định khi bỏ trống)
                   </label>
                   <div class="flex items-center gap-2">
                     <span
                       v-if="status?.passphraseSet"
                       class="rounded border border-cyan-400/25 bg-cyan-500/10 px-1.5 py-0.5 text-[10px] font-medium text-cyan-200"
                     >
-                      Đã thiết lập ({{ status.passphraseLength }} ký tự)
+                      Đang hoạt động ({{ status.passphraseLength }} ký tự)
                     </span>
+                    <button
+                      type="button"
+                      class="text-[11px] text-gray-400 transition hover:text-cyan-200"
+                      :disabled="saving"
+                      @click="saveConfig(true)"
+                    >
+                      Dùng khóa mặc định
+                    </button>
                     <button
                       type="button"
                       class="text-[11px] text-cyan-300 transition hover:text-cyan-200"
                       @click="generatePassphrase"
                     >
-                      Tạo mã ngẫu nhiên
+                      Tạo mã mới
                     </button>
                     <button
                       v-if="form.passphrase"
@@ -378,11 +342,7 @@ onUnmounted(stopPolling)
                     autocomplete="off"
                     spellcheck="false"
                     class="w-full rounded-lg border border-line bg-canvas px-3 py-2 pr-16 font-mono text-xs text-white placeholder-gray-500 transition focus:border-cyan-400/60 focus:outline-none"
-                    :placeholder="
-                      status?.passphraseSet
-                        ? 'Để trống để giữ nguyên cụm mật khẩu hiện tại...'
-                        : 'Nhập mật khẩu chung giữa các máy (≥ 12 ký tự)...'
-                    "
+                    placeholder="Đang dùng khóa đồng bộ mặc định (chỉ nhập nếu muốn đổi mã riêng)..."
                   />
                   <button
                     type="button"
@@ -413,7 +373,7 @@ onUnmounted(stopPolling)
                 <div
                   class="flex h-[34px] items-center justify-between gap-2 rounded-lg border border-line bg-canvas/70 px-3 font-mono text-xs text-gray-300"
                 >
-                  <span class="truncate">{{ status?.topic || 'Chưa có topic' }}</span>
+                  <span class="truncate">{{ status?.topic || '—' }}</span>
                   <button
                     v-if="status?.topic"
                     type="button"
@@ -434,15 +394,14 @@ onUnmounted(stopPolling)
                 <span>ID máy: </span>
                 <code class="font-mono text-gray-200">{{ status?.machineId?.slice(0, 12) || '—' }}</code>
                 <span v-if="status?.lastSyncAt" class="ml-2">
-                  · Đồng bộ cuối: {{ formatTime(status.lastSyncAt) }}
+                  · Gói cuối: {{ formatTime(status.lastSyncAt) }}
                 </span>
               </div>
               <div class="flex flex-wrap items-center gap-2">
                 <button
-                  v-if="status?.role === 'receiver' && status.active"
                   type="button"
                   class="glass-btn flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-cyan-200 transition hover:text-white disabled:opacity-50"
-                  :disabled="acting !== '' || saving"
+                  :disabled="acting !== '' || saving || !status?.active"
                   @click="runPullNow"
                 >
                   <UiIcon
@@ -452,26 +411,13 @@ onUnmounted(stopPolling)
                   Kiểm tra ngay
                 </button>
                 <button
-                  v-if="status?.role === 'sender' && status.active"
-                  type="button"
-                  class="glass-btn flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-cyan-200 transition hover:text-white disabled:opacity-50"
-                  :disabled="acting !== '' || saving"
-                  @click="runPushAll"
-                >
-                  <UiIcon
-                    :name="acting === 'push' ? 'spinner' : 'arrowUp'"
-                    :size="14"
-                  />
-                  Đẩy tất cả ngay
-                </button>
-                <button
                   type="button"
                   class="glass-btn-primary flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-medium text-white transition disabled:opacity-50"
                   :disabled="saving || !passphraseValid"
-                  @click="saveConfig"
+                  @click="saveConfig(false)"
                 >
                   <UiIcon v-if="saving" name="spinner" :size="14" />
-                  Lưu cấu hình
+                  Lưu thay đổi
                 </button>
               </div>
             </div>
@@ -487,7 +433,7 @@ onUnmounted(stopPolling)
             <div v-if="status?.devices && status.devices.length > 0" class="space-y-2">
               <div class="flex items-center justify-between">
                 <h4 class="text-xs font-semibold text-gray-300">
-                  Thiết bị nguồn đã nhận ({{ status.devices.length }})
+                  Máy nguồn đã nhận ({{ status.devices.length }})
                 </h4>
               </div>
               <div class="grid gap-2 sm:grid-cols-2">
@@ -528,7 +474,7 @@ onUnmounted(stopPolling)
                 v-if="!status?.events || status.events.length === 0"
                 class="rounded-lg border border-line/70 bg-canvas/40 px-3 py-4 text-center text-xs text-gray-500"
               >
-                Chưa có sự kiện đồng bộ nào trong phiên này.
+                Đang lắng nghe tài khoản mới từ các máy khác...
               </div>
               <ul v-else class="max-h-44 space-y-1.5 overflow-y-auto pr-1">
                 <li

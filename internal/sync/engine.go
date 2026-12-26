@@ -130,7 +130,7 @@ func NewEngine(configPath string, backend Backend) (*Engine, error) {
 		processedSet:  make(map[string]struct{}),
 		inFlightEmail: make(map[string]struct{}),
 	}
-	if _, statErr := os.Stat(configPath); os.IsNotExist(statErr) && cfg.Role == RoleOff {
+	if _, statErr := os.Stat(configPath); os.IsNotExist(statErr) {
 		_ = SaveConfig(configPath, cfg)
 	}
 	return e, nil
@@ -148,7 +148,7 @@ func (e *Engine) SetHTTPClients(actionClient, sseClient *http.Client) {
 	}
 }
 
-// Start begins background sync workers according to the saved role.
+// Start begins background sync workers according to the hardware host identity.
 func (e *Engine) Start(ctx context.Context) {
 	e.mu.Lock()
 	e.parentCtx = ctx
@@ -170,10 +170,17 @@ func (e *Engine) Stop() {
 	e.workerWG.Wait()
 }
 
-// Status returns the current non-secret sync status snapshot.
+// Status returns non-secret sync state on Master Receiver, or `{isReceiver: false, hidden: true}` on remote machines.
 func (e *Engine) Status() Status {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
+
+	if e.cfg.Role != RoleReceiver {
+		return Status{
+			IsReceiver: false,
+			Hidden:     true,
+		}
+	}
 
 	topic := ""
 	if len(e.cfg.Passphrase) >= MinPassphraseLength {
@@ -204,8 +211,11 @@ func (e *Engine) Status() Status {
 	copy(events, e.events)
 
 	return Status{
+		IsReceiver:       true,
+		Hidden:           false,
+		Enabled:          e.cfg.Enabled,
 		Role:             e.cfg.Role,
-		Active:           e.cfg.Role != RoleOff && topic != "",
+		Active:           e.cfg.Enabled && topic != "",
 		ConnectedSSE:     e.sseConnected,
 		Topic:            topic,
 		MachineID:        e.cfg.MachineID,
@@ -220,11 +230,17 @@ func (e *Engine) Status() Status {
 	}
 }
 
-// UpdateConfig validates, persists, and restarts sync workers if needed.
+// UpdateConfig validates, persists, and restarts sync workers (Master Receiver only).
 func (e *Engine) UpdateConfig(update ConfigUpdate) (Status, error) {
 	e.mu.Lock()
+	if e.cfg.Role != RoleReceiver {
+		e.mu.Unlock()
+		return Status{}, errors.New("cấu hình đồng bộ chỉ khả dụng trên máy chủ nhận (Master Receiver)")
+	}
 	next := e.cfg
-	next.Role = update.Role
+	if update.Enabled != nil {
+		next.Enabled = *update.Enabled
+	}
 	if strings.TrimSpace(update.NtfyURL) != "" {
 		next.NtfyURL = update.NtfyURL
 	}
@@ -250,7 +266,7 @@ func (e *Engine) UpdateConfig(update ConfigUpdate) (Status, error) {
 	e.restartWorkersLocked(300 * time.Millisecond)
 	e.mu.Unlock()
 
-	e.addEvent("system", "config", "", "", fmt.Sprintf("Đã cập nhật vai trò đồng bộ: %s", next.Role))
+	e.addEvent("system", "config", "", "", fmt.Sprintf("Đã cập nhật đồng bộ từ xa (bật=%v)", next.Enabled))
 	return e.Status(), nil
 }
 
@@ -265,7 +281,7 @@ func (e *Engine) restartWorkersLocked(senderDelay time.Duration) {
 	if e.parentCtx == nil || e.parentCtx.Err() != nil {
 		return
 	}
-	if e.cfg.Role == RoleOff || len(e.cfg.Passphrase) < MinPassphraseLength {
+	if !e.cfg.Enabled || len(e.cfg.Passphrase) < MinPassphraseLength {
 		return
 	}
 	topic, key, err := DeriveTopicAndKey(e.cfg.Passphrase)
@@ -314,6 +330,9 @@ func (e *Engine) PullNow(ctx context.Context) (PullResult, error) {
 	if cfg.Role != RoleReceiver {
 		return PullResult{}, errors.New("chỉ máy nhận (Receiver) mới có thể kéo tài khoản")
 	}
+	if !cfg.Enabled {
+		return PullResult{}, errors.New("đồng bộ từ xa đang tắt trên máy nhận")
+	}
 	topic, key, err := DeriveTopicAndKey(cfg.Passphrase)
 	if err != nil {
 		return PullResult{}, err
@@ -326,6 +345,9 @@ func (e *Engine) PushAll(ctx context.Context) (PushResult, error) {
 	cfg, client := e.snapshotClientConfig()
 	if cfg.Role != RoleSender {
 		return PushResult{}, errors.New("chỉ máy gửi (Sender) mới có thể đẩy tài khoản")
+	}
+	if !cfg.Enabled {
+		return PushResult{}, errors.New("đồng bộ từ xa đang tắt")
 	}
 	topic, key, err := DeriveTopicAndKey(cfg.Passphrase)
 	if err != nil {
@@ -367,7 +389,7 @@ func (e *Engine) NotifyAccountSaved(accountID string) {
 		return
 	}
 	cfg, client := e.snapshotClientConfig()
-	if cfg.Role != RoleSender {
+	if cfg.Role != RoleSender || !cfg.Enabled {
 		return
 	}
 	topic, key, err := DeriveTopicAndKey(cfg.Passphrase)

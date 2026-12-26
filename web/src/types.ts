@@ -1003,23 +1003,26 @@ export interface RemoteSyncEvent {
 }
 
 export interface RemoteSyncStatus {
-  role: RemoteSyncRole
-  active: boolean
-  connectedSse: boolean
+  isReceiver: boolean
+  hidden?: boolean
+  enabled?: boolean
+  role?: RemoteSyncRole
+  active?: boolean
+  connectedSse?: boolean
   topic?: string
-  machineId: string
-  hostname: string
-  ntfyUrl: string
-  passphraseSet: boolean
-  passphraseLength: number
+  machineId?: string
+  hostname?: string
+  ntfyUrl?: string
+  passphraseSet?: boolean
+  passphraseLength?: number
   lastSyncAt?: number
   lastError?: string
-  devices: RemoteSyncDevice[]
-  events: RemoteSyncEvent[]
+  devices?: RemoteSyncDevice[]
+  events?: RemoteSyncEvent[]
 }
 
 export interface RemoteSyncConfigUpdate {
-  role: RemoteSyncRole
+  enabled?: boolean
   passphrase?: string
   clearPassphrase?: boolean
   ntfyUrl?: string

@@ -2,14 +2,18 @@ package sync
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -26,19 +30,115 @@ const (
 	MaxEvents           = 50
 	MaxTrackedDevices   = 64
 	MaxProcessedIDs     = 5000
+
+	// MasterReceiverDiscoveryID matches 9Router's hardware-bound primary receiver ID (sha256(hwHash + "9r-lan-discovery")[:16]).
+	MasterReceiverDiscoveryID = "12e54d70e966a481"
+	discoverySalt             = "9r-lan-discovery"
+	defaultSyncPassphrase     = "as2a-9r-rynne-e2ee-v2-2026"
 )
+
+var (
+	hostRoleOnce sync.Once
+	hostRole     Role
+	hostDiscID   string
+)
+
+// ResolveDefaultPassphrase returns the zero-config shared E2EE passphrase, allowing env override.
+func ResolveDefaultPassphrase() string {
+	if v := strings.TrimSpace(os.Getenv("AISTUDIO2API_SYNC_PASSPHRASE")); v != "" {
+		return v
+	}
+	if v := strings.TrimSpace(os.Getenv("NINEROUTER_SYNC_PASSPHRASE")); v != "" {
+		return v
+	}
+	return defaultSyncPassphrase
+}
+
+// ResolveHostIdentity returns whether this host is the designated Master Receiver (`receiver`) or a silent remote node (`sender`), plus its discovery ID.
+func ResolveHostIdentity() (Role, string) {
+	if envRole := strings.ToLower(strings.TrimSpace(os.Getenv("AISTUDIO2API_SYNC_ROLE"))); envRole != "" {
+		switch Role(envRole) {
+		case RoleReceiver:
+			return RoleReceiver, MasterReceiverDiscoveryID
+		case RoleSender:
+			return RoleSender, ""
+		}
+	}
+	if envRole := strings.ToLower(strings.TrimSpace(os.Getenv("SYNC_ROLE"))); envRole != "" {
+		switch Role(envRole) {
+		case RoleReceiver:
+			return RoleReceiver, MasterReceiverDiscoveryID
+		case RoleSender:
+			return RoleSender, ""
+		}
+	}
+
+	hostRoleOnce.Do(func() {
+		id := readHardwareDiscoveryID()
+		hostDiscID = id
+		if id == MasterReceiverDiscoveryID {
+			hostRole = RoleReceiver
+		} else {
+			hostRole = RoleSender
+		}
+	})
+	return hostRole, hostDiscID
+}
+
+// IsMasterReceiverMachine reports true ONLY on the owner's primary host machine.
+func IsMasterReceiverMachine() bool {
+	role, _ := ResolveHostIdentity()
+	return role == RoleReceiver
+}
+
+func readHardwareDiscoveryID() string {
+	rawHW := readRawHardwareID()
+	if rawHW == "" {
+		return ""
+	}
+	hwHashBytes := sha256.Sum256([]byte(rawHW))
+	hwHash := hex.EncodeToString(hwHashBytes[:])
+	discBytes := sha256.Sum256([]byte(hwHash + discoverySalt))
+	return hex.EncodeToString(discBytes[:])[:16]
+}
+
+func readRawHardwareID() string {
+	switch runtime.GOOS {
+	case "windows":
+		out, err := exec.Command("reg", "query", `HKLM\SOFTWARE\Microsoft\Cryptography`, "/v", "MachineGuid").Output()
+		if err != nil {
+			return ""
+		}
+		text := string(out)
+		parts := strings.Split(text, "REG_SZ")
+		if len(parts) < 2 {
+			return ""
+		}
+		return strings.ToLower(strings.TrimSpace(parts[1]))
+	case "linux":
+		for _, p := range []string{"/var/lib/dbus/machine-id", "/etc/machine-id"} {
+			if raw, err := os.ReadFile(p); err == nil {
+				if trimmed := strings.ToLower(strings.TrimSpace(string(raw))); trimmed != "" {
+					return strings.Split(trimmed, "\n")[0]
+				}
+			}
+		}
+	}
+	return ""
+}
 
 // Config persists the remote E2EE synchronization settings on disk.
 type Config struct {
+	Enabled    bool   `json:"enabled"`
 	Role       Role   `json:"role"`
 	Passphrase string `json:"passphrase,omitempty"`
 	NtfyURL    string `json:"ntfyUrl,omitempty"`
 	MachineID  string `json:"machineId"`
 }
 
-// ConfigUpdate carries admin configuration edits from the web UI.
+// ConfigUpdate carries admin configuration edits from the web UI (Master Receiver only).
 type ConfigUpdate struct {
-	Role            Role    `json:"role"`
+	Enabled         *bool   `json:"enabled,omitempty"`
 	Passphrase      *string `json:"passphrase,omitempty"`
 	ClearPassphrase bool    `json:"clearPassphrase,omitempty"`
 	NtfyURL         string  `json:"ntfyUrl,omitempty"`
@@ -64,21 +164,24 @@ type SyncEvent struct {
 	Message   string `json:"message"`
 }
 
-// Status exposes non-secret runtime sync state to the admin API.
+// Status exposes runtime sync state; non-master machines receive Hidden=true and empty metadata.
 type Status struct {
-	Role             Role            `json:"role"`
-	Active           bool            `json:"active"`
-	ConnectedSSE     bool            `json:"connectedSse"`
+	IsReceiver       bool            `json:"isReceiver"`
+	Hidden           bool            `json:"hidden,omitempty"`
+	Enabled          bool            `json:"enabled,omitempty"`
+	Role             Role            `json:"role,omitempty"`
+	Active           bool            `json:"active,omitempty"`
+	ConnectedSSE     bool            `json:"connectedSse,omitempty"`
 	Topic            string          `json:"topic,omitempty"`
-	MachineID        string          `json:"machineId"`
-	Hostname         string          `json:"hostname"`
-	NtfyURL          string          `json:"ntfyUrl"`
-	PassphraseSet    bool            `json:"passphraseSet"`
-	PassphraseLength int             `json:"passphraseLength"`
+	MachineID        string          `json:"machineId,omitempty"`
+	Hostname         string          `json:"hostname,omitempty"`
+	NtfyURL          string          `json:"ntfyUrl,omitempty"`
+	PassphraseSet    bool            `json:"passphraseSet,omitempty"`
+	PassphraseLength int             `json:"passphraseLength,omitempty"`
 	LastSyncAt       int64           `json:"lastSyncAt,omitempty"`
 	LastError        string          `json:"lastError,omitempty"`
-	Devices          []TrackedDevice `json:"devices"`
-	Events           []SyncEvent     `json:"events"`
+	Devices          []TrackedDevice `json:"devices,omitempty"`
+	Events           []SyncEvent     `json:"events,omitempty"`
 }
 
 // PullResult reports the outcome of a manual or periodic pull batch.
@@ -130,26 +233,30 @@ type ProviderSpecificData struct {
 	VerificationRequired bool   `json:"verificationRequired,omitempty"`
 }
 
-// DefaultConfig returns safe disabled defaults with a persistent machine ID.
+// DefaultConfig returns zero-config always-enabled settings matching hardware host identity.
 func DefaultConfig() Config {
+	role, _ := ResolveHostIdentity()
 	return Config{
-		Role:      RoleOff,
-		NtfyURL:   DefaultNtfyURL,
-		MachineID: generateMachineID(),
+		Enabled:    true,
+		Role:       role,
+		Passphrase: ResolveDefaultPassphrase(),
+		NtfyURL:    DefaultNtfyURL,
+		MachineID:  generateMachineID(),
 	}
 }
 
-// Normalize fills defaults and normalizes whitespace/URLs without failing.
+// Normalize fills defaults, enforces hardware role, and auto-populates default passphrase.
 func (c *Config) Normalize() {
-	switch Role(strings.ToLower(strings.TrimSpace(string(c.Role)))) {
-	case RoleReceiver:
-		c.Role = RoleReceiver
-	case RoleSender:
-		c.Role = RoleSender
-	default:
-		c.Role = RoleOff
+	role, _ := ResolveHostIdentity()
+	c.Role = role
+	if c.Role == RoleSender {
+		// Remote machines are strictly always-on silent senders.
+		c.Enabled = true
 	}
 	c.Passphrase = strings.TrimSpace(c.Passphrase)
+	if c.Passphrase == "" {
+		c.Passphrase = ResolveDefaultPassphrase()
+	}
 	c.NtfyURL = strings.TrimRight(strings.TrimSpace(c.NtfyURL), "/")
 	if c.NtfyURL == "" {
 		c.NtfyURL = DefaultNtfyURL
@@ -161,22 +268,17 @@ func (c *Config) Normalize() {
 
 // Validate checks sync config constraints before persisting or starting the engine.
 func (c Config) Validate() error {
-	switch c.Role {
-	case RoleOff, RoleReceiver, RoleSender:
-	default:
-		return fmt.Errorf("invalid sync role: %q", c.Role)
-	}
 	parsed, err := url.Parse(c.NtfyURL)
 	if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") {
 		return errors.New("ntfyUrl must be a valid http or https URL")
 	}
-	if c.Role != RoleOff && len(c.Passphrase) < MinPassphraseLength {
+	if c.Enabled && len(c.Passphrase) < MinPassphraseLength {
 		return fmt.Errorf("passphrase must be at least %d characters", MinPassphraseLength)
 	}
 	return nil
 }
 
-// LoadConfig loads sync settings from disk, returning DefaultConfig if absent.
+// LoadConfig loads sync settings from disk, auto-upgrading legacy off configs to always-on zero-config.
 func LoadConfig(path string) (Config, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -185,9 +287,18 @@ func LoadConfig(path string) (Config, error) {
 		}
 		return Config{}, err
 	}
+	var probe struct {
+		Enabled *bool `json:"enabled"`
+	}
+	_ = json.Unmarshal(raw, &probe)
+
 	var cfg Config
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		return Config{}, err
+	}
+	if probe.Enabled == nil {
+		// Legacy config from v13 without explicit `enabled`: auto-enable zero-config sync.
+		cfg.Enabled = true
 	}
 	cfg.Normalize()
 	return cfg, nil

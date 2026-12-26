@@ -144,6 +144,38 @@ func TestEncryptDecryptAndCookiesGzipRoundTrip(t *testing.T) {
 	}
 }
 
+func TestHardwareIdentityAndZeroConfigSync(t *testing.T) {
+	// Default on this or another host: enabled=true, non-empty passphrase >= 12 chars, auto role
+	cfg := DefaultConfig()
+	if !cfg.Enabled || len(cfg.Passphrase) < MinPassphraseLength || cfg.NtfyURL != DefaultNtfyURL {
+		t.Fatalf("expected zero-config always-on default, got %+v", cfg)
+	}
+
+	// Receiver env simulation
+	t.Setenv("AISTUDIO2API_SYNC_ROLE", "receiver")
+	if role, id := ResolveHostIdentity(); role != RoleReceiver || id != MasterReceiverDiscoveryID {
+		t.Fatalf("expected receiver with master discovery ID, got role=%s id=%s", role, id)
+	}
+
+	// Sender env simulation: always hidden from UI, cannot call UpdateConfig/PullNow, always enabled
+	t.Setenv("AISTUDIO2API_SYNC_ROLE", "sender")
+	senderCfg := DefaultConfig()
+	if senderCfg.Role != RoleSender || !senderCfg.Enabled {
+		t.Fatalf("expected auto-enabled sender role, got %+v", senderCfg)
+	}
+	eng, err := NewEngine(filepath.Join(t.TempDir(), "sender-sync.json"), newFakeBackend())
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := eng.Status()
+	if st.IsReceiver || !st.Hidden || st.Topic != "" {
+		t.Fatalf("sender status must be hidden and conceal metadata, got %+v", st)
+	}
+	if _, err := eng.UpdateConfig(ConfigUpdate{}); err == nil {
+		t.Fatal("sender must reject UpdateConfig")
+	}
+}
+
 func TestStrictOneWayAndSmartMergeDBSCProtection(t *testing.T) {
 	pass := "test-one-way-passphrase"
 	topic, key, err := DeriveTopicAndKey(pass)
@@ -233,21 +265,21 @@ func TestStrictOneWayAndSmartMergeDBSCProtection(t *testing.T) {
 		Cookies: []aistudio.StateCookie{{Name: "SAPISID", Value: "local", Domain: ".google.com", Path: "/"}},
 	}
 
+	// Receiver mode: Pull allowed, Push rejected.
+	t.Setenv("AISTUDIO2API_SYNC_ROLE", "receiver")
 	cfgPath := filepath.Join(t.TempDir(), "sync.json")
-	eng, err := NewEngine(cfgPath, backend)
+	engReceiver, err := NewEngine(cfgPath, backend)
 	if err != nil {
 		t.Fatal(err)
 	}
-	eng.SetHTTPClients(srv.Client(), srv.Client())
-
-	// Receiver mode: Pull allowed, Push rejected.
-	if _, err := eng.UpdateConfig(ConfigUpdate{Role: RoleReceiver, Passphrase: &pass, NtfyURL: srv.URL}); err != nil {
+	engReceiver.SetHTTPClients(srv.Client(), srv.Client())
+	if _, err := engReceiver.UpdateConfig(ConfigUpdate{Passphrase: &pass, NtfyURL: srv.URL}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := eng.PushAll(context.Background()); err == nil {
+	if _, err := engReceiver.PushAll(context.Background()); err == nil {
 		t.Fatal("receiver must reject PushAll")
 	}
-	pullRes, err := eng.PullNow(context.Background())
+	pullRes, err := engReceiver.PullNow(context.Background())
 	if err != nil {
 		t.Fatalf("PullNow error: %v", err)
 	}
@@ -258,14 +290,21 @@ func TestStrictOneWayAndSmartMergeDBSCProtection(t *testing.T) {
 		t.Fatalf("expected only new@example.com imported cleanly, got: %+v", backend.imported)
 	}
 
-	// Sender mode: Push allowed, Pull rejected.
-	if _, err := eng.UpdateConfig(ConfigUpdate{Role: RoleSender, Passphrase: &pass, NtfyURL: srv.URL}); err != nil {
+	// Sender mode: Push allowed, Pull & UpdateConfig rejected, Status hidden.
+	t.Setenv("AISTUDIO2API_SYNC_ROLE", "sender")
+	engSender, err := NewEngine(filepath.Join(t.TempDir(), "sender.json"), backend)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := eng.PullNow(context.Background()); err == nil {
+	engSender.SetHTTPClients(srv.Client(), srv.Client())
+	engSender.mu.Lock()
+	engSender.cfg.Passphrase = pass
+	engSender.cfg.NtfyURL = srv.URL
+	engSender.mu.Unlock()
+	if _, err := engSender.PullNow(context.Background()); err == nil {
 		t.Fatal("sender must reject PullNow")
 	}
-	pushRes, err := eng.PushAll(context.Background())
+	pushRes, err := engSender.PushAll(context.Background())
 	if err != nil {
 		t.Fatalf("PushAll error: %v", err)
 	}

@@ -132,6 +132,7 @@ const chromeLoadError = ref('')
 let chromeLoadSeq = 0
 const showPairingDialog = ref(false)
 const showRemoteSyncModal = ref(false)
+const isRemoteSyncReceiver = ref(false)
 const loadingPairing = ref(false)
 const pairingError = ref('')
 let pairingLoadSeq = 0
@@ -642,9 +643,20 @@ function closeDialogOnEscape(event: KeyboardEvent): void {
 }
 // panelActive 表示当前位于账户页，切到其他页时隐藏传送到浮层栈的任务列表
 const panelActive = ref(true)
+async function checkRemoteSyncRole(): Promise<void> {
+  try {
+    const status = await api.remoteSyncStatus()
+    isRemoteSyncReceiver.value = Boolean(status.isReceiver && !status.hidden)
+    if (!isRemoteSyncReceiver.value) showRemoteSyncModal.value = false
+  } catch {
+    isRemoteSyncReceiver.value = false
+  }
+}
+
 onActivated(() => {
   panelActive.value = true
   window.addEventListener('keydown', closeDialogOnEscape)
+  void checkRemoteSyncRole()
 })
 onDeactivated(() => {
   panelActive.value = false
@@ -1417,6 +1429,7 @@ watch(
     >
       <template #actions>
         <button
+          v-if="isRemoteSyncReceiver"
           class="glass-btn flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium text-cyan-200 transition hover:text-white"
           type="button"
           @click="showRemoteSyncModal = true"
@@ -2976,6 +2989,7 @@ watch(
         </div>
       </Teleport>
       <RemoteSyncModal
+        v-if="isRemoteSyncReceiver"
         :open="showRemoteSyncModal"
         @close="showRemoteSyncModal = false"
         @notice="(msg, tone) => emit('notice', msg, tone)"
