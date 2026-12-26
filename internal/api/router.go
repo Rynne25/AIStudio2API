@@ -51,6 +51,8 @@ type Config struct {
 	VoicesDir string
 	// Antigravity exposes native Antigravity MITM and Token Saver controls under /api/antigravity/.
 	Antigravity AntigravityAdmin
+	// Sync exposes E2EE remote account sync controls under /api/sync/.
+	Sync SyncAdmin
 }
 
 // ResponseModes 是生成请求的响应方式设置
@@ -185,6 +187,7 @@ func NewHandlerWithInternal(service aistudio.Service, config Config) (http.Handl
 	control.HandleFunc("GET /api/models", s.handleAdminModels)
 	s.registerAdmin(control)
 	s.registerAntigravity(control)
+	s.registerSync(control)
 	s.registerLedger(control)
 	s.registerPrompts(control)
 	s.registerUpdates(control)

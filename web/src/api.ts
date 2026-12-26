@@ -41,6 +41,10 @@ import type {
   ServiceStatus,
   UpdateStatus,
   QuotaReport,
+  RemoteSyncConfigUpdate,
+  RemoteSyncPullResult,
+  RemoteSyncPushResult,
+  RemoteSyncStatus,
   TokenSaverConfig,
   TokenSaverEvent,
   UsagePair,
@@ -448,6 +452,20 @@ export const api = {
     requestJSON<AntigravityAutoStartStatus>('/api/antigravity/system/autostart', {
       method: 'POST',
       body: jsonBody({ enabled }),
+    }),
+  remoteSyncStatus: () => requestJSON<RemoteSyncStatus>('/api/sync/status'),
+  updateRemoteSyncConfig: (cfg: RemoteSyncConfigUpdate) =>
+    requestJSON<RemoteSyncStatus>('/api/sync/config', {
+      method: 'PUT',
+      body: jsonBody(cfg),
+    }),
+  pullRemoteSync: () =>
+    requestJSON<RemoteSyncPullResult>('/api/sync/pull', {
+      method: 'POST',
+    }),
+  pushRemoteSync: () =>
+    requestJSON<RemoteSyncPushResult>('/api/sync/push', {
+      method: 'POST',
     }),
 }
 

@@ -67,6 +67,7 @@ import ImportFilterBar, {
 import LinkedText from './LinkedText.vue'
 import LoginViewer from './LoginViewer.vue'
 import PageHeader from './PageHeader.vue'
+import RemoteSyncModal from './RemoteSyncModal.vue'
 import StagedRefreshIcon from './StagedRefreshIcon.vue'
 import UiCollapse from './UiCollapse.vue'
 import UiIcon from './UiIcon.vue'
@@ -130,6 +131,7 @@ const loadingChromeProfiles = ref(false)
 const chromeLoadError = ref('')
 let chromeLoadSeq = 0
 const showPairingDialog = ref(false)
+const showRemoteSyncModal = ref(false)
 const loadingPairing = ref(false)
 const pairingError = ref('')
 let pairingLoadSeq = 0
@@ -570,7 +572,8 @@ function anyModalOpen(): boolean {
     showChromeImport.value ||
     showCookieImport.value ||
     showBrowserImport.value ||
-    showPairingDialog.value
+    showPairingDialog.value ||
+    showRemoteSyncModal.value
   )
 }
 
@@ -635,6 +638,7 @@ function closeDialogOnEscape(event: KeyboardEvent): void {
   else if (showCookieImport.value) closeCookieImport()
   else if (showBrowserImport.value) closeBrowserImport()
   else if (showPairingDialog.value) closePairing()
+  else if (showRemoteSyncModal.value) showRemoteSyncModal.value = false
 }
 // panelActive 表示当前位于账户页，切到其他页时隐藏传送到浮层栈的任务列表
 const panelActive = ref(true)
@@ -1412,6 +1416,14 @@ watch(
       icon="accounts"
     >
       <template #actions>
+        <button
+          class="glass-btn flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium text-cyan-200 transition hover:text-white"
+          type="button"
+          @click="showRemoteSyncModal = true"
+        >
+          <UiIcon name="network" :size="15" />
+          Đồng bộ từ xa
+        </button>
         <button
           v-tooltip="refreshTotal > 0 ? refreshAllProgress : undefined"
           class="glass-btn relative isolate flex items-center gap-2 overflow-hidden rounded-lg px-4 py-2 text-sm font-medium text-gray-200 transition hover:text-white disabled:opacity-50"
@@ -2963,6 +2975,12 @@ watch(
           </FocusScope>
         </div>
       </Teleport>
+      <RemoteSyncModal
+        :open="showRemoteSyncModal"
+        @close="showRemoteSyncModal = false"
+        @notice="(msg, tone) => emit('notice', msg, tone)"
+        @imported="emit('refresh')"
+      />
     </div>
   </section>
 </template>

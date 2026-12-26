@@ -69,7 +69,8 @@ type runtimeAdmin struct {
 	checkAccess func(context.Context, *aistudio.StorageState, string, int) (string, error)
 	// accountCommit 返回提交账户变更所用的当前管理接口与结束函数，结束前生成服务不换代
 	// 约束：持有期间不执行浏览器交互或后台目录同步，提交完成后立即释放
-	accountCommit func() (*runtimeAdmin, func())
+	accountCommit  func() (*runtimeAdmin, func())
+	onAccountSaved func(accountID string)
 }
 
 // accountTransition 是一次进行中的账户后台收尾
@@ -331,6 +332,7 @@ func (admin *runtimeAdmin) CreateAccount(ctx context.Context, input api.AccountC
 		return api.AdminAccount{}, err
 	}
 	admin.requests.logStage(cmp.Or(savedLabel, "auth"), "INFO", api.LogStage{Name: "账户添加", State: "completed"}, "账户添加完成", "account", created.Label, "duration", time.Since(startedAt))
+	admin.emitAccountSaved(ctx, created.ID)
 	return created, nil
 }
 
@@ -641,6 +643,7 @@ func (admin *runtimeAdmin) ImportChromeAccountBatch(ctx context.Context, input a
 					continue
 				}
 				admin.requests.logStage(account.Label, "INFO", api.LogStage{Name: "账户导入", State: "completed"}, "Chrome 账户已导入", "duration", time.Since(startedAt))
+				admin.emitAccountSaved(ctx, account.ID)
 				update(index, func(item *api.AccountTaskItem) {
 					item.Step, item.Note = "", ""
 					item.State, item.Label = "done", account.Label
@@ -824,7 +827,11 @@ func (admin *runtimeAdmin) ImportAccountState(ctx context.Context, input api.Acc
 		return api.AdminAccount{}, err
 	}
 	stage("INFO", api.LogStage{State: "completed"}, "认证状态账户已导入", "duration", time.Since(startedAt))
-	return target.verifiedAccount(account)
+	imported, verifyErr := target.verifiedAccount(account)
+	if verifyErr == nil {
+		target.emitAccountSaved(ctx, imported.ID)
+	}
+	return imported, verifyErr
 }
 
 // importStage 返回写“账户导入”阶段日志的函数：账户任务中以正在处理的账户为来源，其余调用以 auth 为来源并在 accounts 非空时附上账户
@@ -1326,6 +1333,7 @@ func (admin *runtimeAdmin) LoginAccount(ctx context.Context, accountID string, v
 		return api.AdminAccount{}, err
 	}
 	admin.requests.logStage(label, "INFO", api.LogStage{Name: "账户登录", State: "completed"}, "账户登录完成", "duration", time.Since(startedAt))
+	admin.emitAccountSaved(ctx, saved.ID)
 	return saved, nil
 }
 
@@ -1399,7 +1407,15 @@ func (admin *runtimeAdmin) VerifyAccount(ctx context.Context, accountID string, 
 		message = "账户验证窗口已关闭，账户仍需要验证"
 	}
 	admin.requests.logStage(label, "INFO", api.LogStage{Name: "账户验证", State: "completed"}, message, "duration", time.Since(startedAt))
+	target.emitAccountSaved(ctx, current.ID)
 	return current, nil
+}
+
+func (admin *runtimeAdmin) emitAccountSaved(ctx context.Context, accountID string) {
+	if shouldSkipSyncNotify(ctx) || admin.onAccountSaved == nil || accountID == "" {
+		return
+	}
+	admin.onAccountSaved(accountID)
 }
 
 func reportAccountVerifyStep(ctx context.Context, step string) {

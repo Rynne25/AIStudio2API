@@ -981,3 +981,60 @@ export interface AntigravityStatus {
   authBypass?: AntigravityAuthBypassStatus
   system?: AntigravitySystemStatus
 }
+
+export type RemoteSyncRole = 'off' | 'receiver' | 'sender'
+
+export interface RemoteSyncDevice {
+  machineId: string
+  hostname: string
+  firstSeen: number
+  lastSeen: number
+  packetCount: number
+  accounts: string[]
+}
+
+export interface RemoteSyncEvent {
+  timestamp: number
+  direction: string
+  kind: string
+  email?: string
+  device?: string
+  message: string
+}
+
+export interface RemoteSyncStatus {
+  role: RemoteSyncRole
+  active: boolean
+  connectedSse: boolean
+  topic?: string
+  machineId: string
+  hostname: string
+  ntfyUrl: string
+  passphraseSet: boolean
+  passphraseLength: number
+  lastSyncAt?: number
+  lastError?: string
+  devices: RemoteSyncDevice[]
+  events: RemoteSyncEvent[]
+}
+
+export interface RemoteSyncConfigUpdate {
+  role: RemoteSyncRole
+  passphrase?: string
+  clearPassphrase?: boolean
+  ntfyUrl?: string
+}
+
+export interface RemoteSyncPullResult {
+  fetched: number
+  imported: number
+  skipped: number
+  ignored: number
+  errors: number
+}
+
+export interface RemoteSyncPushResult {
+  pushed: number
+  skipped: number
+  errors: number
+}

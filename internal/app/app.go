@@ -367,6 +367,16 @@ func runServer(ctx context.Context, cfg config.Config, manager *runtimeManager, 
 	if agCtrl != nil {
 		agAdmin = agCtrl
 	}
+	syncCtrl, syncErr := newSyncController(manager)
+	if syncErr != nil {
+		manager.requests.log("service", "WARN", "初始化远程同步控制器失败", "error", syncErr)
+	}
+	var syncAdmin api.SyncAdmin
+	if syncCtrl != nil {
+		syncAdmin = syncCtrl
+		notifyFn := syncCtrl.NotifyAccountSaved
+		manager.onAccountSaved.Store(&notifyFn)
+	}
 	apiHandler, internalHandler := api.NewHandlerWithInternal(manager, api.Config{
 		APIKeys: manager.currentAPIKey, APIKeyState: manager.currentAPIKeyState, Admin: manager, Ledger: manager.ledger, Prompts: manager.prompts, Updates: updater,
 		AdminAuthEnabled: cfg.AdminAuthEnabled, AdminUsername: cfg.AdminUsername, AdminPassword: cfg.AdminPassword,
@@ -376,6 +386,7 @@ func runServer(ctx context.Context, cfg config.Config, manager *runtimeManager, 
 		SearchSettings: manager.searchSettings, FileSharing: manager.fileSharing, EgressProxy: manager.egressProxy, States: manager.states,
 		PickPath: manager.pickPath, VoicesDir: filepath.Join("runtime", "voices"),
 		Antigravity: agAdmin,
+		Sync:        syncAdmin,
 	})
 	if agCtrl != nil {
 		agCtrl.setInternalHandler(internalHandler)
@@ -411,6 +422,9 @@ func runServer(ctx context.Context, cfg config.Config, manager *runtimeManager, 
 			manager.requests.log("service", "WARN", "启动 Antigravity MITM 网关失败", "error", err)
 		}
 	}
+	if syncCtrl != nil {
+		syncCtrl.Start(ctx)
+	}
 	if cfg.AutoStart {
 		go autoStartService(ctx, manager)
 	}
@@ -421,6 +435,9 @@ func runServer(ctx context.Context, cfg config.Config, manager *runtimeManager, 
 	case serveErr = <-serveError:
 		received++
 	case <-ctx.Done():
+	}
+	if syncCtrl != nil {
+		syncCtrl.Stop()
 	}
 	shutdownTimeout := 10 * time.Second
 	if isUrgentShutdown(ctx) {

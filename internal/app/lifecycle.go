@@ -148,6 +148,7 @@ type runtimeManager struct {
 	prompts        *promptdb.Store
 	states         api.StateStore
 	logs           *logOutput
+	onAccountSaved atomic.Pointer[func(string)]
 }
 
 func newRuntimeManager(
@@ -699,6 +700,13 @@ func (manager *runtimeManager) wireAccounts(generation *runtimeGeneration) {
 			target, done := manager.accountAdmin()
 			return target.(*runtimeAdmin), done
 		}
+		admin.onAccountSaved = manager.notifyAccountSaved
+	}
+}
+
+func (manager *runtimeManager) notifyAccountSaved(accountID string) {
+	if fn := manager.onAccountSaved.Load(); fn != nil && *fn != nil {
+		(*fn)(accountID)
 	}
 }
 
