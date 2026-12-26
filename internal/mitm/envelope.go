@@ -704,8 +704,9 @@ type EnvelopeWriter struct {
 
 	mu               sync.Mutex
 	header           http.Header
-	statusCode       int
-	wroteHeader      bool
+	statusCode        int
+	wroteHeader       bool
+	wroteStreamHeader bool
 	buf              bytes.Buffer // non-stream buffer or incomplete SSE line buffer
 	outBuf           bytes.Buffer // reusable SSE frame scratch buffer
 	sawFirstEvent    bool
@@ -817,6 +818,7 @@ func (ew *EnvelopeWriter) Write(p []byte) (int, error) {
 	if ew.statusCode >= 400 {
 		ew.copyHeadersLocked()
 		ew.w.WriteHeader(ew.statusCode)
+		ew.wroteStreamHeader = true
 		// Subsequent writes stream error directly.
 		ew.statusCode = 0
 		return ew.w.Write(p)
@@ -891,7 +893,7 @@ func (ew *EnvelopeWriter) Finish() error {
 }
 
 func (ew *EnvelopeWriter) writeStreamHeadersLocked() {
-	if ew.wroteHeader && ew.w.Header().Get("Content-Type") == "text/event-stream; charset=utf-8" {
+	if ew.wroteStreamHeader {
 		return
 	}
 	ew.copyHeadersLocked()
@@ -906,6 +908,7 @@ func (ew *EnvelopeWriter) writeStreamHeadersLocked() {
 	}
 	ew.w.WriteHeader(code)
 	ew.wroteHeader = true
+	ew.wroteStreamHeader = true
 }
 
 func (ew *EnvelopeWriter) copyHeadersLocked() {
