@@ -698,22 +698,11 @@ onActivated(() => {
                   <UiIcon :name="busyAction === 'trustCA' ? 'spinner' : 'lock'" :size="13" />
                   Tin cậy CA
                 </button>
-                <button
-                  type="button"
-                  class="glass-btn flex h-8 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-medium whitespace-nowrap transition disabled:opacity-40"
-                  :class="status?.authBypass?.bypassed ? 'border-cyan-400/45 text-cyan-200' : 'text-gray-200'"
-                  :disabled="busyAction !== ''"
-                  @click="status?.authBypass?.bypassed ? removeAuthBypass() : injectAuthBypass()"
-                  :title="status?.authBypass?.bypassed ? 'Đang bật Bypass Login: ' + (status?.authBypass?.email || '') : 'Bỏ qua màn hình đăng nhập Google trên App Antigravity'"
-                >
-                  <UiIcon :name="busyAction === 'authBypassInject' || busyAction === 'authBypassRemove' ? 'spinner' : 'login'" :size="13" />
-                  {{ status?.authBypass?.bypassed ? 'Đã Bypass Login' : 'Bypass Login' }}
-                </button>
               </div>
               <div class="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  class="glass-btn flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium whitespace-nowrap text-gray-200 transition disabled:opacity-40"
+                  class="glass-btn flex h-8 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-medium whitespace-nowrap text-gray-200 transition disabled:opacity-40"
                   :disabled="busyAction !== ''"
                   @click="applyHosts"
                 >
@@ -722,12 +711,23 @@ onActivated(() => {
                 </button>
                 <button
                   type="button"
-                  class="glass-btn flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium whitespace-nowrap text-gray-200 transition disabled:opacity-40"
+                  class="glass-btn flex h-8 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-medium whitespace-nowrap text-gray-200 transition disabled:opacity-40"
                   :disabled="busyAction !== ''"
                   @click="removeHosts"
                 >
                   <UiIcon :name="busyAction === 'hostsRemove' ? 'spinner' : 'trash'" :size="13" />
                   Gỡ hosts
+                </button>
+                <button
+                  type="button"
+                  class="glass-btn flex h-8 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-medium whitespace-nowrap transition disabled:opacity-40"
+                  :class="status?.authBypass?.bypassed ? 'border-cyan-400/45 bg-cyan-500/12 text-cyan-200' : 'text-gray-200'"
+                  :disabled="busyAction !== ''"
+                  @click="status?.authBypass?.bypassed ? removeAuthBypass() : injectAuthBypass()"
+                  :title="status?.authBypass?.bypassed ? 'Đang bật Bypass Login: ' + (status?.authBypass?.email || '') : 'Bỏ qua màn hình đăng nhập Google trên App Antigravity'"
+                >
+                  <UiIcon :name="busyAction === 'authBypassInject' || busyAction === 'authBypassRemove' ? 'spinner' : 'login'" :size="13" />
+                  {{ status?.authBypass?.bypassed ? 'Đã Bypass Login' : 'Bypass Login' }}
                 </button>
                 <div class="ml-auto flex items-center gap-2">
                   <label class="flex cursor-pointer items-center gap-1.5 text-[11px] text-gray-400">
