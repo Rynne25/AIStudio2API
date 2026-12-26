@@ -28,6 +28,8 @@ type autoDeployer struct {
 
 	mu            sync.Mutex
 	procs         map[slotID]*slotProcess
+	stopHook      func(slotID)
+	drainInterval time.Duration
 	disabled      atomic.Bool
 	deploying     bool
 	lastSig       string
@@ -289,8 +291,13 @@ func (d *autoDeployer) drainAndStop(ctx context.Context, slot slotID, timeout ti
 	if st == nil {
 		return
 	}
+	interval := d.drainInterval
+	if interval <= 0 {
+		interval = 2 * time.Second
+	}
 	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
+	warned := false
+	for {
 		if ctx.Err() != nil {
 			return
 		}
@@ -299,20 +306,27 @@ func (d *autoDeployer) drainAndStop(ctx context.Context, slot slotID, timeout ti
 			slog.Info("drained and stopped old slot", "slot", string(slot))
 			return
 		}
+		if !warned && time.Now().After(deadline) {
+			warned = true
+			slog.Warn("old slot still has active connections after drain timeout; waiting until idle to stop", "slot", string(slot))
+		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(2 * time.Second):
+		case <-time.After(interval):
 		}
 	}
-	slog.Warn("old slot still has active connections after drain timeout; keeping alive", "slot", string(slot))
 }
 
 func (d *autoDeployer) stopSlotProcess(slot slotID) {
 	d.mu.Lock()
 	proc := d.procs[slot]
 	delete(d.procs, slot)
+	hook := d.stopHook
 	d.mu.Unlock()
+	if hook != nil {
+		hook(slot)
+	}
 	if proc == nil || proc.cmd == nil || proc.cmd.Process == nil {
 		return
 	}
