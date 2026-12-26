@@ -126,6 +126,12 @@ func (handler *spaHandler) ServeHTTP(writer http.ResponseWriter, request *http.R
 		serveAsset(handler.root, writer, request, requestPath, asset)
 		return
 	}
+	// Missing hashed assets (e.g. stale chunks after a Blue-Green swap) must 404,
+	// never fall back to index.html with HTTP 200 text/html.
+	if strings.HasPrefix(requestPath, "/assets/") {
+		http.NotFound(writer, request)
+		return
+	}
 	if request.Method == http.MethodHead && requestPath != "/" && requestPath != "/index.html" {
 		http.NotFound(writer, request)
 		return

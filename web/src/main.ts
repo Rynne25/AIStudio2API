@@ -28,6 +28,17 @@ function warmCjkFont(): void {
 void document.fonts.load('1em "Inter Variable"').catch(() => [])
 
 const app = createApp(ConsoleRoot).use(router).directive('tooltip', vTooltip)
+// Auto-recover once when a Blue-Green deploy rotates hashed chunk filenames under an open tab.
+const chunkReloadKey = 'aistudio2api.chunk-reload-at'
+window.addEventListener('vite:preloadError', (event) => {
+  event.preventDefault()
+  const now = Date.now()
+  const last = Number(sessionStorage.getItem(chunkReloadKey) || '0')
+  if (now - last > 10_000) {
+    sessionStorage.setItem(chunkReloadKey, String(now))
+    window.location.reload()
+  }
+})
 guardScrollSwipes()
 void Promise.all([router.isReady(), loadInitialLocale()]).then(() => {
   app.mount('#app')

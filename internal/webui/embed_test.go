@@ -121,6 +121,12 @@ func TestHandlerZstdFallbackAndETag(t *testing.T) {
 	if recIdx304.Code != http.StatusNotModified || recIdx304.Body.Len() != 0 {
 		t.Fatalf("spa index 304 status=%d len=%d", recIdx304.Code, recIdx304.Body.Len())
 	}
+	// 6. Missing hashed /assets/* must return 404, not SPA index.html
+	recMissing := httptest.NewRecorder()
+	handler.ServeHTTP(recMissing, httptest.NewRequest(http.MethodGet, "/assets/stale-hash.js", nil))
+	if recMissing.Code != http.StatusNotFound {
+		t.Fatalf("missing asset status=%d, want 404", recMissing.Code)
+	}
 }
 
 // TestHandlerBaseHref 验证任意页面路径返回的 <base> 都指向管理端根目录，经反向代理放在子目录下时指向该子目录
