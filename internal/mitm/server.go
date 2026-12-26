@@ -415,17 +415,26 @@ func (g *Gateway) handleModelEndpoint(w http.ResponseWriter, r *http.Request, re
 		return
 	}
 
-	var parsed map[string]any
+	var (
+		meta     envelopeMeta
+		hasMeta  bool
+		rawModel string
+	)
 	if len(bytes.TrimSpace(decoded)) > 0 {
-		if err := json.Unmarshal(decoded, &parsed); err != nil {
+		parsedMeta, err := parseEnvelopeMeta(decoded)
+		if err != nil {
 			g.handlePassthrough(w, r, decoded, "")
 			return
 		}
+		meta = parsedMeta
+		hasMeta = true
 	}
 
-	rawModel := ExtractModelFromRequest(r.URL.Path, parsed)
-	thinkingLevel := ExtractThinkingLevel(parsed)
-	res := resolver.Resolve(rawModel, thinkingLevel)
+	rawModel = extractModelFromURLPath(r.URL.Path)
+	if rawModel == "" {
+		rawModel = meta.model
+	}
+	res := resolver.Resolve(rawModel, meta.thinking)
 
 	if !res.IsLocal || g.geminiHandler == nil {
 		g.handlePassthrough(w, r, decoded, res.OriginalModel)
@@ -433,7 +442,12 @@ func (g *Gateway) handleModelEndpoint(w http.ResponseWriter, r *http.Request, re
 	}
 
 	g.localReqs.Add(1)
-	innerBody, err := UnwrapEnvelope(decoded, res)
+	var innerBody []byte
+	if hasMeta {
+		innerBody, err = unwrapEnvelopeFromMeta(meta, decoded, res)
+	} else {
+		innerBody, err = UnwrapEnvelope(decoded, res)
+	}
 	if err != nil {
 		g.writeError(w, http.StatusBadRequest, err)
 		return

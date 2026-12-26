@@ -273,6 +273,22 @@ func (c *antigravityController) TokenSaverEvents(limit int) []tokensaver.Event {
 	return c.pipeline.RecentEvents(limit)
 }
 
+func (c *antigravityController) Models(_ context.Context) (mitm.ModelsSnapshot, error) {
+	return c.gateway.ModelsSnapshot(), nil
+}
+
+func (c *antigravityController) UpsertModel(_ context.Context, model mitm.CustomModel) (mitm.ModelsSnapshot, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.gateway.UpsertCustomModel(model)
+}
+
+func (c *antigravityController) DeleteModel(_ context.Context, id string) (mitm.ModelsSnapshot, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.gateway.DeleteCustomModel(id)
+}
+
 func (c *antigravityController) StartIfEnabled(ctx context.Context) error {
 	warmAutoStartCache(ctx)
 	c.mu.Lock()

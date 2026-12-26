@@ -50,7 +50,7 @@ const deltaClass = computed(() => {
 
 <template>
   <article
-    class="group relative flex min-w-0 flex-col overflow-hidden rounded-2xl border border-indigo-200/15 bg-[rgba(15,19,38,0.68)] p-4 shadow-[0_8px_32px_-8px_rgba(3,5,15,0.65),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-xl transition-all duration-300 ease-out hover:-translate-y-0.5 hover:border-indigo-300/30 hover:bg-[rgba(20,25,48,0.78)] hover:shadow-[0_14px_38px_-10px_rgba(3,5,15,0.75),0_0_24px_-12px_var(--kpi-glow)]"
+    class="group relative flex min-w-0 flex-col overflow-hidden rounded-2xl border border-indigo-200/15 bg-[rgba(15,19,38,0.68)] p-4 shadow-[0_8px_32px_-8px_rgba(3,5,15,0.65),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-xl transition-[transform,border-color,background-color,box-shadow] duration-300 ease-out hover:-translate-y-0.5 hover:border-indigo-300/30 hover:bg-[rgba(20,25,48,0.78)] hover:shadow-[0_14px_38px_-10px_rgba(3,5,15,0.75),0_0_24px_-12px_var(--kpi-glow)]"
     :style="{ '--kpi-glow': color }"
   >
     <span

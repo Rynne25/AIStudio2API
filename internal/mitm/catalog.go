@@ -48,7 +48,6 @@ func (r *ModelResolver) MutateCatalog(rawJSON []byte) ([]byte, error) {
 	}
 
 	r.mu.Lock()
-	defer r.mu.Unlock()
 
 	modelsMap, _ := catalog["models"].(map[string]any)
 	if modelsMap == nil {
@@ -184,10 +183,12 @@ func (r *ModelResolver) MutateCatalog(rawJSON []byte) ([]byte, error) {
 		r.placeholders = usedPlaceholders
 		if r.dir != "" {
 			if err := SaveJSONAtomic(filepath.Join(r.dir, placeholderFileName), r.placeholders); err != nil {
+				r.mu.Unlock()
 				return nil, err
 			}
 		}
 	}
+	r.mu.Unlock()
 
 	return json.Marshal(catalog)
 }

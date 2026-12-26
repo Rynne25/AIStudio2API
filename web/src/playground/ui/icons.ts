@@ -96,7 +96,6 @@ import symbol_sports_esports from '@material-symbols/svg-300/outlined/sports_esp
 import symbol_star from '@material-symbols/svg-300/outlined/star.svg?raw'
 import symbol_star_shine from '@material-symbols/svg-300/outlined/star_shine.svg?raw'
 import symbol_stars from '@material-symbols/svg-300/outlined/stars.svg?raw'
-import symbol_stop from '@material-symbols/svg-300/outlined/stop.svg?raw'
 import symbol_stop_circle from '@material-symbols/svg-300/outlined/stop_circle.svg?raw'
 import symbol_support_agent from '@material-symbols/svg-300/outlined/support_agent.svg?raw'
 import symbol_terminal from '@material-symbols/svg-300/outlined/terminal.svg?raw'
@@ -151,7 +150,7 @@ export const icons = {
   check: symbol_check,
   spinner: symbol_progress_activity,
   play: symbol_play_arrow,
-  stop: symbol_stop,
+  stop: symbol_stop_fill,
   stopGeneration: symbol_stop_circle,
   refresh: symbol_refresh,
   logout: symbol_logout,

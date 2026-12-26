@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, onActivated, onDeactivated, onUnmounted, ref, watch } from 'vue'
 import { api } from '@/api'
 import { channelLabelKey, useI18n, type TranslationKey } from '@/i18n'
 import { clearSearchOnEscape } from '@/keyboard'
@@ -163,10 +163,11 @@ function active(request: RequestSummary): boolean {
 
 const activeCount = computed(() => visibleRequests.value.filter(active).length)
 
+const panelActive = ref(true)
 const now = ref(Date.now())
 let ticker: number | undefined
 watch(
-  () => props.requests.some(active),
+  () => panelActive.value && props.requests.some(active),
   (live) => {
     window.clearInterval(ticker)
     ticker = live ? window.setInterval(() => (now.value = Date.now()), 1000) : undefined
@@ -174,6 +175,13 @@ watch(
   },
   { immediate: true },
 )
+onActivated(() => {
+  panelActive.value = true
+  now.value = Date.now()
+})
+onDeactivated(() => {
+  panelActive.value = false
+})
 onUnmounted(() => window.clearInterval(ticker))
 
 function phaseText(request: RequestSummary): string {

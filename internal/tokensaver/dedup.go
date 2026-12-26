@@ -5,6 +5,8 @@ import (
 	"math/bits"
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -77,11 +79,14 @@ type dedupItem struct {
 }
 
 func applyDedup(contents []any, mode string, fileDedupEnabled, epochActive bool) (DedupStats, bool) {
+	return applyDedupRefs(contents, collectToolTextRefs(contents), mode, fileDedupEnabled, epochActive)
+}
+
+func applyDedupRefs(contents []any, refs []toolTextRef, mode string, fileDedupEnabled, epochActive bool) (DedupStats, bool) {
 	if mode != DedupRecency {
 		mode = DedupCacheSafe
 	}
 	stats := DedupStats{Mode: mode}
-	refs := collectToolTextRefs(contents)
 	if len(refs) == 0 {
 		return stats, false
 	}
@@ -99,7 +104,11 @@ func applyDedup(contents []any, mode string, fileDedupEnabled, epochActive bool)
 			continue
 		}
 		prefix, body := splitWrapperPrefix(orig)
-		norm := strings.TrimSpace(strings.ReplaceAll(body, "\r\n", "\n"))
+		norm := body
+		if strings.IndexByte(norm, '\r') >= 0 {
+			norm = strings.ReplaceAll(norm, "\r\n", "\n")
+		}
+		norm = strings.TrimSpace(norm)
 		if len(norm) < dedupMinChars {
 			continue
 		}
@@ -521,22 +530,94 @@ func simhashLengthCompatible(a, b int) bool {
 	return minL*2 >= maxL
 }
 
-func computeSimhash64(s string) uint64 {
-	var counts [64]int
-	words := strings.Fields(s)
-	addHash := func(h uint64) {
-		for b := range 64 {
-			if (h>>b)&1 == 1 {
-				counts[b]++
-			} else {
-				counts[b]--
+func isFieldSpaceASCII(b byte) bool {
+	return b == ' ' || b == '\t' || b == '\n' || b == '\v' || b == '\f' || b == '\r'
+}
+
+func nextFieldWord(s string, pos int) (word string, next int, ok bool) {
+	n := len(s)
+	for pos < n {
+		b := s[pos]
+		if b < utf8.RuneSelf {
+			if !isFieldSpaceASCII(b) {
+				break
 			}
+			pos++
+			continue
+		}
+		r, sz := utf8.DecodeRuneInString(s[pos:])
+		if !unicode.IsSpace(r) {
+			break
+		}
+		pos += sz
+	}
+	if pos >= n {
+		return "", n, false
+	}
+	start := pos
+	for pos < n {
+		b := s[pos]
+		if b < utf8.RuneSelf {
+			if isFieldSpaceASCII(b) {
+				break
+			}
+			pos++
+			continue
+		}
+		r, sz := utf8.DecodeRuneInString(s[pos:])
+		if unicode.IsSpace(r) {
+			break
+		}
+		pos += sz
+	}
+	return s[start:pos], pos, true
+}
+
+func computeSimhash64(s string) uint64 {
+	var ones [64]int
+	total := 0
+	addHash := func(h uint64) {
+		total++
+		for b := 0; b < 64; b += 8 {
+			ones[b+0] += int(h & 1)
+			ones[b+1] += int((h >> 1) & 1)
+			ones[b+2] += int((h >> 2) & 1)
+			ones[b+3] += int((h >> 3) & 1)
+			ones[b+4] += int((h >> 4) & 1)
+			ones[b+5] += int((h >> 5) & 1)
+			ones[b+6] += int((h >> 6) & 1)
+			ones[b+7] += int((h >> 7) & 1)
+			h >>= 8
 		}
 	}
-	if len(words) >= 6 {
-		for i := 0; i+2 < len(words); i++ {
-			shingle := words[i] + " " + words[i+1] + " " + words[i+2]
-			addHash(hashShingle64(shingle))
+
+	var first [6]string
+	nFirst := 0
+	pos := 0
+	for nFirst < 6 {
+		w, next, ok := nextFieldWord(s, pos)
+		if !ok {
+			break
+		}
+		first[nFirst] = w
+		nFirst++
+		pos = next
+	}
+
+	if nFirst == 6 {
+		addHash(hashShingle3(first[0], first[1], first[2]))
+		addHash(hashShingle3(first[1], first[2], first[3]))
+		addHash(hashShingle3(first[2], first[3], first[4]))
+		addHash(hashShingle3(first[3], first[4], first[5]))
+		w0, w1 := first[4], first[5]
+		for {
+			w2, next, ok := nextFieldWord(s, pos)
+			if !ok {
+				break
+			}
+			pos = next
+			addHash(hashShingle3(w0, w1, w2))
+			w0, w1 = w1, w2
 		}
 	} else {
 		runes := []rune(s)
@@ -552,13 +633,41 @@ func computeSimhash64(s string) uint64 {
 			}
 		}
 	}
+
 	var out uint64
 	for b := range 64 {
-		if counts[b] > 0 {
+		if ones[b]*2 > total {
 			out |= 1 << b
 		}
 	}
 	return out
+}
+
+func hashShingle3(w0, w1, w2 string) uint64 {
+	h := fnvOffset64
+	for i := 0; i < len(w0); i++ {
+		h ^= uint64(w0[i])
+		h *= fnvPrime64
+	}
+	h ^= uint64(' ')
+	h *= fnvPrime64
+	for i := 0; i < len(w1); i++ {
+		h ^= uint64(w1[i])
+		h *= fnvPrime64
+	}
+	h ^= uint64(' ')
+	h *= fnvPrime64
+	for i := 0; i < len(w2); i++ {
+		h ^= uint64(w2[i])
+		h *= fnvPrime64
+	}
+	// splitmix64 finalizer
+	h ^= h >> 30
+	h *= 0xbf58476d1ce4e5b9
+	h ^= h >> 27
+	h *= 0x94d049bb133111eb
+	h ^= h >> 31
+	return h
 }
 
 func hashShingle64(s string) uint64 {

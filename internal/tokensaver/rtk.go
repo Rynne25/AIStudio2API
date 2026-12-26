@@ -93,8 +93,11 @@ var rtkFilters = []rtkFilter{
 }
 
 func applyRTK(contents []any) (LayerStats, bool) {
+	return applyRTKRefs(collectToolTextRefs(contents))
+}
+
+func applyRTKRefs(refs []toolTextRef) (LayerStats, bool) {
 	var stats LayerStats
-	refs := collectToolTextRefs(contents)
 	for _, ref := range refs {
 		orig := ref.get()
 		if len(orig) < rtkMinLen || len(orig) > rtkMaxLen || hasMarkerPrefix(orig) {
@@ -126,7 +129,10 @@ func runRTKFilter(body string) (out string) {
 			out = ""
 		}
 	}()
-	norm := strings.ReplaceAll(body, "\r\n", "\n")
+	norm := body
+	if strings.IndexByte(body, '\r') >= 0 {
+		norm = strings.ReplaceAll(body, "\r\n", "\n")
+	}
 	head := headUTF8(norm, rtkDetectHeadLen)
 	for _, f := range rtkFilters {
 		if f.match(head, norm) {
@@ -164,7 +170,12 @@ func stripANSI(s string) string {
 	return ansiRe.ReplaceAllString(s, "")
 }
 
-func matchGitLog(head, _ string) bool { return rtkGitLogRe.MatchString(head) }
+func matchGitLog(head, _ string) bool {
+	if !strings.Contains(head, "commit ") {
+		return false
+	}
+	return rtkGitLogRe.MatchString(head)
+}
 
 func filterGitLog(full string) string {
 	lines := strings.Split(full, "\n")
@@ -221,7 +232,12 @@ func filterGitLog(full string) string {
 	return strings.Join(out, "\n")
 }
 
-func matchGitDiff(head, _ string) bool { return rtkGitDiffRe.MatchString(head) }
+func matchGitDiff(head, _ string) bool {
+	if !strings.Contains(head, "diff --") && !strings.Contains(head, "@@ ") && !strings.Contains(head, "@@@ ") {
+		return false
+	}
+	return rtkGitDiffRe.MatchString(head)
+}
 
 func filterGitDiff(full string) string {
 	const (
@@ -331,17 +347,30 @@ func filterGitDiff(full string) string {
 }
 
 func matchGitStatus(head, _ string) bool {
-	if rtkGitStatusRe.MatchString(head) {
+	if (strings.Contains(head, "On branch ") ||
+		strings.Contains(head, "nothing to commit") ||
+		strings.Contains(head, "Changes ") ||
+		strings.Contains(head, "Untracked files:")) && rtkGitStatusRe.MatchString(head) {
 		return true
 	}
 	nonEmpty, matched := 0, 0
-	for _, line := range strings.Split(head, "\n") {
-		if strings.TrimSpace(line) == "" {
-			continue
+	for rest := head; ; {
+		var line string
+		if idx := strings.IndexByte(rest, '\n'); idx >= 0 {
+			line = rest[:idx]
+			rest = rest[idx+1:]
+		} else {
+			line = rest
+			rest = ""
 		}
-		nonEmpty++
-		if rtkGitShortRe.MatchString(line) {
-			matched++
+		if strings.TrimSpace(line) != "" {
+			nonEmpty++
+			if len(line) >= 4 && line[2] == ' ' && rtkGitShortRe.MatchString(line) {
+				matched++
+			}
+		}
+		if rest == "" {
+			break
 		}
 	}
 	return nonEmpty >= 3 && matched*5 >= nonEmpty*3
@@ -369,10 +398,24 @@ func filterGitStatus(full string) string {
 
 func matchTsc(head, _ string) bool {
 	h := stripANSI(head)
-	for _, line := range strings.Split(h, "\n") {
+	if !strings.Contains(h, "TS") {
+		return false
+	}
+	for rest := h; ; {
+		var line string
+		if idx := strings.IndexByte(rest, '\n'); idx >= 0 {
+			line = rest[:idx]
+			rest = rest[idx+1:]
+		} else {
+			line = rest
+			rest = ""
+		}
 		t := strings.TrimSpace(line)
-		if rtkTscParenRe.MatchString(t) || rtkTscColonRe.MatchString(t) || rtkTscGlobalRe.MatchString(t) {
+		if strings.Contains(t, "TS") && (rtkTscParenRe.MatchString(t) || rtkTscColonRe.MatchString(t) || rtkTscGlobalRe.MatchString(t)) {
 			return true
+		}
+		if rest == "" {
+			break
 		}
 	}
 	return false
@@ -463,7 +506,11 @@ func formatGroupedDiagnostics(tool string, total int, byFile map[string][]string
 }
 
 func matchVitest(head, _ string) bool {
-	return rtkVitestHeadRe.MatchString(stripANSI(head))
+	h := stripANSI(head)
+	if !strings.Contains(h, "Tests") && !strings.Contains(h, `"numTotalTests"`) && !strings.Contains(h, `"testResults"`) {
+		return false
+	}
+	return rtkVitestHeadRe.MatchString(h)
 }
 
 func filterVitest(full string) string {
@@ -518,7 +565,11 @@ func filterVitest(full string) string {
 }
 
 func matchPHPUnit(head, _ string) bool {
-	return rtkPHPUnitRe.MatchString(stripANSI(head))
+	h := stripANSI(head)
+	if !strings.Contains(h, "PHPUnit ") && !strings.Contains(h, "Tests:") && !strings.Contains(h, "OK (") {
+		return false
+	}
+	return rtkPHPUnitRe.MatchString(h)
 }
 
 func filterPHPUnit(full string) string {
@@ -561,10 +612,14 @@ func filterPHPUnit(full string) string {
 
 func matchCargoTest(head, full string) bool {
 	clean := stripANSI(head)
-	if rtkCargoResRe.MatchString(clean) {
+	hasRes := strings.Contains(clean, "test result:")
+	if hasRes && rtkCargoResRe.MatchString(clean) {
 		return true
 	}
-	return rtkCargoRunRe.MatchString(clean) && rtkCargoResRe.MatchString(stripANSI(full))
+	if !strings.Contains(clean, "running ") {
+		return false
+	}
+	return rtkCargoRunRe.MatchString(clean) && strings.Contains(full, "test result:") && rtkCargoResRe.MatchString(stripANSI(full))
 }
 
 func filterCargoTest(full string) string {
@@ -609,7 +664,11 @@ func filterCargoTest(full string) string {
 }
 
 func matchPytest(head, _ string) bool {
-	return rtkPytestHeadRe.MatchString(stripANSI(head))
+	h := stripANSI(head)
+	if !strings.Contains(h, "test session starts") && !strings.Contains(h, "=") {
+		return false
+	}
+	return rtkPytestHeadRe.MatchString(h)
 }
 
 func filterPytest(full string) string {
@@ -648,7 +707,12 @@ func filterPytest(full string) string {
 }
 
 func matchGoTest(head, _ string) bool {
-	return rtkGoTestRe.MatchString(stripANSI(head))
+	h := stripANSI(head)
+	if !strings.Contains(h, "--- ") && !strings.Contains(h, "ok ") && !strings.Contains(h, "ok\t") &&
+		!strings.Contains(h, "FAIL ") && !strings.Contains(h, "FAIL\t") && !strings.Contains(h, `"Action":"`) {
+		return false
+	}
+	return rtkGoTestRe.MatchString(h)
 }
 
 func filterGoTest(full string) string {
@@ -747,7 +811,13 @@ func filterGoTestJSONL(lines []string) string {
 	return strings.Join(out, "\n")
 }
 
-func matchMypy(head, _ string) bool { return rtkMypyRe.MatchString(stripANSI(head)) }
+func matchMypy(head, _ string) bool {
+	h := stripANSI(head)
+	if !strings.Contains(h, ".py") && !strings.Contains(h, "Success:") {
+		return false
+	}
+	return rtkMypyRe.MatchString(h)
+}
 
 func filterMypy(full string) string {
 	clean := stripANSI(full)
@@ -781,9 +851,23 @@ func matchRuffCheck(head, _ string) bool {
 	if strings.HasPrefix(clean, "[") && strings.Contains(clean, `"filename"`) && strings.Contains(clean, `"code"`) {
 		return true
 	}
-	for _, line := range strings.Split(clean, "\n") {
-		if rtkRuffLineRe.MatchString(strings.TrimSpace(line)) {
+	if !strings.Contains(clean, ".py") {
+		return false
+	}
+	for rest := clean; ; {
+		var line string
+		if idx := strings.IndexByte(rest, '\n'); idx >= 0 {
+			line = rest[:idx]
+			rest = rest[idx+1:]
+		} else {
+			line = rest
+			rest = ""
+		}
+		if strings.Contains(line, ".py") && rtkRuffLineRe.MatchString(strings.TrimSpace(line)) {
 			return true
+		}
+		if rest == "" {
+			break
 		}
 	}
 	return false
@@ -828,7 +912,33 @@ func filterRuffCheck(full string) string {
 }
 
 func matchBuildOutput(head, _ string) bool {
-	return rtkBuildRe.MatchString(stripANSI(head))
+	h := stripANSI(head)
+	for rest := h; ; {
+		var line string
+		if idx := strings.IndexByte(rest, '\n'); idx >= 0 {
+			line = rest[:idx]
+			rest = rest[idx+1:]
+		} else {
+			line = rest
+			rest = ""
+		}
+		if strings.HasPrefix(line, "npm ") || strings.HasPrefix(line, "yarn ") ||
+			strings.HasPrefix(line, "[ERROR]") || strings.HasPrefix(line, "BUILD ") ||
+			strings.HasPrefix(line, "Successfully ") || strings.HasPrefix(line, "ERROR:") {
+			if rtkBuildRe.MatchString(line) {
+				return true
+			}
+		} else {
+			trimmed := strings.TrimLeft(line, " \t")
+			if strings.HasPrefix(trimmed, "Compiling ") || strings.HasPrefix(trimmed, "Downloading ") || strings.HasPrefix(trimmed, "Finished ") {
+				return true
+			}
+		}
+		if rest == "" {
+			break
+		}
+	}
+	return false
 }
 
 func filterBuildOutput(full string) string {
@@ -896,16 +1006,31 @@ func parseGrepLine(line string) (path, lineNum, content string, ok bool) {
 }
 
 func matchGrep(head, _ string) bool {
+	if strings.IndexByte(head, ':') < 0 {
+		return false
+	}
 	checked := 0
-	for _, line := range strings.Split(head, "\n") {
-		if strings.TrimSpace(line) == "" {
-			continue
+	for rest := head; ; {
+		var line string
+		if idx := strings.IndexByte(rest, '\n'); idx >= 0 {
+			line = rest[:idx]
+			rest = rest[idx+1:]
+		} else {
+			line = rest
+			rest = ""
 		}
-		if _, _, _, ok := parseGrepLine(line); ok {
-			return true
+		if strings.TrimSpace(line) != "" {
+			if strings.IndexByte(line, ':') >= 0 {
+				if _, _, _, ok := parseGrepLine(line); ok {
+					return true
+				}
+			}
+			checked++
+			if checked >= 5 {
+				break
+			}
 		}
-		checked++
-		if checked >= 5 {
+		if rest == "" {
 			break
 		}
 	}
@@ -950,17 +1075,27 @@ func looksLikePathLine(s string) bool {
 	return strings.Contains(s, "/") || strings.Contains(s, "\\") || strings.HasPrefix(s, ".") || rtkWinDriveRe.MatchString(s)
 }
 
-func matchFind(head, full string) bool {
+func matchFind(_, full string) bool {
 	nonEmpty := 0
-	for _, line := range strings.Split(full, "\n") {
+	for rest := full; ; {
+		var line string
+		if idx := strings.IndexByte(rest, '\n'); idx >= 0 {
+			line = rest[:idx]
+			rest = rest[idx+1:]
+		} else {
+			line = rest
+			rest = ""
+		}
 		t := strings.TrimSpace(line)
-		if t == "" {
-			continue
+		if t != "" {
+			if !looksLikePathLine(t) {
+				return false
+			}
+			nonEmpty++
 		}
-		if !looksLikePathLine(t) {
-			return false
+		if rest == "" {
+			break
 		}
-		nonEmpty++
 	}
 	return nonEmpty >= 3
 }
@@ -1008,7 +1143,9 @@ func filterFind(full string) string {
 	return formatGroupedPaths(paths)
 }
 
-func matchTree(head, _ string) bool { return rtkTreeRe.MatchString(head) }
+func matchTree(head, _ string) bool {
+	return strings.Contains(head, "├──") || strings.Contains(head, "└──") || strings.Contains(head, "│  ")
+}
 
 func filterTree(full string) string {
 	const maxLines = 200
@@ -1028,16 +1165,36 @@ func filterTree(full string) string {
 }
 
 func matchLs(head, _ string) bool {
-	if rtkLsTotalRe.MatchString(head) {
+	if strings.Contains(head, "total ") && rtkLsTotalRe.MatchString(head) {
 		return true
 	}
 	matched := 0
-	for _, line := range strings.Split(head, "\n") {
-		if rtkLsEntryRe.MatchString(strings.TrimSpace(line)) {
-			matched++
+	for rest := head; ; {
+		var line string
+		if idx := strings.IndexByte(rest, '\n'); idx >= 0 {
+			line = rest[:idx]
+			rest = rest[idx+1:]
+		} else {
+			line = rest
+			rest = ""
+		}
+		t := strings.TrimSpace(line)
+		if len(t) >= 12 {
+			switch t[0] {
+			case '-', 'd', 'l', 'b', 'c', 'p', 's':
+				if rtkLsEntryRe.MatchString(t) {
+					matched++
+					if matched >= 3 {
+						return true
+					}
+				}
+			}
+		}
+		if rest == "" {
+			break
 		}
 	}
-	return matched >= 3
+	return false
 }
 
 func shouldIgnoreLsName(name string) bool {
@@ -1105,20 +1262,29 @@ func filterSearchList(full string) string {
 }
 
 func matchReadNumbered(_, full string) bool {
-	lines := strings.Split(full, "\n")
-	if len(lines) < 250 {
+	if strings.Count(full, "\n")+1 < 250 {
 		return false
 	}
 	nonEmpty, matched := 0, 0
-	for _, line := range lines {
-		if strings.TrimSpace(line) == "" {
-			continue
+	for rest := full; ; {
+		var line string
+		if idx := strings.IndexByte(rest, '\n'); idx >= 0 {
+			line = rest[:idx]
+			rest = rest[idx+1:]
+		} else {
+			line = rest
+			rest = ""
 		}
-		nonEmpty++
-		if rtkReadNumRe.MatchString(line) {
-			matched++
+		if strings.TrimSpace(line) != "" {
+			nonEmpty++
+			if strings.IndexByte(line, '|') >= 0 && rtkReadNumRe.MatchString(line) {
+				matched++
+			}
+			if nonEmpty >= 100 {
+				break
+			}
 		}
-		if nonEmpty >= 100 {
+		if rest == "" {
 			break
 		}
 	}
@@ -1138,22 +1304,35 @@ func filterReadNumbered(full string) string {
 }
 
 func matchDedupLog(_, full string) bool {
+	if strings.Count(full, "\n") < 4 {
+		return false
+	}
 	nonEmpty := 0
 	prev := ""
 	run := 0
-	for _, line := range strings.Split(full, "\n") {
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-		nonEmpty++
-		if line == prev {
-			run++
+	for rest := full; ; {
+		var line string
+		if idx := strings.IndexByte(rest, '\n'); idx >= 0 {
+			line = rest[:idx]
+			rest = rest[idx+1:]
 		} else {
-			prev = line
-			run = 1
+			line = rest
+			rest = ""
 		}
-		if nonEmpty >= 5 && run >= 3 {
-			return true
+		if strings.TrimSpace(line) != "" {
+			nonEmpty++
+			if line == prev {
+				run++
+			} else {
+				prev = line
+				run = 1
+			}
+			if nonEmpty >= 5 && run >= 3 {
+				return true
+			}
+		}
+		if rest == "" {
+			break
 		}
 	}
 	return false

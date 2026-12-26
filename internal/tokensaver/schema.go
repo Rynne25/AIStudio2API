@@ -1,8 +1,9 @@
 package tokensaver
 
 import (
-	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -13,8 +14,6 @@ const (
 )
 
 var (
-	whitespaceRe = regexp.MustCompile(`\s+`)
-
 	droppedSchemaKeys = []string{
 		"$schema", "$id", "$comment", "examples", "example", "title",
 	}
@@ -47,11 +46,8 @@ func applyToolSchemaCompact(body map[string]any) (ToolSchemaStats, bool) {
 	names := collectToolNames(toolArrays)
 	stats.HasUtcpCodemode = detectUtcpCodemode(names)
 
-	bytesBefore := 0
-	for _, arr := range toolArrays {
-		bytesBefore += jsonLen(arr)
-	}
 	compacted := 0
+	saved := 0
 	for _, arr := range toolArrays {
 		for _, rawTool := range arr {
 			tool, ok := rawTool.(map[string]any)
@@ -60,8 +56,9 @@ func applyToolSchemaCompact(body map[string]any) (ToolSchemaStats, bool) {
 			}
 			if tp, _ := tool["type"].(string); tp == "function" {
 				if fn, ok := tool["function"].(map[string]any); ok && fn != nil {
-					if compactToolDecl(fn) {
+					if delta := compactToolDecl(fn); delta > 0 {
 						compacted++
+						saved += delta
 					}
 					continue
 				}
@@ -69,25 +66,20 @@ func applyToolSchemaCompact(body map[string]any) (ToolSchemaStats, bool) {
 			if decls, ok := tool["functionDeclarations"].([]any); ok {
 				for _, rawDecl := range decls {
 					if decl, ok := rawDecl.(map[string]any); ok && decl != nil {
-						if compactToolDecl(decl) {
+						if delta := compactToolDecl(decl); delta > 0 {
 							compacted++
+							saved += delta
 						}
 					}
 				}
 				continue
 			}
-			if compactToolDecl(tool) {
+			if delta := compactToolDecl(tool); delta > 0 {
 				compacted++
+				saved += delta
 			}
 		}
 	}
-	bytesAfter := 0
-	for _, arr := range toolArrays {
-		bytesAfter += jsonLen(arr)
-	}
-	saved := max(0, bytesBefore-bytesAfter)
-	stats.BytesBefore = bytesBefore
-	stats.BytesAfter = bytesAfter
 	stats.BytesSaved = saved
 	stats.TokensSaved = estTokens(saved)
 	if saved > 0 {
@@ -149,8 +141,8 @@ func detectUtcpCodemode(names []string) bool {
 	return hasChain && hasSearch
 }
 
-func compactToolDecl(decl map[string]any) bool {
-	changed := false
+func compactToolDecl(decl map[string]any) int {
+	saved := 0
 	name, _ := decl["name"].(string)
 	descLimit := maxToolDescChars
 	if _, isUtcp := utcpToolNames[name]; isUtcp || strings.HasPrefix(name, "utcp-codemode") {
@@ -159,84 +151,193 @@ func compactToolDecl(decl map[string]any) bool {
 	if desc, ok := decl["description"].(string); ok {
 		if next := compactDescription(desc, descLimit); next != desc {
 			decl["description"] = next
-			changed = true
+			if d := len(desc) - len(next); d > 0 {
+				saved += d
+			}
 		}
 	}
 	for _, key := range schemaParamRoots {
 		if root, ok := decl[key]; ok && root != nil {
-			if compactSchemaNode(root, 0) {
-				changed = true
-			}
+			saved += compactSchemaNode(root, 0)
 		}
 	}
-	return changed
+	return saved
 }
 
-func compactSchemaNode(node any, depth int) bool {
+func compactSchemaNode(node any, depth int) int {
 	if node == nil || depth > maxSchemaDepth {
-		return false
+		return 0
 	}
 	switch n := node.(type) {
 	case []any:
-		changed := false
+		saved := 0
 		for _, elem := range n {
-			if compactSchemaNode(elem, depth+1) {
-				changed = true
-			}
+			saved += compactSchemaNode(elem, depth+1)
 		}
-		return changed
+		return saved
 	case map[string]any:
-		changed := false
+		saved := 0
 		for _, key := range droppedSchemaKeys {
-			if _, ok := n[key]; ok {
+			if val, ok := n[key]; ok {
+				saved += len(key) + 4 + jsonLen(val)
 				delete(n, key)
-				changed = true
 			}
 		}
 		if desc, ok := n["description"].(string); ok {
 			if next := compactDescription(desc, maxParamDescChars); next != desc {
 				n["description"] = next
-				changed = true
+				if d := len(desc) - len(next); d > 0 {
+					saved += d
+				}
 			}
 		}
 		for _, key := range schemaContainers {
 			if sub, ok := n[key].(map[string]any); ok {
 				for _, child := range sub {
-					if compactSchemaNode(child, depth+1) {
-						changed = true
-					}
+					saved += compactSchemaNode(child, depth+1)
 				}
 			}
 		}
 		for _, key := range schemaObjects {
 			if sub, ok := n[key]; ok && sub != nil {
-				if compactSchemaNode(sub, depth+1) {
-					changed = true
-				}
+				saved += compactSchemaNode(sub, depth+1)
 			}
 		}
 		for _, key := range schemaArrays {
 			if arr, ok := n[key].([]any); ok {
 				for _, elem := range arr {
-					if compactSchemaNode(elem, depth+1) {
-						changed = true
-					}
+					saved += compactSchemaNode(elem, depth+1)
 				}
 			}
 		}
-		return changed
+		return saved
 	default:
-		return false
+		return 0
 	}
 }
 
+func isRE2Space(b byte) bool {
+	return b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == '\f'
+}
+
 func compactDescription(s string, maxChars int) string {
-	collapsed := strings.TrimSpace(whitespaceRe.ReplaceAllString(s, " "))
-	if len([]rune(collapsed)) <= maxChars {
-		return collapsed
+	// Zero-allocation fast path for already-clean ASCII descriptions within limit.
+	n := len(s)
+	if n == 0 {
+		return ""
 	}
+	if n <= maxChars && !isRE2Space(s[0]) && !isRE2Space(s[n-1]) {
+		clean := true
+		prevSpace := false
+		for i := 0; i < n; i++ {
+			b := s[i]
+			if b >= utf8.RuneSelf || b == '\t' || b == '\n' || b == '\r' || b == '\f' {
+				clean = false
+				break
+			}
+			if b == ' ' {
+				if prevSpace {
+					clean = false
+					break
+				}
+				prevSpace = true
+			} else {
+				prevSpace = false
+			}
+		}
+		if clean {
+			return s
+		}
+	}
+
+	var sb strings.Builder
+	sb.Grow(min(n, maxChars+4))
+	inSpace := false
+	started := false
+	runes := 0
 	keep := max(1, maxChars-3)
-	runes := []rune(collapsed)
-	trimmed := strings.TrimRight(string(runes[:keep]), " \t\r\n")
-	return trimmed + "..."
+	keepByte := -1
+	truncated := false
+
+	for i := 0; i < n; {
+		b := s[i]
+		if b < utf8.RuneSelf {
+			if isRE2Space(b) {
+				if started {
+					inSpace = true
+				}
+				i++
+				continue
+			}
+			if inSpace {
+				if runes == keep {
+					keepByte = sb.Len()
+				}
+				runes++
+				if runes > maxChars {
+					truncated = true
+					break
+				}
+				sb.WriteByte(' ')
+				inSpace = false
+			}
+			started = true
+			if runes == keep {
+				keepByte = sb.Len()
+			}
+			runes++
+			if runes > maxChars {
+				truncated = true
+				break
+			}
+			sb.WriteByte(b)
+			i++
+			continue
+		}
+		r, sz := utf8.DecodeRuneInString(s[i:])
+		i += sz
+		if !started && unicode.IsSpace(r) {
+			continue
+		}
+		if inSpace {
+			if runes == keep {
+				keepByte = sb.Len()
+			}
+			runes++
+			if runes > maxChars {
+				truncated = true
+				break
+			}
+			sb.WriteByte(' ')
+			inSpace = false
+		}
+		started = true
+		if runes == keep {
+			keepByte = sb.Len()
+		}
+		runes++
+		if runes > maxChars {
+			truncated = true
+			break
+		}
+		sb.WriteRune(r)
+	}
+
+	out := strings.TrimRightFunc(sb.String(), unicode.IsSpace)
+	if !truncated {
+		if utf8.RuneCountInString(out) <= maxChars {
+			return out
+		}
+	}
+	if keepByte < 0 || keepByte > len(out) {
+		// Fallback if trailing unicode spaces shifted counts.
+		rSlice := []rune(out)
+		if len(rSlice) <= maxChars {
+			return out
+		}
+		out = string(rSlice[:keep])
+	} else {
+		out = out[:keepByte]
+	}
+	return strings.TrimRight(out, " \t\r\n") + "..."
 }

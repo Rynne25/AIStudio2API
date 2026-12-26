@@ -87,7 +87,7 @@ const overhang = (key: TranslationKey) => (t(key).endsWith('）') ? '-mr-1.5' : 
   <div class="max-h-[min(35rem,66vh)] overflow-y-auto [scrollbar-gutter:stable]">
     <div
       :class="gridClass"
-      class="sticky top-0 z-10 border-b border-indigo-200/15 bg-[rgba(11,14,28,0.92)] py-2.5 text-[11px] font-medium tracking-wider text-slate-400 uppercase backdrop-blur-xl"
+      class="sticky top-0 z-10 border-b border-indigo-200/15 bg-[rgba(11,14,28,0.96)] py-2.5 text-[11px] font-medium tracking-wider text-slate-400 uppercase"
     >
       <span class="pl-5.5 @max-4xl:pl-0">{{
         t(view === 'model' ? 'quota.model' : 'quota.account')

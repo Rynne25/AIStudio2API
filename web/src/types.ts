@@ -944,6 +944,25 @@ export interface AntigravitySystemStatus {
   autoStart: AntigravityAutoStartStatus
 }
 
+export interface AntigravityCustomModel {
+  id: string
+  displayName: string
+  targetModel: string
+  tagTitle?: string
+  supportsImages: boolean
+  supportsThinking: boolean
+  thinkingLevels?: string[]
+  thinkingBudget?: number
+  maxTokens?: number
+  maxOutputTokens?: number
+  enabled: boolean
+}
+
+export interface AntigravityModelsSnapshot {
+  customModels: AntigravityCustomModel[]
+  aliasCount: number
+}
+
 export interface AntigravityStatus {
   mitm: AntigravityMITMConfig
   gateway: AntigravityGatewayStats

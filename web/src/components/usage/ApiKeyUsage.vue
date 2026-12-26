@@ -28,7 +28,7 @@ const total = computed(() => props.report.totals.requests)
     </header>
     <div class="max-h-[min(26rem,48vh)] overflow-auto [scrollbar-gutter:stable]">
       <table class="w-full text-left text-xs whitespace-nowrap">
-        <thead class="sticky top-0 z-10 border-b border-indigo-200/15 bg-[rgba(11,14,28,0.92)] align-bottom text-[11px] tracking-wider text-slate-400 uppercase backdrop-blur-xl">
+        <thead class="sticky top-0 z-10 border-b border-indigo-200/15 bg-[rgba(11,14,28,0.96)] align-bottom text-[11px] tracking-wider text-slate-400 uppercase">
           <tr>
             <th scope="col" class="px-4 py-2.5 font-medium">{{ t('usage.dimension.api_key') }}</th>
             <th scope="col" class="px-2 py-2.5 text-right font-medium break-keep whitespace-normal">

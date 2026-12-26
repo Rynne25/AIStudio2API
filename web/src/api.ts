@@ -12,9 +12,11 @@ import type {
   AdminEvent,
   AntigravityAutoStartStatus,
   AntigravityAutoUpdateStatus,
+  AntigravityCustomModel,
   AntigravityHostsStatus,
   AntigravityImportSummary,
   AntigravityMITMConfig,
+  AntigravityModelsSnapshot,
   AntigravityStatus,
   CamoufoxLocalReport,
   CamoufoxVersionReport,
@@ -378,6 +380,16 @@ export const api = {
       method: 'DELETE',
     }),
   antigravityStatus: () => requestJSON<AntigravityStatus>('/api/antigravity/status'),
+  antigravityModels: () => requestJSON<AntigravityModelsSnapshot>('/api/antigravity/models'),
+  upsertAntigravityModel: (model: AntigravityCustomModel) =>
+    requestJSON<AntigravityModelsSnapshot>('/api/antigravity/models', {
+      method: 'POST',
+      body: jsonBody(model),
+    }),
+  deleteAntigravityModel: (id: string) =>
+    requestJSON<AntigravityModelsSnapshot>(`/api/antigravity/models/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
   updateAntigravityMITM: (cfg: AntigravityMITMConfig) =>
     requestJSON<AntigravityStatus>('/api/antigravity/mitm', {
       method: 'PUT',

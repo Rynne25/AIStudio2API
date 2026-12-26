@@ -13,8 +13,16 @@ export function useHorizontalNavFade(
         fadeRight.value = false
         return
       }
+      let raf = 0
       const update = () => {
         fadeRight.value = element.scrollWidth - element.clientWidth - element.scrollLeft > 1
+      }
+      const scheduleUpdate = () => {
+        if (raf !== 0) return
+        raf = window.requestAnimationFrame(() => {
+          raf = 0
+          update()
+        })
       }
       const onWheel = (event: WheelEvent) => {
         if (
@@ -26,15 +34,16 @@ export function useHorizontalNavFade(
         event.preventDefault()
         element.scrollLeft += event.deltaY
       }
-      const observer = new ResizeObserver(update)
+      const observer = new ResizeObserver(scheduleUpdate)
       observer.observe(element)
       for (const child of element.children) observer.observe(child)
-      element.addEventListener('scroll', update, { passive: true })
+      element.addEventListener('scroll', scheduleUpdate, { passive: true })
       element.addEventListener('wheel', onWheel, { passive: false })
       update()
       onCleanup(() => {
+        if (raf !== 0) window.cancelAnimationFrame(raf)
         observer.disconnect()
-        element.removeEventListener('scroll', update)
+        element.removeEventListener('scroll', scheduleUpdate)
         element.removeEventListener('wheel', onWheel)
       })
     },
@@ -55,7 +64,10 @@ export function useRevealCurrent(
   watch(
     [target, current],
     ([bar]) => {
-      const item = bar?.querySelector('[aria-current="page"], [aria-selected="true"]')
+      const items = bar?.querySelectorAll<HTMLElement>(
+        '[aria-current="page"], [aria-selected="true"]',
+      )
+      const item = items ? Array.from(items).find((el) => el.offsetParent !== null) : undefined
       if (!bar || !item || bar.scrollWidth <= bar.clientWidth + 1) return
       const barRect = bar.getBoundingClientRect()
       const itemRect = item.getBoundingClientRect()

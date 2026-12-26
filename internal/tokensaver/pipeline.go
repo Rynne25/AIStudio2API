@@ -112,10 +112,16 @@ func (p *Pipeline) ApplyGemini(body []byte, opts ApplyOptions) (out []byte, ev E
 		}
 	}
 
+	// Share collected tool text refs across RTK and DEDUP (neither mutates turn["parts"] slices).
+	var toolRefs []toolTextRef
+	if hasContents && (cfg.RTKEnabled || cfg.ToolDedupEnabled) {
+		toolRefs = collectToolTextRefs(contents)
+	}
+
 	// 2. RTK (runs even on short calls)
 	if hasContents && cfg.RTKEnabled {
 		var changed bool
-		rtkStats, changed = applyRTK(contents)
+		rtkStats, changed = applyRTKRefs(toolRefs)
 		if changed {
 			mutated = true
 			layers = append(layers, "RTK")
@@ -136,7 +142,7 @@ func (p *Pipeline) ApplyGemini(body []byte, opts ApplyOptions) (out []byte, ev E
 	if hasContents && cfg.ToolDedupEnabled {
 		var changed bool
 		fileDedup := cfg.CompactEnabled || cfg.ToolDedupEnabled
-		dedupStats, changed = applyDedup(contents, cfg.ToolDedupMode, fileDedup, compactTriggered)
+		dedupStats, changed = applyDedupRefs(contents, toolRefs, cfg.ToolDedupMode, fileDedup, compactTriggered)
 		if changed {
 			mutated = true
 			layers = append(layers, "DEDUP")

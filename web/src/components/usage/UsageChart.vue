@@ -75,6 +75,7 @@ let tipWidth = 200
 let tipHeight = 90
 
 let resizeObserver: ResizeObserver | undefined
+let resizeFrame = 0
 onMounted(() => {
   const el = container.value
   if (!el) return
@@ -83,10 +84,22 @@ onMounted(() => {
     height.value = el.clientHeight
   }
   update()
-  resizeObserver = new ResizeObserver(update)
+  resizeObserver = new ResizeObserver(() => {
+    if (resizeFrame) return
+    resizeFrame = window.requestAnimationFrame(() => {
+      resizeFrame = 0
+      update()
+    })
+  })
   resizeObserver.observe(el)
 })
-onUnmounted(() => resizeObserver?.disconnect())
+onUnmounted(() => {
+  resizeObserver?.disconnect()
+  if (resizeFrame) {
+    window.cancelAnimationFrame(resizeFrame)
+    resizeFrame = 0
+  }
+})
 
 const visibleSeries = computed(() =>
   props.spec.series.filter((item) => !props.hidden.includes(item.name)),

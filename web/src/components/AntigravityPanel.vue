@@ -4,6 +4,7 @@ import { EyeOff } from '@lucide/vue'
 import { api } from '@/api'
 import { useI18n } from '@/i18n'
 import type { AntigravityMITMConfig, AntigravityStatus, TokenSaverConfig } from '@/types'
+import AntigravityModelsCard from './AntigravityModelsCard.vue'
 import PageHeader from './PageHeader.vue'
 import UiIcon from './UiIcon.vue'
 import UiSelect from './UiSelect.vue'
@@ -21,6 +22,7 @@ const emit = defineEmits<{
 const { errorText } = useI18n()
 
 const status = ref<AntigravityStatus | null>(cachedAntigravityStatus)
+const modelsCard = ref<{ reload: () => Promise<void> } | null>(null)
 const loading = ref(!cachedAntigravityStatus)
 const refreshing = ref(false)
 const loadError = ref('')
@@ -158,21 +160,29 @@ function formatTime(ts: string): string {
   return Number.isNaN(d.getTime()) ? ts : d.toLocaleTimeString('vi-VN')
 }
 
+let inFlightRefresh: Promise<void> | null = null
+
 async function refresh(resetForms = false): Promise<void> {
+  if (inFlightRefresh) return inFlightRefresh
   if (!status.value) {
     loading.value = true
   } else {
     refreshing.value = true
   }
   loadError.value = ''
-  try {
-    applyStatus(await api.antigravityStatus(), resetForms)
-  } catch (reason) {
-    loadError.value = errorText(reason)
-  } finally {
-    loading.value = false
-    refreshing.value = false
-  }
+  const task = (async () => {
+    try {
+      applyStatus(await api.antigravityStatus(), resetForms)
+    } catch (reason) {
+      loadError.value = errorText(reason)
+    } finally {
+      loading.value = false
+      refreshing.value = false
+      inFlightRefresh = null
+    }
+  })()
+  inFlightRefresh = task
+  return task
 }
 
 async function runAction(
@@ -215,6 +225,7 @@ const stopMITM = () =>
 const reloadMITM = () =>
   runAction('reload', async () => {
     await api.reloadAntigravityMITM()
+    void modelsCard.value?.reload()
     return 'Đã tải lại ánh xạ mô hình.'
   })
 
@@ -346,6 +357,8 @@ async function saveTokenSaver(): Promise<void> {
   }
 }
 
+let skipFirstActivate = true
+
 onMounted(() => {
   if (cachedAntigravityStatus) {
     syncMITMForm(cachedAntigravityStatus.mitm)
@@ -355,7 +368,13 @@ onMounted(() => {
     void refresh(true)
   }
 })
-onActivated(() => void refresh(false))
+onActivated(() => {
+  if (skipFirstActivate) {
+    skipFirstActivate = false
+    return
+  }
+  void refresh(false)
+})
 </script>
 
 <template>
@@ -371,7 +390,7 @@ onActivated(() => void refresh(false))
       <template #actions>
         <button
           type="button"
-          class="glass-btn flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-gray-200 transition disabled:opacity-50"
+          class="glass-btn flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-medium text-gray-200 transition disabled:opacity-50"
           :disabled="loading || refreshing || busyAction !== ''"
           @click="refresh(false)"
         >
@@ -392,7 +411,7 @@ onActivated(() => void refresh(false))
               : 'Ẩn model gốc Antigravity'
           "
           :aria-pressed="mitmForm.hideNativeModels"
-          class="flex h-[30px] w-[30px] items-center justify-center rounded-lg border transition disabled:opacity-45"
+          class="flex h-8 w-8 items-center justify-center rounded-lg border transition disabled:opacity-45"
           :class="
             mitmForm.hideNativeModels
               ? 'border-cyan-400/45 bg-gradient-to-br from-indigo-500/35 to-cyan-500/25 text-cyan-200 shadow-[0_0_16px_rgba(34,211,238,0.28),0_0_8px_rgba(99,102,241,0.3)] hover:brightness-110'
@@ -408,7 +427,7 @@ onActivated(() => void refresh(false))
 
         <button
           type="button"
-          class="glass-btn-primary flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold text-white transition disabled:opacity-50"
+          class="glass-btn-primary flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold text-white transition disabled:opacity-50"
           :disabled="busyAction !== '' || !autoUpdateInfo?.supported"
           @click="triggerDeploy"
         >
@@ -627,38 +646,38 @@ onActivated(() => void refresh(false))
             </div>
 
             <!-- Gateway Action Bar -->
-            <div class="flex flex-col gap-2.5 border-t border-line pt-3">
-              <div class="flex flex-wrap items-center gap-2">
+            <div class="flex flex-col gap-2 border-t border-line pt-3">
+              <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <button
                   type="button"
-                  class="flex items-center gap-1.5 rounded-lg border border-cyan-400/35 bg-cyan-500/20 px-3 py-1.5 text-xs font-semibold text-cyan-200 transition hover:bg-cyan-500/30 disabled:opacity-45"
+                  class="flex h-8 items-center justify-center gap-1.5 rounded-lg border border-cyan-400/35 bg-cyan-500/18 px-2.5 text-xs font-semibold whitespace-nowrap text-cyan-100 shadow-[0_0_14px_rgba(34,211,238,0.14)] transition hover:border-cyan-300/55 hover:bg-cyan-500/28 disabled:opacity-40"
                   :disabled="gatewayRunning || busyAction !== ''"
                   @click="startMITM"
                 >
                   <UiIcon :name="busyAction === 'start' ? 'spinner' : 'play'" :size="13" />
-                  Khởi động cổng
+                  Bật cổng
                 </button>
                 <button
                   type="button"
-                  class="flex items-center gap-1.5 rounded-lg border border-rose-400/35 bg-rose-500/20 px-3 py-1.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/30 disabled:opacity-45"
+                  class="flex h-8 items-center justify-center gap-1.5 rounded-lg border border-rose-400/35 bg-rose-500/16 px-2.5 text-xs font-semibold whitespace-nowrap text-rose-100 shadow-[0_0_14px_rgba(244,63,94,0.12)] transition hover:border-rose-300/55 hover:bg-rose-500/26 disabled:opacity-40"
                   :disabled="!gatewayRunning || busyAction !== ''"
                   @click="stopMITM"
                 >
-                  <UiIcon :name="busyAction === 'stop' ? 'spinner' : 'stop'" :size="13" />
+                  <UiIcon :name="busyAction === 'stop' ? 'spinner' : 'service'" :size="13" />
                   Dừng cổng
                 </button>
                 <button
                   type="button"
-                  class="glass-btn flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-gray-200 transition disabled:opacity-45"
+                  class="glass-btn flex h-8 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-medium whitespace-nowrap text-gray-200 transition disabled:opacity-40"
                   :disabled="busyAction !== ''"
                   @click="reloadMITM"
                 >
                   <UiIcon :name="busyAction === 'reload' ? 'spinner' : 'refresh'" :size="13" />
-                  Tải lại ánh xạ
+                  Tải ánh xạ
                 </button>
                 <button
                   type="button"
-                  class="glass-btn flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-gray-200 transition disabled:opacity-45"
+                  class="glass-btn flex h-8 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-medium whitespace-nowrap text-gray-200 transition disabled:opacity-40"
                   :disabled="busyAction !== ''"
                   @click="trustCA"
                 >
@@ -669,7 +688,7 @@ onActivated(() => void refresh(false))
               <div class="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  class="glass-btn flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-gray-200 transition disabled:opacity-45"
+                  class="glass-btn flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium whitespace-nowrap text-gray-200 transition disabled:opacity-40"
                   :disabled="busyAction !== ''"
                   @click="applyHosts"
                 >
@@ -678,26 +697,26 @@ onActivated(() => void refresh(false))
                 </button>
                 <button
                   type="button"
-                  class="glass-btn flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-gray-200 transition disabled:opacity-45"
+                  class="glass-btn flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium whitespace-nowrap text-gray-200 transition disabled:opacity-40"
                   :disabled="busyAction !== ''"
                   @click="removeHosts"
                 >
                   <UiIcon :name="busyAction === 'hostsRemove' ? 'spinner' : 'trash'" :size="13" />
                   Gỡ hosts
                 </button>
-                <div class="ml-auto flex flex-wrap items-center gap-2">
-                  <label class="flex cursor-pointer items-center gap-1.5 text-xs text-gray-400">
-                    <input v-model="importOverwrite" type="checkbox" class="accent-indigo-500" />
+                <div class="ml-auto flex items-center gap-2">
+                  <label class="flex cursor-pointer items-center gap-1.5 text-[11px] text-gray-400">
+                    <input v-model="importOverwrite" type="checkbox" class="accent-indigo-400" />
                     Ghi đè
                   </label>
                   <button
                     type="button"
-                    class="glass-btn flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-gray-200 transition disabled:opacity-45"
+                    class="glass-btn flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium whitespace-nowrap text-indigo-100 transition disabled:opacity-40"
                     :disabled="busyAction !== ''"
                     @click="importFrom9Router"
                   >
                     <UiIcon :name="busyAction === 'import' ? 'spinner' : 'download'" :size="13" />
-                    Nhập từ 9Router
+                    Nhập 9Router
                   </button>
                 </div>
               </div>
@@ -790,7 +809,7 @@ onActivated(() => void refresh(false))
               </div>
               <button
                 type="button"
-                class="glass-btn-primary flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-white transition disabled:opacity-50"
+                class="glass-btn-primary flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold text-white transition disabled:opacity-50"
                 :disabled="savingMITM"
                 @click="saveMITM"
               >
@@ -800,6 +819,12 @@ onActivated(() => void refresh(false))
             </div>
           </article>
         </section>
+
+        <!-- AIStudio Custom Models inside Antigravity -->
+        <AntigravityModelsCard
+          ref="modelsCard"
+          @notice="(msg, tone) => emit('notice', msg, tone)"
+        />
 
         <!-- Automation & Model Visibility Card -->
         <article
@@ -910,12 +935,12 @@ onActivated(() => void refresh(false))
             <h3 class="text-sm font-semibold text-white">Cấu hình Token Saver</h3>
             <button
               type="button"
-              class="glass-btn-primary flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold text-white transition disabled:opacity-50"
+              class="glass-btn-primary flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold text-white transition disabled:opacity-50"
               :disabled="savingSaver"
               @click="saveTokenSaver"
             >
               <UiIcon v-if="savingSaver" name="spinner" :size="12" />
-              Lưu
+              Lưu cấu hình
             </button>
           </div>
 

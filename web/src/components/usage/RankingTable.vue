@@ -332,7 +332,7 @@ function childCells(stats: UsageStats): { key: string; text: string; tone?: stri
         class="w-full text-left text-xs whitespace-nowrap"
         :class="breakdown !== null ? 'min-w-[67rem]' : 'min-w-[60rem]'"
       >
-        <thead class="sticky top-0 z-10 border-b border-indigo-200/15 bg-[rgba(11,14,28,0.92)] text-[11px] tracking-wider text-slate-400 uppercase backdrop-blur-xl">
+        <thead class="sticky top-0 z-10 border-b border-indigo-200/15 bg-[rgba(11,14,28,0.96)] text-[11px] tracking-wider text-slate-400 uppercase">
           <tr>
             <th
               v-for="column in columns"

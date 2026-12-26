@@ -47,10 +47,16 @@ type AntigravityAdmin interface {
 	TrustCA(ctx context.Context) error
 	UpdateTokenSaverConfig(ctx context.Context, cfg tokensaver.Config) (tokensaver.Config, error)
 	TokenSaverEvents(limit int) []tokensaver.Event
+	Models(ctx context.Context) (mitm.ModelsSnapshot, error)
+	UpsertModel(ctx context.Context, model mitm.CustomModel) (mitm.ModelsSnapshot, error)
+	DeleteModel(ctx context.Context, id string) (mitm.ModelsSnapshot, error)
 }
 
 func (s *server) registerAntigravity(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/antigravity/status", s.handleAntigravityStatus)
+	mux.HandleFunc("GET /api/antigravity/models", s.handleAntigravityModels)
+	mux.HandleFunc("POST /api/antigravity/models", s.handleAntigravityUpsertModel)
+	mux.HandleFunc("DELETE /api/antigravity/models/{id}", s.handleAntigravityDeleteModel)
 	mux.HandleFunc("PUT /api/antigravity/mitm", s.handleAntigravityUpdateMITM)
 	mux.HandleFunc("POST /api/antigravity/mitm/start", s.handleAntigravityStartMITM)
 	mux.HandleFunc("POST /api/antigravity/mitm/stop", s.handleAntigravityStopMITM)

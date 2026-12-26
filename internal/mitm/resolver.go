@@ -47,8 +47,6 @@ func normalizeHost(host string) string {
 }
 
 var (
-	modelNoMapRe     = regexp.MustCompile(`(?i)^tab[_-]`)
-	urlModelRe       = regexp.MustCompile(`/models/([^/:]+)`)
 	tieredFlashRe    = regexp.MustCompile(`^(gemini-3\.[67]-flash)-tiered$`)
 	effortSuffixRe   = regexp.MustCompile(`-(low|medium|med|high|xhigh|x-high|extra)$`)
 	tieredBaseModels = map[string]bool{
@@ -200,11 +198,19 @@ func (r *ModelResolver) Failsafe() FailsafeConfig {
 	return r.failsafe
 }
 
+func isNoMapModel(m string) bool {
+	return len(m) >= 4 && strings.EqualFold(m[:3], "tab") && (m[3] == '_' || m[3] == '-')
+}
+
+func hasLocalPrefix(target string) bool {
+	return len(target) >= len(localPrefix) && strings.EqualFold(target[:len(localPrefix)], localPrefix)
+}
+
 // Resolve maps an incoming Antigravity model + optional raw thinkingLevel to either a local AIStudio2API route or passthrough.
 func (r *ModelResolver) Resolve(rawModel string, rawThinkingLevel any) Resolution {
 	m := strings.TrimPrefix(strings.TrimSpace(rawModel), "models/")
 	res := Resolution{OriginalModel: m}
-	if m == "" || modelNoMapRe.MatchString(m) {
+	if m == "" || isNoMapModel(m) {
 		return res
 	}
 
@@ -212,7 +218,7 @@ func (r *ModelResolver) Resolve(rawModel string, rawThinkingLevel any) Resolutio
 	if mapped, ok := r.placeholders[m]; ok && mapped != "" {
 		m = mapped
 	}
-	if modelNoMapRe.MatchString(m) {
+	if isNoMapModel(m) {
 		r.mu.RUnlock()
 		return res
 	}
@@ -225,7 +231,7 @@ func (r *ModelResolver) Resolve(rawModel string, rawThinkingLevel any) Resolutio
 		return res
 	}
 	res.MappedTarget = target
-	if !strings.HasPrefix(strings.ToLower(target), localPrefix) {
+	if !hasLocalPrefix(target) {
 		return res
 	}
 
@@ -257,26 +263,39 @@ func (r *ModelResolver) Resolve(rawModel string, rawThinkingLevel any) Resolutio
 }
 
 func (r *ModelResolver) lookupLocked(m string) string {
-	candidates := []string{m}
-	if syn, ok := modelSynonyms[m]; ok {
-		candidates = append(candidates, syn)
+	syn, hasSyn := modelSynonyms[m]
+	if t := r.exactOrSwapLocked(m); t != "" {
+		return t
 	}
-	for _, c := range candidates {
-		if t := exactLookup(c, r.customTargets, r.aliases); t != "" {
+	if hasSyn {
+		if t := r.exactOrSwapLocked(syn); t != "" {
 			return t
 		}
-		if swapped := swapExtraXHigh(c); swapped != "" {
-			if t := exactLookup(swapped, r.customTargets, r.aliases); t != "" {
-				return t
-			}
-		}
 	}
-	for _, c := range candidates {
-		for _, prefix := range r.prefixKeys {
-			if strings.HasPrefix(c, prefix) && (len(c) == len(prefix) || c[len(prefix)] == '-' || c[len(prefix)] == '(') {
-				if t := exactLookup(prefix, r.customTargets, r.aliases); t != "" {
-					return t
-				}
+	if t := r.prefixLookupLocked(m); t != "" {
+		return t
+	}
+	if hasSyn {
+		return r.prefixLookupLocked(syn)
+	}
+	return ""
+}
+
+func (r *ModelResolver) exactOrSwapLocked(c string) string {
+	if t := exactLookup(c, r.customTargets, r.aliases); t != "" {
+		return t
+	}
+	if swapped := swapExtraXHigh(c); swapped != "" {
+		return exactLookup(swapped, r.customTargets, r.aliases)
+	}
+	return ""
+}
+
+func (r *ModelResolver) prefixLookupLocked(c string) string {
+	for _, prefix := range r.prefixKeys {
+		if strings.HasPrefix(c, prefix) && (len(c) == len(prefix) || c[len(prefix)] == '-' || c[len(prefix)] == '(') {
+			if t := exactLookup(prefix, r.customTargets, r.aliases); t != "" {
+				return t
 			}
 		}
 	}
@@ -407,10 +426,27 @@ func normalizeThinkingInt(n int) (string, *int, bool) {
 	}
 }
 
+func extractModelFromURLPath(urlPath string) string {
+	const marker = "/models/"
+	idx := strings.Index(urlPath, marker)
+	if idx < 0 {
+		return ""
+	}
+	rest := urlPath[idx+len(marker):]
+	end := strings.IndexAny(rest, "/:")
+	if end >= 0 {
+		rest = rest[:end]
+	}
+	if rest == "" {
+		return ""
+	}
+	return strings.TrimPrefix(rest, "models/")
+}
+
 // ExtractModelFromRequest extracts the model ID from the URL path (/models/<id>:action) or request JSON body.
 func ExtractModelFromRequest(urlPath string, body map[string]any) string {
-	if match := urlModelRe.FindStringSubmatch(urlPath); match != nil && match[1] != "" {
-		return strings.TrimPrefix(match[1], "models/")
+	if m := extractModelFromURLPath(urlPath); m != "" {
+		return m
 	}
 	if body != nil {
 		if m, ok := body["model"].(string); ok && strings.TrimSpace(m) != "" {

@@ -250,7 +250,10 @@ func shouldDropThought(part map[string]any) bool {
 
 func foldToolOutput(orig string) (string, int) {
 	prefix, body := splitWrapperPrefix(orig)
-	norm := strings.ReplaceAll(body, "\r\n", "\n")
+	norm := body
+	if strings.IndexByte(body, '\r') >= 0 {
+		norm = strings.ReplaceAll(body, "\r\n", "\n")
+	}
 	lines := strings.Split(norm, "\n")
 	var foldedBody string
 	if len(lines) > foldMaxLinesThreshold {

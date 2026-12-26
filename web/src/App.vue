@@ -186,12 +186,15 @@ let navGlideTimer = 0
 function measureNavPill(targetId: NavID = activeNav.value): void {
   const nav = navigationBar.value
   if (!nav) return
-  const activeEl = nav.querySelector<HTMLElement>(`[data-nav-id="${targetId}"]`)
-  if (!activeEl) {
+  const vertical = window.matchMedia('(width >= 48rem)').matches
+  const scope = vertical ? '[data-nav-primary]' : '[data-nav-mobile]'
+  const activeEl = nav.querySelector<HTMLElement>(`${scope}[data-nav-id="${targetId}"]`)
+  if (!activeEl || activeEl.offsetWidth === 0 || activeEl.offsetHeight === 0) {
+    window.clearTimeout(navGlideTimer)
     navPill.value.ready = false
+    navPill.value.gliding = false
     return
   }
-  const vertical = window.matchMedia('(width >= 48rem)').matches
   const nextX = activeEl.offsetLeft
   const nextY = activeEl.offsetTop
   const nextW = activeEl.offsetWidth
@@ -352,19 +355,29 @@ const {
   clipped: noticeClipped,
 } = useNoticeClamp(noticeBody, noticeText)
 
-const navigation: { id: NavID; label: TranslationKey; icon: IconName }[] = [
+const primaryNavigation: { id: NavID; label: TranslationKey; icon: IconName }[] = [
   { id: 'logs', label: 'nav.logs', icon: 'logs' },
   { id: 'accounts', label: 'nav.accounts', icon: 'accounts' },
-  { id: 'access', label: 'nav.access', icon: 'access' },
   { id: 'models', label: 'nav.models', icon: 'models' },
   { id: 'requests', label: 'nav.requests', icon: 'requests' },
   { id: 'usage', label: 'nav.usage', icon: 'usage' },
   { id: 'antigravity', label: 'nav.antigravity', icon: 'security' },
   { id: 'settings', label: 'nav.settings', icon: 'settings' },
-  { id: 'playground', label: 'nav.playground', icon: 'playground' },
+]
+
+const secondaryNavigation: {
+  id: NavID
+  label: TranslationKey
+  shortLabel?: string
+  icon: IconName
+}[] = [
+  { id: 'access', label: 'nav.access', icon: 'access' },
+  { id: 'playground', label: 'nav.playground', shortLabel: 'Playground', icon: 'playground' },
   { id: 'library', label: 'pg.history', icon: 'history' },
   { id: 'version', label: 'nav.version', icon: 'version' },
 ]
+
+const navigation = [...primaryNavigation, ...secondaryNavigation]
 
 // camoufoxInTask 表示账户页的浏览器登录任务行正在显示 Camoufox 下载进度，此时不再单独显示下载卡片
 const camoufoxInTask = computed(
@@ -482,7 +495,7 @@ onMounted(() => {
       navPillObserver.observe(navigationBar.value)
     }
   })
-  window.addEventListener('resize', scheduleMeasureNavPill)
+  window.addEventListener('resize', scheduleMeasureNavPill, { passive: true })
   // 首屏可交互后的空闲时段预热 API 试用页入口、字体与周期表分块，输入时自动让出，保持首屏与首次进试用页均不退化
   cancelStudioWarmup = schedulePrefetchQueue([prefetchStudioEntry, periodicTableLoader.prefetch], {
     initialDelay: 40,
@@ -637,12 +650,14 @@ onUnmounted(() => {
         >
           <span class="nav-sliding-indicator" aria-hidden="true"></span>
         </div>
+        <!-- Desktop: 7 primary vertical tabs + compact 2x2 utility tray -->
         <button
-          v-for="item in navigation"
+          v-for="item in primaryNavigation"
           :key="item.id"
+          data-nav-primary
           :data-nav-id="item.id"
           :class="[
-            'relative z-[1] flex w-auto shrink-0 items-center gap-2 rounded-lg border border-transparent px-3 py-2 text-left whitespace-nowrap transition-colors duration-180 md:w-full',
+            'relative z-[1] hidden w-full items-center gap-2 rounded-lg border border-transparent px-3 py-2 text-left whitespace-nowrap transition-colors duration-180 md:flex',
             activeNav === item.id
               ? 'font-medium text-white'
               : 'text-gray-400 hover:bg-raised/60 hover:text-gray-100',
@@ -663,19 +678,85 @@ onUnmounted(() => {
             t(item.label)
           }}</span>
           <span
-            v-if="item.id === 'version' && update?.available"
-            v-tooltip="t('version.available').replace('{version}', update.latest!)"
-            class="size-2 shrink-0 rounded-full bg-amber-400 md:ml-auto"
-            ><span class="sr-only">{{
-              t('version.available').replace('{version}', update.latest!)
-            }}</span></span
-          >
-          <span
-            v-else-if="item.id === 'settings' && settingsUnsaved"
+            v-if="item.id === 'settings' && settingsUnsaved"
             v-tooltip="t('settings.unsavedBar')"
-            class="size-2 shrink-0 rounded-full bg-amber-400 md:ml-auto"
+            class="ml-auto size-2 shrink-0 rounded-full bg-amber-400"
             ><span class="sr-only">{{ t('settings.unsavedBar') }}</span></span
           >
+        </button>
+
+        <div class="relative z-[1] mt-2 hidden border-t border-white/8 pt-2.5 md:block">
+          <p class="mb-1.5 px-1 text-[10px] font-medium tracking-wider text-gray-500 uppercase">
+            Tiện ích
+          </p>
+          <div class="grid grid-cols-2 gap-1.5">
+            <button
+              v-for="item in secondaryNavigation"
+              :key="item.id"
+              v-tooltip="t(item.label)"
+              type="button"
+              :aria-current="activeNav === item.id ? 'page' : undefined"
+              :class="[
+                'relative flex h-8 min-w-0 items-center gap-1.5 rounded-lg border px-2 text-[11px] font-medium transition-[color,background-color,border-color,box-shadow] duration-180',
+                activeNav === item.id
+                  ? 'border-cyan-400/40 bg-gradient-to-br from-indigo-500/28 to-cyan-500/18 text-white shadow-[0_0_14px_rgba(34,211,238,0.16)]'
+                  : 'border-white/8 bg-white/[0.03] text-gray-400 hover:border-indigo-300/25 hover:bg-raised/70 hover:text-gray-100',
+              ]"
+              @pointerenter="prefetchTab(item.id)"
+              @focus="prefetchTab(item.id)"
+              @click="openTab(item.id)"
+            >
+              <UiIcon
+                :name="item.icon"
+                :size="13"
+                class="shrink-0"
+                :class="activeNav === item.id ? 'text-cyan-300' : ''"
+              />
+              <span class="min-w-0 truncate">{{ item.shortLabel ?? t(item.label) }}</span>
+              <span
+                v-if="item.id === 'version' && update?.available"
+                class="ml-auto size-1.5 shrink-0 rounded-full bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.8)]"
+                ><span class="sr-only">{{
+                  t('version.available').replace('{version}', update.latest!)
+                }}</span></span
+              >
+            </button>
+          </div>
+        </div>
+
+        <!-- Mobile: horizontal scrollable strip with all tabs -->
+        <button
+          v-for="item in navigation"
+          :key="`m-${item.id}`"
+          data-nav-mobile
+          :data-nav-id="item.id"
+          :class="[
+            'relative z-[1] flex w-auto shrink-0 items-center gap-2 rounded-lg border border-transparent px-3 py-2 text-left whitespace-nowrap transition-colors duration-180 md:hidden',
+            activeNav === item.id
+              ? 'font-medium text-white'
+              : 'text-gray-400 hover:bg-raised/60 hover:text-gray-100',
+          ]"
+          type="button"
+          :aria-current="activeNav === item.id ? 'page' : undefined"
+          @pointerenter="prefetchTab(item.id)"
+          @focus="prefetchTab(item.id)"
+          @click="openTab(item.id)"
+        >
+          <UiIcon
+            :name="item.icon"
+            :size="16"
+            class="shrink-0 transition-colors duration-180"
+            :class="activeNav === item.id ? 'text-cyan-300' : ''"
+          />
+          <span class="min-w-0 truncate">{{ t(item.label) }}</span>
+          <span
+            v-if="item.id === 'version' && update?.available"
+            class="size-2 shrink-0 rounded-full bg-amber-400"
+          ></span>
+          <span
+            v-else-if="item.id === 'settings' && settingsUnsaved"
+            class="size-2 shrink-0 rounded-full bg-amber-400"
+          ></span>
         </button>
       </nav>
 
@@ -752,7 +833,7 @@ onUnmounted(() => {
               @click="stopService"
             >
               <UiIcon
-                :name="stopPending || serviceState === 'stopping' ? 'spinner' : 'stop'"
+                :name="stopPending || serviceState === 'stopping' ? 'spinner' : 'service'"
                 :size="13"
               />
               {{ t('app.stop') }}
@@ -771,17 +852,16 @@ onUnmounted(() => {
           </button>
           <button
             v-else
-            class="glass-btn-danger hidden w-full items-center justify-center gap-2.5 rounded-xl py-2.5 text-[13px] font-semibold tracking-wide disabled:opacity-50 md:flex"
+            class="glass-btn-danger hidden w-full items-center justify-center gap-2 rounded-xl py-2.5 text-[13px] font-semibold tracking-wide disabled:opacity-50 md:flex"
             type="button"
             :disabled="stopPending || serviceState === 'stopping'"
             @click="stopService"
           >
-            <span class="danger-icon-chip" aria-hidden="true">
-              <UiIcon
-                :name="stopPending || serviceState === 'stopping' ? 'spinner' : 'stop'"
-                :size="11"
-              />
-            </span>
+            <UiIcon
+              :name="stopPending || serviceState === 'stopping' ? 'spinner' : 'service'"
+              :size="15"
+              class="text-rose-200"
+            />
             <span>{{ t('app.stop') }}</span>
           </button>
         </div>

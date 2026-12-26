@@ -194,13 +194,22 @@ watch(searchText, (value) => {
 const wide = ref(true)
 const root = useTemplateRef<HTMLElement>('root')
 const tableBox = useTemplateRef<HTMLElement>('tableBox')
+let resizeFrame = 0
 const resize = new ResizeObserver(() => {
-  if (root.value!.clientWidth > 0 && tableBox.value)
-    wide.value = getComputedStyle(tableBox.value).display !== 'none'
+  if (resizeFrame) return
+  resizeFrame = window.requestAnimationFrame(() => {
+    resizeFrame = 0
+    if (root.value && root.value.clientWidth > 0 && tableBox.value)
+      wide.value = getComputedStyle(tableBox.value).display !== 'none'
+  })
 })
 onMounted(() => resize.observe(root.value!))
 onUnmounted(() => {
   resize.disconnect()
+  if (resizeFrame) {
+    window.cancelAnimationFrame(resizeFrame)
+    resizeFrame = 0
+  }
   controller?.abort()
   window.clearTimeout(searchTimer)
 })
@@ -358,7 +367,7 @@ function latencyWidth(milliseconds: number): number {
     <template v-else>
       <div ref="tableBox" class="hidden overflow-x-auto @min-[56rem]:block">
         <table v-if="wide" class="w-full text-left text-xs" :aria-labelledby="`${id}-title`">
-          <thead class="sticky top-0 z-10 border-b border-indigo-200/15 bg-[rgba(11,14,28,0.92)] align-bottom text-[11px] tracking-wider text-slate-400 uppercase backdrop-blur-xl">
+          <thead class="sticky top-0 z-10 border-b border-indigo-200/15 bg-[rgba(11,14,28,0.96)] align-bottom text-[11px] tracking-wider text-slate-400 uppercase">
             <tr>
               <th scope="col" class="px-4 py-2.5 font-medium whitespace-nowrap">
                 {{ t('usage.time') }}

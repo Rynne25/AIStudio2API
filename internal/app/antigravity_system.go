@@ -44,6 +44,21 @@ type autoStartCacheEntry struct {
 var (
 	autoStartCache         autoStartCacheEntry
 	queryAutoStartStatusFn = queryAutoStartStatus
+	switcherHTTPClient     = &http.Client{
+		Transport: &http.Transport{
+			MaxIdleConns:        4,
+			MaxIdleConnsPerHost: 4,
+			IdleConnTimeout:     60 * time.Second,
+		},
+	}
+	systemPrefsCache struct {
+		mu    sync.Mutex
+		path  string
+		mtime time.Time
+		size  int64
+		valid bool
+		prefs systemPrefs
+	}
 )
 
 func startAutoStartRefreshLocked(parentCtx context.Context, taskName string, timeout time.Duration) *autoStartInFlight {
@@ -161,6 +176,21 @@ func systemPrefsPath(mitmDir string) string {
 }
 
 func loadSystemPrefs(path string) systemPrefs {
+	info, statErr := os.Stat(path)
+	if statErr != nil {
+		return systemPrefs{}
+	}
+	systemPrefsCache.mu.Lock()
+	if systemPrefsCache.valid &&
+		systemPrefsCache.path == path &&
+		systemPrefsCache.size == info.Size() &&
+		systemPrefsCache.mtime.Equal(info.ModTime()) {
+		cached := systemPrefsCache.prefs
+		systemPrefsCache.mu.Unlock()
+		return cached
+	}
+	systemPrefsCache.mu.Unlock()
+
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return systemPrefs{}
@@ -169,6 +199,13 @@ func loadSystemPrefs(path string) systemPrefs {
 	if json.Unmarshal(raw, &prefs) != nil {
 		return systemPrefs{}
 	}
+	systemPrefsCache.mu.Lock()
+	systemPrefsCache.path = path
+	systemPrefsCache.mtime = info.ModTime()
+	systemPrefsCache.size = info.Size()
+	systemPrefsCache.prefs = prefs
+	systemPrefsCache.valid = true
+	systemPrefsCache.mu.Unlock()
 	return prefs
 }
 
@@ -207,6 +244,9 @@ func saveSystemPrefs(path string, prefs systemPrefs) error {
 		return err
 	}
 	cleanup = false
+	systemPrefsCache.mu.Lock()
+	systemPrefsCache.valid = false
+	systemPrefsCache.mu.Unlock()
 	return nil
 }
 
@@ -251,7 +291,7 @@ func (c *antigravityController) autoUpdateStatus(ctx context.Context) api.Antigr
 	if err != nil {
 		return api.AntigravityAutoUpdateStatus{Supported: false, Enabled: enabledPref}
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := switcherHTTPClient.Do(req)
 	if err != nil {
 		return api.AntigravityAutoUpdateStatus{Supported: false, Enabled: enabledPref}
 	}
@@ -322,7 +362,7 @@ func (c *antigravityController) TriggerDeploy(ctx context.Context) (api.Antigrav
 	if err != nil {
 		return api.AntigravityAutoUpdateStatus{}, err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := switcherHTTPClient.Do(req)
 	if err != nil {
 		return api.AntigravityAutoUpdateStatus{}, fmt.Errorf("cannot reach switcher at %s: %w", switcherAdminURL(), err)
 	}

@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 )
 
 const (
@@ -37,9 +38,13 @@ type HostsStatus struct {
 
 // HostsManager safely adds and removes marked MITM entries with CRLF atomic writes.
 type HostsManager struct {
-	path  string
-	hosts []string
-	mu    sync.Mutex
+	path        string
+	hosts       []string
+	mu          sync.Mutex
+	cachedValid bool
+	cachedMtime time.Time
+	cachedSize  int64
+	cached      HostsStatus
 }
 
 // NewHostsManager creates a HostsManager targeting path (defaults to DefaultHostsPath).
@@ -53,15 +58,40 @@ func NewHostsManager(path string) *HostsManager {
 	}
 }
 
-// Status inspects the hosts file without modifying it.
+// Status inspects the hosts file without modifying it, reusing the parsed snapshot while
+// file mtime and size are unchanged.
 func (hm *HostsManager) Status() (HostsStatus, error) {
 	hm.mu.Lock()
 	defer hm.mu.Unlock()
-	raw, err := os.ReadFile(hm.path)
-	if err != nil && !os.IsNotExist(err) {
-		return HostsStatus{Path: hm.path}, err
+	if info, statErr := os.Stat(hm.path); statErr == nil {
+		if hm.cachedValid && info.Size() == hm.cachedSize && info.ModTime().Equal(hm.cachedMtime) {
+			return cloneHostsStatus(hm.cached), nil
+		}
+		raw, err := os.ReadFile(hm.path)
+		if err != nil {
+			return HostsStatus{Path: hm.path}, err
+		}
+		status := hm.inspect(string(raw))
+		hm.cached = status
+		hm.cachedMtime = info.ModTime()
+		hm.cachedSize = info.Size()
+		hm.cachedValid = true
+		return cloneHostsStatus(status), nil
+	} else if !os.IsNotExist(statErr) {
+		return HostsStatus{Path: hm.path}, statErr
 	}
-	return hm.inspect(string(raw)), nil
+	hm.cachedValid = false
+	return hm.inspect(""), nil
+}
+
+func cloneHostsStatus(in HostsStatus) HostsStatus {
+	if len(in.ActiveHosts) > 0 {
+		in.ActiveHosts = append([]string(nil), in.ActiveHosts...)
+	}
+	if len(in.ExternalLines) > 0 {
+		in.ExternalLines = append([]string(nil), in.ExternalLines...)
+	}
+	return in
 }
 
 // Apply writes the marked MITM block. When external bare entries exist (e.g. 9router) and takeOver is false,
@@ -99,6 +129,7 @@ func (hm *HostsManager) Apply(takeOver bool) (HostsStatus, error) {
 			return status, err
 		}
 	}
+	hm.cachedValid = false
 	return hm.inspect(next), nil
 }
 
@@ -106,6 +137,7 @@ func (hm *HostsManager) Apply(takeOver bool) (HostsStatus, error) {
 func (hm *HostsManager) Remove() error {
 	hm.mu.Lock()
 	defer hm.mu.Unlock()
+	hm.cachedValid = false
 
 	raw, err := os.ReadFile(hm.path)
 	if err != nil {
