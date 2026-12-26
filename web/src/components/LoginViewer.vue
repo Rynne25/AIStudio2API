@@ -433,7 +433,11 @@ onBeforeUnmount(() => {
             v-else
             class="h-2 w-2 rounded-full"
             :class="
-              error !== '' ? 'bg-red-500' : checkError !== '' ? 'bg-amber-400' : 'bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.8)]'
+              error !== ''
+                ? 'bg-red-500'
+                : checkError !== ''
+                  ? 'bg-amber-400'
+                  : 'bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.8)]'
             "
           ></span>
           <span class="max-sm:sr-only">{{ statusText }}</span>
@@ -551,10 +555,7 @@ onBeforeUnmount(() => {
           v-if="dialog && error === ''"
           class="glass-overlay absolute inset-0 flex items-start justify-center px-4 pt-16"
         >
-          <form
-            class="glass-modal w-full max-w-md rounded-xl p-5"
-            @submit.prevent="answer(true)"
-          >
+          <form class="glass-modal w-full max-w-md rounded-xl p-5" @submit.prevent="answer(true)">
             <p class="mb-2 text-sm font-medium text-white">
               {{ t('accounts.liveDialog').replace('{host}', host) }}
             </p>
@@ -597,9 +598,7 @@ onBeforeUnmount(() => {
           @pointerdown="pressDetailOverlay"
           @click="dismissDetailOverlay"
         >
-          <div
-            class="glass-modal flex max-h-full w-full max-w-md flex-col rounded-xl p-5"
-          >
+          <div class="glass-modal flex max-h-full w-full max-w-md flex-col rounded-xl p-5">
             <p class="mb-2 flex shrink-0 items-center gap-2 text-sm font-medium text-amber-300">
               <UiIcon name="warning" :size="16" />
               {{ t('accounts.liveCheckFailed') }}
@@ -625,9 +624,7 @@ onBeforeUnmount(() => {
           class="glass-overlay absolute inset-0 flex items-center justify-center p-4"
           role="alert"
         >
-          <div
-            class="glass-modal flex max-h-full w-full max-w-md flex-col rounded-xl p-5"
-          >
+          <div class="glass-modal flex max-h-full w-full max-w-md flex-col rounded-xl p-5">
             <p class="mb-2 flex shrink-0 items-center gap-2 text-sm font-medium text-red-300">
               <UiIcon name="warning" :size="16" />
               {{ failedTitle }}

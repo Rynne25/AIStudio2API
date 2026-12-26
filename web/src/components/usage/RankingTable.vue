@@ -287,9 +287,14 @@ function childCells(stats: UsageStats): { key: string; text: string; tone?: stri
     class="min-w-0 overflow-hidden rounded-2xl border border-indigo-200/15 bg-[rgba(15,19,38,0.68)] shadow-[0_8px_32px_-8px_rgba(3,5,15,0.65),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-xl [content-visibility:auto]"
     :style="{ containIntrinsicHeight: `auto ${pagedRows.length * 43 + 119}px` }"
   >
-    <header class="flex flex-wrap items-center gap-3 border-b border-indigo-200/15 bg-white/[0.02] px-4 pt-3.5">
+    <header
+      class="flex flex-wrap items-center gap-3 border-b border-indigo-200/15 bg-white/[0.02] px-4 pt-3.5"
+    >
       <h3 class="mr-auto flex items-center gap-2 pb-3 text-sm font-semibold text-slate-100">
-        <span class="h-3.5 w-1 rounded-full bg-gradient-to-b from-indigo-400 to-cyan-400" aria-hidden="true"></span>
+        <span
+          class="h-3.5 w-1 rounded-full bg-gradient-to-b from-indigo-400 to-cyan-400"
+          aria-hidden="true"
+        ></span>
         {{ t('usage.ranking') }}
       </h3>
       <div
@@ -318,7 +323,9 @@ function childCells(stats: UsageStats): { key: string; text: string; tone?: stri
           @keydown.left.prevent="selectTabByKey(item, -1)"
         >
           {{ t(`usage.dimension.${item}`) }}
-          <span class="ml-1 font-mono text-slate-500 tabular-nums">{{ report.groups[item].length }}</span>
+          <span class="ml-1 font-mono text-slate-500 tabular-nums">{{
+            report.groups[item].length
+          }}</span>
         </button>
       </div>
     </header>
@@ -332,7 +339,9 @@ function childCells(stats: UsageStats): { key: string; text: string; tone?: stri
         class="w-full text-left text-xs whitespace-nowrap"
         :class="breakdown !== null ? 'min-w-[67rem]' : 'min-w-[60rem]'"
       >
-        <thead class="sticky top-0 z-10 border-b border-indigo-200/15 bg-[rgba(11,14,28,0.96)] text-[11px] tracking-wider text-slate-400 uppercase">
+        <thead
+          class="sticky top-0 z-10 border-b border-indigo-200/15 bg-[rgba(11,14,28,0.96)] text-[11px] tracking-wider text-slate-400 uppercase"
+        >
           <tr>
             <th
               v-for="column in columns"
@@ -408,7 +417,10 @@ function childCells(stats: UsageStats): { key: string; text: string; tone?: stri
                 {{ integer(row.requests) }}
                 <span class="ml-1 text-slate-400">{{ percent(row.requests / total, 0) }}</span>
               </td>
-              <td class="px-1.5 py-2.5 text-right font-mono tabular-nums" :class="rateTone(successRate(row))">
+              <td
+                class="px-1.5 py-2.5 text-right font-mono tabular-nums"
+                :class="rateTone(successRate(row))"
+              >
                 {{ percent(successRate(row)) }}
               </td>
               <template v-if="breakdown !== null">
@@ -422,8 +434,12 @@ function childCells(stats: UsageStats): { key: string; text: string; tone?: stri
                   {{ percent(upstreamRate(row.upstream)) }}
                 </td>
               </template>
-              <td class="px-1.5 py-2.5 text-right font-mono tabular-nums">{{ integer(row.searches) }}</td>
-              <td class="px-1.5 py-2.5 text-right font-mono tabular-nums">{{ compact(row.total_tokens) }}</td>
+              <td class="px-1.5 py-2.5 text-right font-mono tabular-nums">
+                {{ integer(row.searches) }}
+              </td>
+              <td class="px-1.5 py-2.5 text-right font-mono tabular-nums">
+                {{ compact(row.total_tokens) }}
+              </td>
               <td class="px-1.5 py-2.5 text-right font-mono tabular-nums">
                 {{ duration(row.duration.p50_ms) }}
               </td>
@@ -449,7 +465,10 @@ function childCells(stats: UsageStats): { key: string; text: string; tone?: stri
               </td>
             </tr>
             <template v-if="details.has(row.key)">
-              <tr v-if="details.get(row.key)!.note !== null" class="bg-[rgba(7,9,20,0.6)] text-slate-400">
+              <tr
+                v-if="details.get(row.key)!.note !== null"
+                class="bg-[rgba(7,9,20,0.6)] text-slate-400"
+              >
                 <td :colspan="columns.length + 1" class="p-0">
                   <UiCollapse :open="expanded.has(row.key)" @closed="hideRow(row.key)">
                     <div class="py-1.5 pr-4 pl-11">{{ details.get(row.key)!.note }}</div>

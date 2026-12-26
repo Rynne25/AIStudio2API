@@ -231,8 +231,10 @@ function toggleColumn(column: Column, checked: boolean): void {
 }
 
 function stateClass(record: UsageRecord): string {
-  if (record.state === 'failed') return 'bg-rose-500/15 text-rose-300 ring-1 ring-inset ring-rose-400/25'
-  if (record.state === 'cancelled') return 'bg-slate-500/15 text-slate-300 ring-1 ring-inset ring-slate-400/20'
+  if (record.state === 'failed')
+    return 'bg-rose-500/15 text-rose-300 ring-1 ring-inset ring-rose-400/25'
+  if (record.state === 'cancelled')
+    return 'bg-slate-500/15 text-slate-300 ring-1 ring-inset ring-slate-400/20'
   if (record.state === 'completed' || record.state === 'tool_calls')
     return 'bg-cyan-500/15 text-cyan-200 ring-1 ring-inset ring-cyan-400/30'
   return 'bg-amber-500/15 text-amber-200 ring-1 ring-inset ring-amber-400/25'
@@ -251,10 +253,18 @@ function latencyWidth(milliseconds: number): number {
     class="@container min-w-0 overflow-hidden rounded-2xl border border-indigo-200/15 bg-[rgba(15,19,38,0.68)] shadow-[0_8px_32px_-8px_rgba(3,5,15,0.65),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-xl [content-visibility:auto]"
     :style="{ containIntrinsicHeight: `auto ${items.length * (wide ? 53 : 91) + 146}px` }"
   >
-    <header class="flex flex-wrap items-center gap-2 border-b border-indigo-200/15 bg-white/[0.02] px-4 py-3.5">
+    <header
+      class="flex flex-wrap items-center gap-2 border-b border-indigo-200/15 bg-white/[0.02] px-4 py-3.5"
+    >
       <div class="mr-auto min-w-0">
-        <h3 :id="`${id}-title`" class="flex items-center gap-2 text-sm font-semibold text-slate-100">
-          <span class="h-3.5 w-1 rounded-full bg-gradient-to-b from-indigo-400 to-cyan-400" aria-hidden="true"></span>
+        <h3
+          :id="`${id}-title`"
+          class="flex items-center gap-2 text-sm font-semibold text-slate-100"
+        >
+          <span
+            class="h-3.5 w-1 rounded-full bg-gradient-to-b from-indigo-400 to-cyan-400"
+            aria-hidden="true"
+          ></span>
           {{ t('usage.records') }}
         </h3>
         <p v-if="!filtered" class="pl-3 font-mono text-[11px] text-slate-400">
@@ -355,7 +365,11 @@ function latencyWidth(milliseconds: number): number {
       </button>
     </div>
     <div v-else-if="state === 'loading'" class="space-y-2 p-4" aria-hidden="true">
-      <div v-for="index in 6" :key="index" class="h-8 animate-pulse rounded-lg bg-white/[0.05]"></div>
+      <div
+        v-for="index in 6"
+        :key="index"
+        class="h-8 animate-pulse rounded-lg bg-white/[0.05]"
+      ></div>
     </div>
     <div
       v-else-if="items.length === 0"
@@ -367,7 +381,9 @@ function latencyWidth(milliseconds: number): number {
     <template v-else>
       <div ref="tableBox" class="hidden overflow-x-auto @min-[56rem]:block">
         <table v-if="wide" class="w-full text-left text-xs" :aria-labelledby="`${id}-title`">
-          <thead class="sticky top-0 z-10 border-b border-indigo-200/15 bg-[rgba(11,14,28,0.96)] align-bottom text-[11px] tracking-wider text-slate-400 uppercase">
+          <thead
+            class="sticky top-0 z-10 border-b border-indigo-200/15 bg-[rgba(11,14,28,0.96)] align-bottom text-[11px] tracking-wider text-slate-400 uppercase"
+          >
             <tr>
               <th scope="col" class="px-4 py-2.5 font-medium whitespace-nowrap">
                 {{ t('usage.time') }}
@@ -413,10 +429,14 @@ function latencyWidth(milliseconds: number): number {
                 </button>
               </td>
               <td class="py-2.5 whitespace-nowrap" :class="cellX">
-                <span class="inline-block rounded-full px-2 py-0.5 text-[11px] font-medium" :class="stateClass(record)">{{
-                  dimensionLabel('state', record.state)
+                <span
+                  class="inline-block rounded-full px-2 py-0.5 text-[11px] font-medium"
+                  :class="stateClass(record)"
+                  >{{ dimensionLabel('state', record.state) }}</span
+                >
+                <span class="ml-1.5 font-mono text-slate-400 tabular-nums">{{
+                  record.status
                 }}</span>
-                <span class="ml-1.5 font-mono text-slate-400 tabular-nums">{{ record.status }}</span>
               </td>
               <template v-for="column in shownColumns" :key="column">
                 <td
@@ -468,11 +488,16 @@ function latencyWidth(milliseconds: number): number {
                     :class="latencyBox.text"
                   >
                     <span class="text-slate-100">{{ duration(record.duration_ms) }}</span>
-                    <span v-tooltip="t('usage.firstEventHelp')" class="text-[11px] text-slate-400">{{
-                      duration(record.first_event_ms)
-                    }}</span>
+                    <span
+                      v-tooltip="t('usage.firstEventHelp')"
+                      class="text-[11px] text-slate-400"
+                      >{{ duration(record.first_event_ms) }}</span
+                    >
                   </div>
-                  <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/[0.08]" :class="latencyBox.bar">
+                  <div
+                    class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/[0.08]"
+                    :class="latencyBox.bar"
+                  >
                     <div
                       class="h-full rounded-full transition-all duration-300"
                       :class="latencyTone(record.duration_ms, 'duration')"
@@ -516,15 +541,20 @@ function latencyWidth(milliseconds: number): number {
             @click="selected = record"
           >
             <div class="flex items-center gap-2">
-              <span class="rounded-full px-2 py-0.5 text-[11px] font-medium" :class="stateClass(record)">{{
-                dimensionLabel('state', record.state)
-              }}</span>
+              <span
+                class="rounded-full px-2 py-0.5 text-[11px] font-medium"
+                :class="stateClass(record)"
+                >{{ dimensionLabel('state', record.state) }}</span
+              >
               <span class="font-mono text-slate-400 tabular-nums">{{ record.status }}</span>
               <span class="ml-auto font-mono text-slate-400 tabular-nums">{{
                 dateTime(record.time, true)
               }}</span>
             </div>
-            <div v-tooltip.overflow="record.model" class="mt-1.5 truncate font-medium text-slate-100">
+            <div
+              v-tooltip.overflow="record.model"
+              class="mt-1.5 truncate font-medium text-slate-100"
+            >
               {{ record.model || '—' }}
             </div>
             <div class="mt-0.5 flex gap-3 font-mono text-slate-400 tabular-nums">
@@ -557,7 +587,9 @@ function latencyWidth(milliseconds: number): number {
         </option>
       </UiSelect>
       <div class="ml-auto flex items-center gap-2">
-        <span class="font-mono tabular-nums">{{ t('usage.page').replace('{page}', String(page + 1)) }}</span>
+        <span class="font-mono tabular-nums">{{
+          t('usage.page').replace('{page}', String(page + 1))
+        }}</span>
         <button
           type="button"
           class="flex items-center gap-1 rounded-xl border border-indigo-200/20 bg-white/[0.03] px-2.5 py-1 text-slate-200 transition-colors hover:bg-indigo-400/15 hover:text-white disabled:opacity-40"

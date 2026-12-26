@@ -22,7 +22,9 @@ watch(
 </script>
 
 <template>
-  <figure class="min-w-0 overflow-hidden rounded-xl border border-line bg-[rgba(8,11,24,0.62)] backdrop-blur-md">
+  <figure
+    class="min-w-0 overflow-hidden rounded-xl border border-line bg-[rgba(8,11,24,0.62)] backdrop-blur-md"
+  >
     <figcaption
       class="flex min-h-9 items-center gap-2 border-b border-line py-1 pr-1.5 pl-3 text-xs text-gray-500"
     >

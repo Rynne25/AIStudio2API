@@ -305,10 +305,15 @@ const latencySpec = computed<ChartSpec>(() => {
 
 <template>
   <div ref="root" class="grid grid-cols-1 gap-4 xl:grid-cols-2">
-    <figure class="min-w-0 rounded-2xl border border-indigo-200/15 bg-[rgba(15,19,38,0.68)] p-4 shadow-[0_8px_32px_-8px_rgba(3,5,15,0.65),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-xl xl:col-span-2">
+    <figure
+      class="min-w-0 rounded-2xl border border-indigo-200/15 bg-[rgba(15,19,38,0.68)] p-4 shadow-[0_8px_32px_-8px_rgba(3,5,15,0.65),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-xl xl:col-span-2"
+    >
       <div class="mb-3 flex flex-wrap items-center gap-2">
         <figcaption class="mr-auto flex items-center gap-2">
-          <span class="h-3.5 w-1 rounded-full bg-gradient-to-b from-indigo-400 to-cyan-400" aria-hidden="true"></span>
+          <span
+            class="h-3.5 w-1 rounded-full bg-gradient-to-b from-indigo-400 to-cyan-400"
+            aria-hidden="true"
+          ></span>
           <span class="text-sm font-semibold text-slate-100">{{ t('usage.chartTraffic') }}</span>
           <span class="ml-1 text-xs text-slate-400">{{ t('usage.chartTrafficHelp') }}</span>
         </figcaption>
@@ -360,9 +365,14 @@ const latencySpec = computed<ChartSpec>(() => {
         />
       </div>
     </figure>
-    <figure class="flex min-w-0 flex-col rounded-2xl border border-indigo-200/15 bg-[rgba(15,19,38,0.68)] p-4 shadow-[0_8px_32px_-8px_rgba(3,5,15,0.65),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-xl">
+    <figure
+      class="flex min-w-0 flex-col rounded-2xl border border-indigo-200/15 bg-[rgba(15,19,38,0.68)] p-4 shadow-[0_8px_32px_-8px_rgba(3,5,15,0.65),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-xl"
+    >
       <figcaption class="mb-2.5 flex items-center gap-2 text-sm font-semibold text-slate-100">
-        <span class="h-3.5 w-1 rounded-full bg-gradient-to-b from-cyan-400 to-indigo-400" aria-hidden="true"></span>
+        <span
+          class="h-3.5 w-1 rounded-full bg-gradient-to-b from-cyan-400 to-indigo-400"
+          aria-hidden="true"
+        ></span>
         {{ t('usage.chartOutcomes') }}
       </figcaption>
       <ChartLegend
@@ -380,9 +390,14 @@ const latencySpec = computed<ChartSpec>(() => {
         />
       </div>
     </figure>
-    <figure class="flex min-w-0 flex-col rounded-2xl border border-indigo-200/15 bg-[rgba(15,19,38,0.68)] p-4 shadow-[0_8px_32px_-8px_rgba(3,5,15,0.65),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-xl">
+    <figure
+      class="flex min-w-0 flex-col rounded-2xl border border-indigo-200/15 bg-[rgba(15,19,38,0.68)] p-4 shadow-[0_8px_32px_-8px_rgba(3,5,15,0.65),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-xl"
+    >
       <figcaption class="mb-2.5 flex items-center gap-2 text-sm font-semibold text-slate-100">
-        <span class="h-3.5 w-1 rounded-full bg-gradient-to-b from-indigo-400 to-pink-400" aria-hidden="true"></span>
+        <span
+          class="h-3.5 w-1 rounded-full bg-gradient-to-b from-indigo-400 to-pink-400"
+          aria-hidden="true"
+        ></span>
         {{ t('usage.chartLatency') }}
       </figcaption>
       <table class="mb-3 w-full text-xs tabular-nums">

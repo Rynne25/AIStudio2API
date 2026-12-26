@@ -978,7 +978,9 @@ function methodClass(method: string): string {
               @select="capabilityID = $event"
             />
 
-            <article class="aurora-enter mt-5 rounded-xl border border-line bg-panel backdrop-blur-xl">
+            <article
+              class="aurora-enter mt-5 rounded-xl border border-line bg-panel backdrop-blur-xl"
+            >
               <div class="border-b border-line p-4">
                 <h4 class="text-base font-semibold text-white">{{ t(capability.label) }}</h4>
                 <p class="mt-1 text-sm text-gray-400">{{ t(capability.description) }}</p>

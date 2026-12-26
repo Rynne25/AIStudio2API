@@ -177,7 +177,11 @@ onDeactivated(() => {
       @navigate="closeDrawer"
       @logout="emit('logout')"
     />
-    <div v-if="!embedded && narrow && expanded" class="sidebar-overlay" @click="expanded = false"></div>
+    <div
+      v-if="!embedded && narrow && expanded"
+      class="sidebar-overlay"
+      @click="expanded = false"
+    ></div>
     <component
       :is="embedded ? 'div' : 'main'"
       class="layout-main"

@@ -103,7 +103,9 @@ function note(group: Group, item: Detail): { text: string; count?: number } | un
 </script>
 
 <template>
-  <div class="@container border-t border-indigo-200/15 bg-[rgba(7,9,20,0.68)] py-3.5 pr-4 pl-9.5 text-xs">
+  <div
+    class="@container border-t border-indigo-200/15 bg-[rgba(7,9,20,0.68)] py-3.5 pr-4 pl-9.5 text-xs"
+  >
     <QuotaDetailsHead class="pb-3" :row="row" :view="view" :now="now" />
     <div class="flex flex-wrap gap-3">
       <section
@@ -129,7 +131,9 @@ function note(group: Group, item: Detail): { text: string; count?: number } | un
             <template v-if="column === 1">
               <span class="size-2 shrink-0 rounded-full" :class="group.color"></span>
               <span v-tooltip.overflow="title(group)" class="truncate">{{ title(group) }}</span>
-              <span class="font-mono text-slate-200 tabular-nums">{{ integer(group.items.length) }}</span>
+              <span class="font-mono text-slate-200 tabular-nums">{{
+                integer(group.items.length)
+              }}</span>
             </template>
             <span v-if="headCells(group)" class="ml-auto pl-1">{{ t('quota.left') }}</span>
           </span>
@@ -166,7 +170,10 @@ function note(group: Group, item: Detail): { text: string; count?: number } | un
             <span v-else-if="note(group, item)" class="shrink-0 text-slate-400 tabular-nums"
               >{{ note(group, item)!.text
               }}<template v-if="note(group, item)!.count">
-                {{ ' ' }}<span class="font-mono text-slate-200">{{ integer(note(group, item)!.count!) }}</span>
+                {{ ' '
+                }}<span class="font-mono text-slate-200">{{
+                  integer(note(group, item)!.count!)
+                }}</span>
               </template></span
             >
           </li>

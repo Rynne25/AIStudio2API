@@ -289,7 +289,8 @@ defineExpose({ reload: load })
             </span>
           </div>
           <p class="mt-0.5 text-[11px] text-gray-400">
-            Thêm, bật/tắt hoặc gỡ trực tiếp các model AIStudio hiển thị trong menu chọn mô hình của Antigravity.
+            Thêm, bật/tắt hoặc gỡ trực tiếp các model AIStudio hiển thị trong menu chọn mô hình của
+            Antigravity.
           </p>
         </div>
       </div>
@@ -495,7 +496,9 @@ defineExpose({ reload: load })
           <div class="flex items-center gap-1.5">
             <span
               class="h-1.5 w-1.5 shrink-0 rounded-full"
-              :class="item.enabled ? 'bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.8)]' : 'bg-gray-500'"
+              :class="
+                item.enabled ? 'bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.8)]' : 'bg-gray-500'
+              "
             ></span>
             <p class="truncate text-xs font-semibold text-white">{{ item.displayName }}</p>
             <span

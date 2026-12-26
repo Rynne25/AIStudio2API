@@ -98,7 +98,8 @@ const deltaClass = computed(() => {
     >
     <p class="relative mt-1.5 truncate text-[11px] text-slate-400">
       <template v-for="(detail, index) in details" :key="detail.label">
-        <span v-if="index > 0" aria-hidden="true" class="text-slate-600"> · </span>{{ detail.label }}
+        <span v-if="index > 0" aria-hidden="true" class="text-slate-600"> · </span
+        >{{ detail.label }}
         <span
           v-if="detail.value"
           class="font-mono tabular-nums"

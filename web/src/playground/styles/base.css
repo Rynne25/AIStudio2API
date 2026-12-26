@@ -46,7 +46,18 @@ html.studio[data-theme='dark'] {
   -webkit-tap-highlight-color: transparent;
 }
 
-:where(.makersuite-layout, .ms-dialog, .ms-panel, .ms-menu-panel, .ms-select-panel, .tools-dialog, .live-tools-dialog, .account-panel, .model-run-stats, .token-count-panel)
+:where(
+    .makersuite-layout,
+    .ms-dialog,
+    .ms-panel,
+    .ms-menu-panel,
+    .ms-select-panel,
+    .tools-dialog,
+    .live-tools-dialog,
+    .account-panel,
+    .model-run-stats,
+    .token-count-panel
+  )
   :where(button, input, select, textarea) {
   color: inherit;
   font: inherit;

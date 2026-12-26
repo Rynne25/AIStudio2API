@@ -594,7 +594,9 @@ onUnmounted(() => {
         >
           <span
             class="size-1.5 rounded-full"
-            :class="autoScroll ? 'status-dot-live bg-cyan-400 shadow-[0_0_8px_#22d3ee]' : 'bg-gray-500'"
+            :class="
+              autoScroll ? 'status-dot-live bg-cyan-400 shadow-[0_0_8px_#22d3ee]' : 'bg-gray-500'
+            "
           ></span>
           {{ t('logs.autoScroll') }}
         </button>
@@ -605,41 +607,43 @@ onUnmounted(() => {
       <div
         class="aurora-enter glass-subnav flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border px-3.5 py-2"
       >
-      <div class="flex items-center gap-2" role="group" :aria-label="t('logs.level')">
-        <span class="hidden text-xs text-gray-400 sm:inline">{{ t('logs.level') }}:</span>
-        <div class="flex rounded-lg border border-line bg-[rgba(8,11,24,0.58)] p-0.5">
-          <button
-            v-for="item in levels"
-            :key="item"
-            class="rounded-md px-2.5 py-0.5 text-xs font-medium leading-5 transition"
-            :class="
-              level === item
-                ? item === 'ERROR'
-                  ? 'bg-rose-500/85 text-white shadow-[0_0_12px_rgba(244,63,94,0.38)]'
-                  : item === 'WARN'
-                    ? 'bg-amber-500/85 text-slate-950 shadow-[0_0_12px_rgba(245,158,11,0.35)]'
-                    : 'bg-gradient-to-r from-indigo-500/85 to-cyan-500/80 text-white shadow-[0_0_12px_rgba(34,211,238,0.32)]'
-                : 'text-gray-400 hover:text-gray-100'
-            "
-            type="button"
-            :aria-pressed="level === item"
-            @click="level = item"
-          >
-            {{ levelLabel(item) }}
-          </button>
+        <div class="flex items-center gap-2" role="group" :aria-label="t('logs.level')">
+          <span class="hidden text-xs text-gray-400 sm:inline">{{ t('logs.level') }}:</span>
+          <div class="flex rounded-lg border border-line bg-[rgba(8,11,24,0.58)] p-0.5">
+            <button
+              v-for="item in levels"
+              :key="item"
+              class="rounded-md px-2.5 py-0.5 text-xs font-medium leading-5 transition"
+              :class="
+                level === item
+                  ? item === 'ERROR'
+                    ? 'bg-rose-500/85 text-white shadow-[0_0_12px_rgba(244,63,94,0.38)]'
+                    : item === 'WARN'
+                      ? 'bg-amber-500/85 text-slate-950 shadow-[0_0_12px_rgba(245,158,11,0.35)]'
+                      : 'bg-gradient-to-r from-indigo-500/85 to-cyan-500/80 text-white shadow-[0_0_12px_rgba(34,211,238,0.32)]'
+                  : 'text-gray-400 hover:text-gray-100'
+              "
+              type="button"
+              :aria-pressed="level === item"
+              @click="level = item"
+            >
+              {{ levelLabel(item) }}
+            </button>
+          </div>
         </div>
-      </div>
-      <label class="flex items-center gap-2 text-xs text-gray-400">
-        <span class="sr-only sm:not-sr-only">{{ t('logs.source') }}:</span>
-        <UiSelect
-          v-model="source"
-          class="max-w-48 rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-2.5 py-1 text-gray-200 outline-none focus:border-cyan-400/60"
-        >
-          <option value="ALL">{{ t('logs.allSources') }}</option>
-          <option v-for="item in sources" :key="item" :value="item">{{ sourceName(item) }}</option>
-        </UiSelect>
-      </label>
-      <input
+        <label class="flex items-center gap-2 text-xs text-gray-400">
+          <span class="sr-only sm:not-sr-only">{{ t('logs.source') }}:</span>
+          <UiSelect
+            v-model="source"
+            class="max-w-48 rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-2.5 py-1 text-gray-200 outline-none focus:border-cyan-400/60"
+          >
+            <option value="ALL">{{ t('logs.allSources') }}</option>
+            <option v-for="item in sources" :key="item" :value="item">
+              {{ sourceName(item) }}
+            </option>
+          </UiSelect>
+        </label>
+        <input
           v-model="search"
           type="search"
           :placeholder="t('logs.search')"
@@ -654,110 +658,110 @@ onUnmounted(() => {
       </div>
 
       <div
+        ref="output"
         class="aurora-enter min-h-0 flex-1 overflow-auto [scrollbar-gutter:stable] rounded-xl border border-line bg-panel p-2 text-[13px] leading-5 backdrop-blur-xl"
-      ref="output"
-      @scroll.passive="followScroll"
-      @wheel.passive="cancelGlide"
-      @pointerdown.passive="cancelGlide"
-      @collapse-resize="followDetails"
-    >
-      <div v-if="filteredLogs.length === 0" class="mt-10 text-center text-gray-600 italic">
-        {{ t('logs.waiting') }}
-      </div>
-      <div v-else class="log-table" :style="logGridStyle">
-        <span ref="levelRuler" class="log-ruler" aria-hidden="true">
-          <span
-            v-for="value in levels.slice(1)"
-            :key="value"
-            class="log-level"
-            :class="`log-level-${value.toLowerCase()}`"
-            >{{ levelLabel(value) }}</span
-          >
-        </span>
-        <div
-          class="source-resizer"
-          :class="{ 'is-resizing': resizingSource }"
-          role="separator"
-          tabindex="0"
-          aria-orientation="vertical"
-          :aria-label="t('logs.source')"
-          :aria-valuemin="minSourceWidth"
-          :aria-valuemax="maxSourceWidth()"
-          :aria-valuenow="currentSourceWidth"
-          @pointerdown="startSourceResize"
-          @pointermove="moveSourceResize"
-          @pointerup="resizingSource = false"
-          @pointercancel="resizingSource = false"
-          @keydown="resizeSourceWithKeyboard"
-        ></div>
-        <div
-          v-if="firstVisible > 0"
-          class="flex items-center justify-center py-2 border-b border-line bg-panel/60 text-xs my-1 rounded"
-        >
-          <button
-            type="button"
-            class="rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-3 py-1 leading-5 text-gray-300 hover:border-cyan-400/50 hover:text-cyan-200 transition"
-            @click="loadOlder"
-          >
-            {{ t('logs.loadOlder').replace('{count}', String(firstVisible)) }}
-          </button>
+        @scroll.passive="followScroll"
+        @wheel.passive="cancelGlide"
+        @pointerdown.passive="cancelGlide"
+        @collapse-resize="followDetails"
+      >
+        <div v-if="filteredLogs.length === 0" class="mt-10 text-center text-gray-600 italic">
+          {{ t('logs.waiting') }}
         </div>
-        <div
-          v-if="virtualState.topSpacer > 0"
-          :style="{ height: `${virtualState.topSpacer}px` }"
-          aria-hidden="true"
-        ></div>
-        <div
-          v-for="row in virtualState.rows"
-          :key="row.key"
-          v-memo="[row, openRows.has(row.key), clippedRows.has(row.key), locale]"
-          :data-log-key="row.key"
-          class="log-entry log-grid border-l-2 px-2 py-1 select-text"
-          :class="{
-            'log-expandable': expandable(row),
-            'border-l-transparent': row.entry.level === 'INFO',
-            'log-entry-warn border-l-yellow-500': row.entry.level === 'WARN',
-            'log-entry-error border-l-red-500': row.entry.level === 'ERROR',
-          }"
-          @click="toggleRow(row, $event)"
-        >
-          <span class="log-time font-mono">{{ clock(row.events[0]!.time) }}</span>
-          <span class="log-level" :class="`log-level-${row.entry.level.toLowerCase()}`">{{
-            levelLabel(row.entry.level)
-          }}</span>
-          <span v-tooltip="sourceLabel(row)" class="log-cell log-source">{{
-            sourceLabel(row)
-          }}</span>
-          <div class="log-cell log-message">
-            <RequestLogCard
-              v-if="row.entry.request"
-              :row="row"
-              :open="openRows.has(row.key)"
-              @update:open="setRowOpen(row.key, $event)"
-            />
-            <StageLogCard
-              v-else-if="row.stage"
-              :row="row"
-              :open="openRows.has(row.key)"
-              @update:open="setRowOpen(row.key, $event)"
-            />
-            <LogText
-              v-else
-              :entry="row.entry"
-              :open="openRows.has(row.key)"
-              :clipped="clippedRows.has(row.key)"
-              @update:open="setRowOpen(row.key, $event)"
-              @update:clipped="clippedRows.add(row.key)"
-            />
+        <div v-else class="log-table" :style="logGridStyle">
+          <span ref="levelRuler" class="log-ruler" aria-hidden="true">
+            <span
+              v-for="value in levels.slice(1)"
+              :key="value"
+              class="log-level"
+              :class="`log-level-${value.toLowerCase()}`"
+              >{{ levelLabel(value) }}</span
+            >
+          </span>
+          <div
+            class="source-resizer"
+            :class="{ 'is-resizing': resizingSource }"
+            role="separator"
+            tabindex="0"
+            aria-orientation="vertical"
+            :aria-label="t('logs.source')"
+            :aria-valuemin="minSourceWidth"
+            :aria-valuemax="maxSourceWidth()"
+            :aria-valuenow="currentSourceWidth"
+            @pointerdown="startSourceResize"
+            @pointermove="moveSourceResize"
+            @pointerup="resizingSource = false"
+            @pointercancel="resizingSource = false"
+            @keydown="resizeSourceWithKeyboard"
+          ></div>
+          <div
+            v-if="firstVisible > 0"
+            class="flex items-center justify-center py-2 border-b border-line bg-panel/60 text-xs my-1 rounded"
+          >
+            <button
+              type="button"
+              class="rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-3 py-1 leading-5 text-gray-300 hover:border-cyan-400/50 hover:text-cyan-200 transition"
+              @click="loadOlder"
+            >
+              {{ t('logs.loadOlder').replace('{count}', String(firstVisible)) }}
+            </button>
           </div>
+          <div
+            v-if="virtualState.topSpacer > 0"
+            :style="{ height: `${virtualState.topSpacer}px` }"
+            aria-hidden="true"
+          ></div>
+          <div
+            v-for="row in virtualState.rows"
+            :key="row.key"
+            v-memo="[row, openRows.has(row.key), clippedRows.has(row.key), locale]"
+            :data-log-key="row.key"
+            class="log-entry log-grid border-l-2 px-2 py-1 select-text"
+            :class="{
+              'log-expandable': expandable(row),
+              'border-l-transparent': row.entry.level === 'INFO',
+              'log-entry-warn border-l-yellow-500': row.entry.level === 'WARN',
+              'log-entry-error border-l-red-500': row.entry.level === 'ERROR',
+            }"
+            @click="toggleRow(row, $event)"
+          >
+            <span class="log-time font-mono">{{ clock(row.events[0]!.time) }}</span>
+            <span class="log-level" :class="`log-level-${row.entry.level.toLowerCase()}`">{{
+              levelLabel(row.entry.level)
+            }}</span>
+            <span v-tooltip="sourceLabel(row)" class="log-cell log-source">{{
+              sourceLabel(row)
+            }}</span>
+            <div class="log-cell log-message">
+              <RequestLogCard
+                v-if="row.entry.request"
+                :row="row"
+                :open="openRows.has(row.key)"
+                @update:open="setRowOpen(row.key, $event)"
+              />
+              <StageLogCard
+                v-else-if="row.stage"
+                :row="row"
+                :open="openRows.has(row.key)"
+                @update:open="setRowOpen(row.key, $event)"
+              />
+              <LogText
+                v-else
+                :entry="row.entry"
+                :open="openRows.has(row.key)"
+                :clipped="clippedRows.has(row.key)"
+                @update:open="setRowOpen(row.key, $event)"
+                @update:clipped="clippedRows.add(row.key)"
+              />
+            </div>
+          </div>
+          <div
+            v-if="virtualState.bottomSpacer > 0"
+            :style="{ height: `${virtualState.bottomSpacer}px` }"
+            aria-hidden="true"
+          ></div>
         </div>
-        <div
-          v-if="virtualState.bottomSpacer > 0"
-          :style="{ height: `${virtualState.bottomSpacer}px` }"
-          aria-hidden="true"
-        ></div>
       </div>
-    </div>
     </div>
   </section>
 </template>

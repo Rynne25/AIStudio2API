@@ -142,25 +142,16 @@
   --mat-sys-surface: rgba(13, 17, 34, 0.94);
   --mat-sys-surface-variant: rgba(30, 37, 66, 0.7);
   --shadow-v3-card:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.12),
-    0 0 0 1px rgba(199, 210, 254, 0.12),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.12), 0 0 0 1px rgba(199, 210, 254, 0.12),
     0 12px 32px -12px rgba(3, 5, 14, 0.65);
   --shadow-v3-card-hover:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.18),
-    0 0 0 1px rgba(129, 140, 248, 0.36),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.18), 0 0 0 1px rgba(129, 140, 248, 0.36),
     0 14px 36px -10px rgba(99, 102, 241, 0.22);
   --shadow-v3-dropdown:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.14),
-    0 18px 42px -10px rgba(2, 4, 12, 0.85);
-  --shadow-v3-lg:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.14),
-    0 20px 50px -12px rgba(2, 4, 12, 0.82);
-  --shadow-v3-md:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.14),
-    0 14px 36px -10px rgba(2, 4, 12, 0.76);
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.14), 0 18px 42px -10px rgba(2, 4, 12, 0.85);
+  --shadow-v3-lg: inset 0 1px 0 0 rgba(255, 255, 255, 0.14), 0 20px 50px -12px rgba(2, 4, 12, 0.82);
+  --shadow-v3-md: inset 0 1px 0 0 rgba(255, 255, 255, 0.14), 0 14px 36px -10px rgba(2, 4, 12, 0.76);
   --shadow-v3-sm: 0 4px 12px -2px rgba(2, 4, 12, 0.6);
-  --shadow-v3-xl:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.16),
-    0 26px 64px -14px rgba(2, 4, 12, 0.88);
+  --shadow-v3-xl: inset 0 1px 0 0 rgba(255, 255, 255, 0.16), 0 26px 64px -14px rgba(2, 4, 12, 0.88);
   --shadow-v3-xs: 0 1px 3px rgba(2, 4, 12, 0.45);
 }

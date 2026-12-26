@@ -449,14 +449,16 @@ async function confirmBulkClear(): Promise<void> {
       <article
         class="aurora-enter flex min-h-0 flex-col overflow-hidden rounded-xl border border-line bg-panel backdrop-blur-xl max-md:max-h-[70vh]"
       >
-      <div
-        class="aurora-enter flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3"
-      >
-        <h3 class="text-sm font-semibold text-gray-200">{{ t('requests.history') }}</h3>
-        <span class="inline-flex items-center gap-1.5 text-xs text-cyan-300">
-          <span class="status-dot-live h-1.5 w-1.5 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]"></span>
-          {{ t('requests.live') }}: {{ activeCount }}
-        </span>
+        <div
+          class="aurora-enter flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3"
+        >
+          <h3 class="text-sm font-semibold text-gray-200">{{ t('requests.history') }}</h3>
+          <span class="inline-flex items-center gap-1.5 text-xs text-cyan-300">
+            <span
+              class="status-dot-live h-1.5 w-1.5 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]"
+            ></span>
+            {{ t('requests.live') }}: {{ activeCount }}
+          </span>
           <UiSelect
             v-model="requestModel"
             :aria-label="t('requests.filterModel')"

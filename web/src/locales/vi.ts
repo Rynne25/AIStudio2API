@@ -68,7 +68,8 @@ export const messages: Record<TranslationKey, string> = {
   'nav.playground': 'API Playground',
   'nav.version': 'Phiên bản',
   'section.version.title': 'Phiên bản & cập nhật',
-  'section.version.description': 'Kiểm tra phiên bản đang chạy và cập nhật trực tuyến từ bản phát hành GitHub',
+  'section.version.description':
+    'Kiểm tra phiên bản đang chạy và cập nhật trực tuyến từ bản phát hành GitHub',
   'version.current': 'Phiên bản hiện tại',
   'version.latest': 'Phiên bản mới nhất',
   'version.check': 'Kiểm tra cập nhật',
@@ -79,7 +80,8 @@ export const messages: Record<TranslationKey, string> = {
   'version.confirmTextIdle': 'Thao tác này sẽ tải xuống {version} và khởi động lại dịch vụ.',
   'version.downloading': 'Đang tải phiên bản mới',
   'version.installing': 'Đang cài đặt phiên bản mới',
-  'version.restarting': 'Đang khởi động lại dịch vụ. Trang sẽ tự tải lại khi dịch vụ hoạt động trở lại.',
+  'version.restarting':
+    'Đang khởi động lại dịch vụ. Trang sẽ tự tải lại khi dịch vụ hoạt động trở lại.',
   'version.restartStalled':
     'Phiên bản mới chưa khởi động sau 1 phút. Hãy mở lại AIStudio2API và trang này sẽ tự tải lại khi dịch vụ chạy. Nếu vẫn không khởi động được, hãy kiểm tra Log tại {path}.',
   'version.available': 'Đã có {version}',
@@ -92,21 +94,23 @@ export const messages: Record<TranslationKey, string> = {
   'version.notes': 'Ghi chú phát hành cho {version}',
   'version.container':
     'Bản triển khai container được cập nhật theo image. Chạy lệnh sau trong thư mục chứa docker-compose.yml:',
-  'version.development': 'Đây là bản build từ mã nguồn. Hãy kéo mã mới nhất và build lại để cập nhật.',
+  'version.development':
+    'Đây là bản build từ mã nguồn. Hãy kéo mã mới nhất và build lại để cập nhật.',
   'version.managed': 'Bản cập nhật do {name} quản lý. Vui lòng nâng cấp qua {name}.',
   'window.minimise': 'Thu nhỏ',
   'window.maximise': 'Phóng to',
   'window.restore': 'Khôi phục',
   'window.close': 'Đóng',
   'section.accounts.title': 'Tài khoản & đăng nhập',
-  'section.accounts.description': 'Quản lý trạng thái đăng nhập, đầu ra mạng tài khoản và Model khả dụng',
+  'section.accounts.description':
+    'Quản lý trạng thái đăng nhập, đầu ra mạng tài khoản và Model khả dụng',
   'section.models.title': 'Danh mục Model trực tiếp',
   'section.models.description': 'Model, phương thức và khả năng từ các tài khoản hoạt động tốt',
   'section.requests.title': 'Chờ hồi & yêu cầu',
-  'section.requests.description': 'Xem thời gian chờ hồi Model của tài khoản và các yêu cầu đang chạy',
+  'section.requests.description':
+    'Xem thời gian chờ hồi Model của tài khoản và các yêu cầu đang chạy',
   'section.settings.title': 'Cài đặt',
-  'section.settings.description':
-    'Cổng dịch vụ, công suất, kênh upstream, mạng và bảo mật',
+  'section.settings.description': 'Cổng dịch vụ, công suất, kênh upstream, mạng và bảo mật',
   'common.loading': 'Đang tải',
   'common.pageOf': 'Trang {page} / {pages}',
   'common.save': 'Lưu',
@@ -128,8 +132,7 @@ export const messages: Record<TranslationKey, string> = {
   'accounts.searchPlaceholder': 'Tìm email hoặc ghi chú',
   'accounts.note': 'Ghi chú (tùy chọn)',
   'accounts.notePlaceholder': 'VD: Tài khoản chính, tên hồ sơ Chrome, mục đích dùng',
-  'accounts.noteHelp':
-    'Hiển thị cạnh email và có thể tìm trong ô tìm kiếm, tối đa 120 ký tự',
+  'accounts.noteHelp': 'Hiển thị cạnh email và có thể tìm trong ô tìm kiếm, tối đa 120 ký tự',
   'accounts.deviceBoundShort': 'Hết hạn sau ~2 giờ',
   'accounts.deviceBoundHint':
     'Phiên này bị gắn với thiết bị gốc và Google yêu cầu đăng nhập lại sau khoảng 2 giờ. Để dùng lâu dài, hãy thêm tài khoản bằng "Nhập từ Chrome" hoặc "Đăng nhập bằng trình duyệt".',
@@ -193,10 +196,12 @@ export const messages: Record<TranslationKey, string> = {
   'accounts.pasteCookie': 'Dán Cookie',
   'accounts.pasteCookieHelp': 'Dán Cookie đã xuất từ tiện ích trình duyệt',
   'accounts.readBrowser': 'Nhập từ trình duyệt chống phát hiện',
-  'accounts.readBrowserHelp': 'Liệt kê các tài khoản đang đăng nhập trong trình duyệt chống phát hiện của bạn',
+  'accounts.readBrowserHelp':
+    'Liệt kê các tài khoản đang đăng nhập trong trình duyệt chống phát hiện của bạn',
   'accounts.browserHint':
     'Mở một cửa sổ đang đăng nhập AI Studio trong trình duyệt chống phát hiện và tài khoản sẽ hiện ở đây',
-  'accounts.browserEverydayHint': 'Với các trình duyệt thường dùng như Edge và Brave, hãy dùng {paste}',
+  'accounts.browserEverydayHint':
+    'Với các trình duyệt thường dùng như Edge và Brave, hãy dùng {paste}',
   'accounts.deviceBound':
     'Cookie này chứa __Secure-1PSIDRTS nên phiên bị gắn với thiết bị gốc và bản nhập vào sẽ hết hạn sau khoảng 2 giờ. Để dùng lâu dài, hãy thêm tài khoản bằng "Đăng nhập bằng trình duyệt".',
   'accounts.browserScanning': 'Đang tìm trình duyệt…',
@@ -209,8 +214,7 @@ export const messages: Record<TranslationKey, string> = {
   'accounts.remoteAddHelp': 'Đăng nhập trên máy tính khác rồi gửi tài khoản về đây',
   'accounts.pasteStep1':
     'Trên trình duyệt đã đăng nhập AI Studio, cài một tiện ích xuất Cookie như Cookie-Editor',
-  'accounts.pasteStep2':
-    'Mở aistudio.google.com, xuất Cookie bằng tiện ích rồi dán vào bên dưới',
+  'accounts.pasteStep2': 'Mở aistudio.google.com, xuất Cookie bằng tiện ích rồi dán vào bên dưới',
   'accounts.remoteStep1':
     'Trên máy tính có thể đăng nhập Google, {download} và mở terminal trong thư mục của nó',
   'accounts.remoteDownload': 'tải AIStudio2API',
@@ -318,7 +322,8 @@ export const messages: Record<TranslationKey, string> = {
   'accounts.liveOk': 'OK',
   'accounts.liveFit': 'Vừa cửa sổ',
   'accounts.liveActual': 'Kích thước thật',
-  'accounts.liveScreen': 'Trang đăng nhập; sau khi nhấn vào, thao tác bàn phím sẽ gửi tới trang này',
+  'accounts.liveScreen':
+    'Trang đăng nhập; sau khi nhấn vào, thao tác bàn phím sẽ gửi tới trang này',
   'accounts.tasks': 'Tác vụ tài khoản',
   'accounts.taskRunning': 'Đang thực hiện',
   'accounts.taskDone': 'Hoàn tất',
@@ -675,7 +680,8 @@ export const messages: Record<TranslationKey, string> = {
   'settings.mediaBaseURL': 'Địa chỉ liên kết phương tiện',
   'settings.mediaBaseURLHelp':
     'Địa chỉ dịch vụ dùng trong liên kết phương tiện. Để trống sẽ dùng địa chỉ của từng yêu cầu.',
-  'settings.modelChannelsHelp': 'Giới hạn một Model vào một kênh duy nhất; cũng có thể chọn trong chi tiết Model',
+  'settings.modelChannelsHelp':
+    'Giới hạn một Model vào một kênh duy nhất; cũng có thể chọn trong chi tiết Model',
   'settings.modelAccounts': 'Tài khoản theo Model',
   'settings.modelAccountsHelp':
     'Chỉ các tài khoản được chọn mới phục vụ Model này; nếu không có tài khoản nào khả dụng, yêu cầu sẽ báo lỗi thay vì chuyển sang tài khoản khác',
@@ -944,7 +950,8 @@ export const messages: Record<TranslationKey, string> = {
   'pg.code': 'Mã nguồn',
   'pg.codeEditor': 'Trình soạn thảo mã',
   'pg.agentMode': 'Chế độ Agent',
-  'pg.agentModeTip': 'Gemini viết và chạy mã trong sandbox của Google để hoàn thành các tác vụ nhiều bước',
+  'pg.agentModeTip':
+    'Gemini viết và chạy mã trong sandbox của Google để hoàn thành các tác vụ nhiều bước',
   'pg.collapseThoughts': 'Thu gọn để ẩn suy nghĩ của Model',
   'pg.copied': 'Đã sao chép vào bảng nhớ tạm',
   'pg.copy': 'Sao chép',
@@ -982,8 +989,7 @@ export const messages: Record<TranslationKey, string> = {
   'pg.functionCalling': 'Gọi hàm (Function calling)',
   'pg.functionCallingTip': 'Cho phép bạn định nghĩa các hàm để Gemini có thể gọi',
   'pg.functionDeclarations': 'Khai báo hàm',
-  'pg.functionsDescription':
-    'Nhập danh sách khai báo hàm để Model gọi. Xem {docs} để biết ví dụ.',
+  'pg.functionsDescription': 'Nhập danh sách khai báo hàm để Model gọi. Xem {docs} để biết ví dụ.',
   'pg.getCode': 'Lấy mã',
   'pg.getCodeTip': 'Lấy mã SDK cho cuộc trò chuyện này',
   'pg.googleMaps': 'Đối chiếu với Google Maps',
@@ -1082,8 +1088,7 @@ export const messages: Record<TranslationKey, string> = {
   'pg.targetContext': 'Kích thước ngữ cảnh mục tiêu',
   'pg.targetContextTip': 'Số lượng Token giữ lại trong ngữ cảnh sau khi trượt cửa sổ',
   'pg.automaticResponse': 'Tự động phản hồi hàm',
-  'pg.functionResponseUnreachable':
-    'Yêu cầu phản hồi hàm không thể kết nối đến dịch vụ: {detail}',
+  'pg.functionResponseUnreachable': 'Yêu cầu phản hồi hàm không thể kết nối đến dịch vụ: {detail}',
   'pg.automaticResponseTip': 'Gemini tự động tạo phản hồi cho mỗi lần gọi hàm.',
   'pg.automaticResponseOffTip':
     'Bật gọi hàm để nhận phản hồi được tạo tự động cho các lần gọi hàm của bạn.',
@@ -1124,8 +1129,7 @@ export const messages: Record<TranslationKey, string> = {
   'pg.stopCamera': 'Dừng chia sẻ camera',
   'pg.microphoneOpenFailed':
     'Không thể mở micro. Hãy kiểm tra quyền trong trình duyệt rồi thử lại.',
-  'pg.cameraOpenFailed':
-    'Không thể mở camera. Hãy kiểm tra quyền trong trình duyệt rồi thử lại.',
+  'pg.cameraOpenFailed': 'Không thể mở camera. Hãy kiểm tra quyền trong trình duyệt rồi thử lại.',
   'pg.startScreen': 'Bắt đầu chia sẻ màn hình',
   'pg.stopScreen': 'Dừng chia sẻ màn hình',
   'pg.stopTabAudio': 'Dừng chia sẻ âm thanh từ thẻ',
@@ -1181,7 +1185,8 @@ export const messages: Record<TranslationKey, string> = {
   'pg.realtimePlaying': 'Đang phát',
   'pg.realtimePaused': 'Tạm dừng',
   'pg.auto': 'Tự động',
-  'pg.musicTemperatureTip': 'Độ ngẫu nhiên của âm nhạc được tạo. Giá trị cao hơn tạo nhiều biến thể hơn.',
+  'pg.musicTemperatureTip':
+    'Độ ngẫu nhiên của âm nhạc được tạo. Giá trị cao hơn tạo nhiều biến thể hơn.',
   'pg.musicGuidance': 'Mức bám sát',
   'pg.musicGuidanceTip':
     'Mức độ âm nhạc bám sát Prompt. Giá trị cao hơn bám sát chặt chẽ hơn với chuyển đoạn rõ nét hơn.',
@@ -1267,7 +1272,8 @@ export const messages: Record<TranslationKey, string> = {
   'pg.playingTake': 'Đang phát...',
   'pg.playTake': 'Phát bản thu',
   'pg.voiceReady': '{name} đã sẵn sàng',
-  'pg.voiceReadyDetail': 'Sử dụng giọng này trong trình soạn chuyển văn bản thành giọng nói, hoặc tạo giọng khác.',
+  'pg.voiceReadyDetail':
+    'Sử dụng giọng này trong trình soạn chuyển văn bản thành giọng nói, hoặc tạo giọng khác.',
   'pg.useVoice': 'Dùng giọng này',
   'pg.copyVoiceID': 'Sao chép ID giọng đọc',
   'pg.createAnotherVoice': 'Tạo giọng đọc khác',
@@ -1292,7 +1298,8 @@ export const messages: Record<TranslationKey, string> = {
   'pg.takeReady': 'Sẵn sàng phát',
   'pg.replicaNamePlaceholder': 'ví dụ: Giọng nhân bản của tôi',
   'pg.replicaSampleTitle': '1 · Thêm mẫu giọng nói',
-  'pg.replicaSampleDetail': 'Hai mươi giây giọng nói tự nhiên là tốt nhất. Nên kể một câu chuyện thay vì đọc đều đều.',
+  'pg.replicaSampleDetail':
+    'Hai mươi giây giọng nói tự nhiên là tốt nhất. Nên kể một câu chuyện thay vì đọc đều đều.',
   'pg.replicaScriptCaption': 'Đoạn văn mẫu để đọc to',
   'pg.replicaScript':
     '"Người gác hải đăng dõi theo đường chân trời ánh bạc khi màn sương sớm dần tan trên vịnh lặng. Mỗi con sóng mang theo nhịp điệu quen thuộc, đều đặn và êm đềm, nhắc nhở ông rằng dù sau cơn bão dữ dội nhất, biển cả vẫn luôn tìm lại được sự bình yên."',
@@ -1336,8 +1343,7 @@ export const messages: Record<TranslationKey, string> = {
   'pg.speechBlock': 'Khối lời thoại',
   'pg.speechBlockText': 'Nội dung khối lời thoại',
   'pg.speechPlaceholderFirst': "{example} (Gõ '{open}' để chèn thẻ)",
-  'pg.speechPlaceholder':
-    "Nhập nội dung bạn muốn Model đọc... Gõ '{open}' để thêm thẻ biểu cảm.",
+  'pg.speechPlaceholder': "Nhập nội dung bạn muốn Model đọc... Gõ '{open}' để thêm thẻ biểu cảm.",
   'pg.addExpression': '+ Biểu cảm',
   'pg.insertExpression': 'Chèn thẻ biểu cảm (ví dụ: {examples})',
   'pg.expressionTags': 'Thẻ biểu cảm',
@@ -1353,7 +1359,8 @@ export const messages: Record<TranslationKey, string> = {
   'pg.noAudioReason': 'Model không trả về âm thanh nào ({reason})',
   'pg.style': 'Phong cách',
   'pg.customStyle': 'Mô tả phong cách giọng đọc',
-  'pg.customStylePlaceholder': 'Mô tả phong cách giọng đọc.\nví dụ: Tông điệu, tâm trạng, nhịp độ...',
+  'pg.customStylePlaceholder':
+    'Mô tả phong cách giọng đọc.\nví dụ: Tông điệu, tâm trạng, nhịp độ...',
   'pg.speakerSettings': 'Cài đặt người nói',
   'pg.modelSettings': 'Cài đặt Model',
   'pg.fillerWords': 'Từ đệm tự nhiên',
@@ -1449,8 +1456,7 @@ export const messages: Record<TranslationKey, string> = {
   'pg.sceneTip': 'Mô tả môi trường và tâm trạng hoặc bầu không khí của bối cảnh.',
   'pg.scenePlaceholder': 'ví dụ: Một con phố nhộn nhịp vào ban đêm...',
   'pg.sampleContext': 'Ngữ cảnh mẫu',
-  'pg.sampleContextTip':
-    'Cung cấp điểm khởi đầu ngữ cảnh để giọng đọc nhập vai tự nhiên hơn.',
+  'pg.sampleContextTip': 'Cung cấp điểm khởi đầu ngữ cảnh để giọng đọc nhập vai tự nhiên hơn.',
   'pg.sampleContextPlaceholder': 'ví dụ: Người nói trước vừa kết thúc một câu chuyện dài...',
   'pg.seek': 'Tua',
   'pg.protocolUnsupported': 'Không khả dụng với {protocol}',
@@ -1606,7 +1612,8 @@ export const messages: Record<TranslationKey, string> = {
   'pg.transcribeUnreachable': 'Yêu cầu phiên âm không thể kết nối đến dịch vụ: {detail}',
   'pg.star': 'Gắn sao Model',
   'pg.startBuilding': 'Bắt đầu xây dựng với {model}',
-  'pg.starter1': 'Giải thích tìm kiếm nhị phân trong hai đoạn ngắn, sau đó đưa ra cài đặt bằng Python',
+  'pg.starter1':
+    'Giải thích tìm kiếm nhị phân trong hai đoạn ngắn, sau đó đưa ra cài đặt bằng Python',
   'pg.starter2': 'Tìm kiếm tin công nghệ hôm nay và liệt kê ba điểm nổi bật kèm nguồn',
   'pg.starter3': 'Viết một bài thơ haiku về cơn mưa mùa thu',
   'pg.startersLabel': 'Prompt ví dụ',
@@ -1615,7 +1622,8 @@ export const messages: Record<TranslationKey, string> = {
   'pg.chatEmptyTitle': 'Trò chuyện với {model}',
   'pg.quotedText': '“{text}”',
   'pg.musicTipStructure': 'Mẹo hay: Cấu trúc',
-  'pg.musicTipStructure1': 'Dùng "[mm:ss – mm:ss]" để định nghĩa các đoạn như Mở đầu, Cao trào dần hoặc Điệp khúc.',
+  'pg.musicTipStructure1':
+    'Dùng "[mm:ss – mm:ss]" để định nghĩa các đoạn như Mở đầu, Cao trào dần hoặc Điệp khúc.',
   'pg.musicTipStructure2':
     'Phác thảo luồng bằng mũi tên: "[Intro] -> [Verse] -> [Chorus] -> [Bridge] -> [Outro]".',
   'pg.musicTipStructure3':
@@ -1628,14 +1636,15 @@ export const messages: Record<TranslationKey, string> = {
   'pg.musicTipDetails1': 'Chỉ định "A major" hoặc "120 BPM" để đảm bảo độ chính xác kỹ thuật.',
   'pg.musicTipDetails2':
     'Mở đầu Prompt bằng thể loại — thử "early 90s hip-hop" hoặc "80s synth-pop".',
-  'pg.musicTipDetails3': 'Kết hợp nhiều thể loại để tạo âm thanh độc đáo, như "sự pha trộn giữa metal và rap".',
+  'pg.musicTipDetails3':
+    'Kết hợp nhiều thể loại để tạo âm thanh độc đáo, như "sự pha trộn giữa metal và rap".',
   'pg.musicTipDetails4':
     'Mô tả nhạc cụ cụ thể: "warm analog synth pads dưới nền guitar acoustic mộc".',
   'pg.musicTipDetails5':
     'Dùng "nhịp waltz 3/4" hoặc "blues shuffle 6/8" để tạo cảm giác tiết tấu cụ thể.',
-  'pg.musicTipDetails6': 'Thêm chi tiết giọng hát: "nữ giọng soprano với âm sắc trong trẻo, sáng rõ".',
-  'pg.musicTipDetails7':
-    'Mô tả chủ đề lời bài hát: "lời về tình yêu tan vỡ và nỗi đau chia ly".',
+  'pg.musicTipDetails6':
+    'Thêm chi tiết giọng hát: "nữ giọng soprano với âm sắc trong trẻo, sáng rõ".',
+  'pg.musicTipDetails7': 'Mô tả chủ đề lời bài hát: "lời về tình yêu tan vỡ và nỗi đau chia ly".',
   'pg.stop': 'Dừng',
   'pg.stopEditing': 'Dừng chỉnh sửa',
   'pg.stopRecording': 'Dừng ghi âm',
@@ -1678,8 +1687,7 @@ export const messages: Record<TranslationKey, string> = {
     'Để Model tự quyết định số Token suy luận hoặc tự chọn giá trị của bạn',
   'pg.thinkingBudgetTip':
     'Đặt mức độ suy luận của Model, 0 Token là không suy luận và {max} là tối đa',
-  'pg.thinkingBudgetMaxTip':
-    'Đặt mức độ suy luận của Model, với {max} là tối đa',
+  'pg.thinkingBudgetMaxTip': 'Đặt mức độ suy luận của Model, với {max} là tối đa',
   'pg.thinkingLowTip': 'Tối ưu độ trễ',
   'pg.thinkingMediumTip': 'Lựa chọn cân bằng cho nhu cầu thông thường và chất lượng ổn định',
   'pg.thoughts': 'Suy nghĩ',
@@ -1988,8 +1996,7 @@ export const messages: Record<TranslationKey, string> = {
   'zero.omni.example2Prompt':
     'Cú máy dolly 35mm anamorphic góc thấp lướt dọc con hẻm Tokyo ướt mưa vào giờ xanh, với đèn lồng giấy izakaya đỏ ấm và chữ kanji neon xanh lơ phản chiếu trên những vũng nước gợn sóng.',
   'zero.builtBy': 'Tạo bởi {model}',
-  'zero.pro.subtitle':
-    'Suy luận sâu, tổng hợp ngữ cảnh dài và kỹ thuật phần mềm cấp sản xuất.',
+  'zero.pro.subtitle': 'Suy luận sâu, tổng hợp ngữ cảnh dài và kỹ thuật phần mềm cấp sản xuất.',
   'zero.pro.starter1': 'Xây dựng trình mô phỏng xói mòn thủy lực WebGL2',
   'zero.pro.starter1Prompt':
     'Viết trình tạo địa hình HTML/WebGL2 trong một file duy nhất với xói mòn bản đồ độ cao, điều khiển camera quỹ đạo và thanh trượt shader trực tiếp.',
@@ -2026,7 +2033,8 @@ export const messages: Record<TranslationKey, string> = {
   'zero.flagship.example2Prompt':
     'Trình dựng thế giới thu nhỏ ấm cúng bằng Three.js với hành tinh terrarium giác cạnh lơ lửng trong quả cầu thủy tinh trên đế gỗ óc chó.',
   'zero.flagship.example3': 'Đua xe trên bàn làm việc',
-  'zero.flagship.example3Prompt': 'Trò chơi đua xe tính giờ trên đế lót ly bàn làm việc bằng Three.js',
+  'zero.flagship.example3Prompt':
+    'Trò chơi đua xe tính giờ trên đế lót ly bàn làm việc bằng Three.js',
   'zero.live.subtitle':
     'Trò chuyện hai chiều độ trễ thấp qua giọng nói, camera và chia sẻ màn hình có hỗ trợ công cụ.',
   'zero.live.starter1': 'Luyện phỏng vấn thiết kế hệ thống',
@@ -2079,8 +2087,7 @@ export const messages: Record<TranslationKey, string> = {
     'Giọng điệu ấm áp, đồng cảm sâu sắc, nhẹ nhàng và trấn an nhằm xoa dịu sự cố thanh toán gây khó chịu',
   'zero.ttsAssistant.turn2Text':
     '<sigh> Bây giờ, về yêu cầu hỗ trợ hôm qua của bạn, <short pause> tôi hoàn toàn hiểu cảm giác khó chịu khi gặp lỗi trừ tiền hai lần đó.',
-  'zero.ttsAssistant.turn3Style':
-    'Kết thúc tự tin, gọn gàng và khích lệ với cách phát âm rõ ràng',
+  'zero.ttsAssistant.turn3Style': 'Kết thúc tự tin, gọn gàng và khích lệ với cách phát âm rõ ràng',
   'zero.ttsAssistant.turn3Text':
     '<chuckles> Tin vui là tôi đã gửi và xác nhận hoàn tiền toàn bộ giúp bạn, <short pause> số tiền sẽ về lại tài khoản trong vòng ba ngày làm việc.',
   'zero.ttsNpc.name': 'NPC cảnh giác',
@@ -2115,8 +2122,7 @@ export const messages: Record<TranslationKey, string> = {
   'zero.ttsCoHost.turn3Style': 'Tinh nghịch, tò mò, ghé sát vào mic như đang chia sẻ bí mật',
   'zero.ttsCoHost.turn3Text':
     'Đúng không? Ý tôi là, cậu có kịp xem bản demo giọng nói trực tiếp họ tung ra chiều thứ Ba không?',
-  'zero.ttsCoHost.turn4Style':
-    'Kinh ngạc, biểu cảm và hơi hụt hơi vì phấn khích thực sự',
+  'zero.ttsCoHost.turn4Style': 'Kinh ngạc, biểu cảm và hơi hụt hơi vì phấn khích thực sự',
   'zero.ttsCoHost.turn4Text':
     '<gasp> Khoan đã, tôi xem lại tận ba lần luôn! <chuckles> Lúc Model tự hắng giọng rồi thì thầm giữa câu, |Chuẩn luôn!| tôi thực sự há hốc mồm.',
   'zero.ttsCoHost.turn5Style': 'Chuyển ý ấm áp, sâu lắng và cuốn hút vào chủ đề chính',
@@ -2142,8 +2148,7 @@ export const messages: Record<TranslationKey, string> = {
     'Giọng quảng cáo sôi nổi, tươi sáng và dí dỏm níu giữ người nghe bằng sự tò mò',
   'zero.ttsAd.turn1Text':
     'Khoan đã—đừng chuyển kênh trong ba giây nhé! Có bao giờ bạn tự hỏi vì sao năng lượng buổi chiều lại tụt dốc đúng lúc ý tưởng lớn nhất vừa xuất hiện không?',
-  'zero.ttsAd.turn2Style':
-    'Nhịp nhanh, hào hứng và đầy chờ đợi đẩy cao sự hồi hộp tới màn hé lộ',
+  'zero.ttsAd.turn2Style': 'Nhịp nhanh, hào hứng và đầy chờ đợi đẩy cao sự hồi hộp tới màn hé lộ',
   'zero.ttsAd.turn2Text':
     'Một thứ tươi mới hơn, sủi tăm hơn và sảng khoái khó tin vừa được ấp ủ phía sau hậu trường, <short pause> và nó sắp đảo ngược hoàn toàn thói quen mỗi ngày của bạn.',
   'zero.ttsAd.turn3Style':
@@ -2269,8 +2274,7 @@ export const messages: Record<TranslationKey, string> = {
   'settings.leaveConfirm': 'Hủy bỏ và rời đi',
   'settings.discard': 'Hủy bỏ',
   'settings.autoStart': 'Tự động khởi động dịch vụ tạo sinh',
-  'settings.autoStartHelp':
-    'Khởi động dịch vụ tạo sinh ngay khi tiến trình quản lý bắt đầu chạy.',
+  'settings.autoStartHelp': 'Khởi động dịch vụ tạo sinh ngay khi tiến trình quản lý bắt đầu chạy.',
   'settings.hideDockIcon': 'Ẩn biểu tượng Dock',
   'settings.hideDockIconHelp':
     'Chỉ hiện biểu tượng trên thanh menu. Dịch vụ vẫn chạy khi đóng cửa sổ; mở lại từ thanh menu hoặc thư mục Ứng dụng.',
@@ -2348,7 +2352,8 @@ export const messages: Record<TranslationKey, string> = {
     'Số Token đầu ra tối đa mỗi vòng; đầu ra dài hơn sẽ tự động viết tiếp ở vòng sau. AI Studio dùng 32768',
   'settings.outputContinuationStepOfficial': '32768 (giống AI Studio)',
   'settings.outputContinuationStepPresets': 'Chọn mức đặt sẵn',
-  'settings.youtubeLinksHelp': 'Gửi liên kết YouTube trong tin nhắn người dùng tới Model dưới dạng video',
+  'settings.youtubeLinksHelp':
+    'Gửi liên kết YouTube trong tin nhắn người dùng tới Model dưới dạng video',
   'settings.initTimeoutHelp': 'Thời gian khởi tạo WAA tối đa cho mỗi tài khoản.',
   'settings.requestTimeoutHelp':
     'Thời gian tối đa phía nguồn được phép không gửi dữ liệu, tính cả từ lúc bắt đầu yêu cầu tới dữ liệu đầu tiên. Yêu cầu đang được Streaming liên tục sẽ không bị giới hạn tổng thời gian.',
@@ -2479,7 +2484,8 @@ export const messages: Record<TranslationKey, string> = {
     'Số yêu cầu và Token hoàn tất trung bình mỗi phút trong {minutes} phút qua',
   'usage.recentMinutes': '{minutes} phút qua',
   'usage.cost': 'Chi phí API ước tính',
-  'usage.costHelp': 'Ước tính theo giá trả phí Standard của Gemini API; lượt trúng Cache tính theo giá Cache',
+  'usage.costHelp':
+    'Ước tính theo giá trả phí Standard của Gemini API; lượt trúng Cache tính theo giá Cache',
   'usage.unpriced': 'Chưa định giá',
   'usage.input': 'Đầu vào',
   'usage.cacheHitRate': 'Tỷ lệ trúng Cache',
@@ -2488,7 +2494,8 @@ export const messages: Record<TranslationKey, string> = {
   'usage.reply': 'Trả lời',
   'usage.output': 'Đầu ra',
   'usage.duration': 'Độ trễ',
-  'usage.durationHelp': 'Thời gian từ lúc tiếp nhận tới khi phản hồi kết thúc với yêu cầu thành công',
+  'usage.durationHelp':
+    'Thời gian từ lúc tiếp nhận tới khi phản hồi kết thúc với yêu cầu thành công',
   'usage.firstEvent': 'Sự kiện đầu',
   'usage.firstEventHelp':
     'Thời gian từ lúc tiếp nhận tới sự kiện ngữ nghĩa đầu tiên từ nguồn với yêu cầu thành công',
@@ -2733,14 +2740,11 @@ export const messages: Record<TranslationKey, string> = {
     'Ứng dụng AI máy tính hỗ trợ thêm nhà cung cấp loại OpenAI, Gemini hoặc Anthropic',
   'access.client.sillytavern':
     'Giao diện trò chuyện nhập vai, dùng nguồn chat completion qua reverse Proxy',
-  'access.client.openWebui':
-    'Giao diện web chat tự lưu trữ, kết nối dưới dạng tương thích OpenAI',
+  'access.client.openWebui': 'Giao diện web chat tự lưu trữ, kết nối dưới dạng tương thích OpenAI',
   'access.client.lobechat': 'Ứng dụng chat mã nguồn mở, đặt Proxy URL trên nhà cung cấp tương ứng',
-  'access.client.newApi':
-    'Hệ thống cổng và phân phối API, tạo một kênh cho giao thức đã chọn',
+  'access.client.newApi': 'Hệ thống cổng và phân phối API, tạo một kênh cho giao thức đã chọn',
   'access.step.envRun': 'Đặt các biến môi trường trong terminal rồi khởi động {name}',
-  'access.step.settingsFile':
-    'Thêm nội dung sau vào file cài đặt rồi khởi động {name} ngay sau đó',
+  'access.step.settingsFile': 'Thêm nội dung sau vào file cài đặt rồi khởi động {name} ngay sau đó',
   'access.step.configFile': 'Thêm nội dung sau vào file cấu hình {name}',
   'access.step.keyRun': 'Đặt biến khóa trong terminal rồi khởi động {name}',
   'access.step.ompSearch': 'Trỏ vai trò tìm kiếm web sang nhà cung cấp Gemini trong config.yml',
@@ -2831,7 +2835,8 @@ export const messages: Record<TranslationKey, string> = {
   'access.startForModels': 'Khởi động dịch vụ để tải danh sách Model',
   'access.copyValue': 'Sao chép {name}',
   'access.endpoint.health': 'Kiểm tra trạng thái trả về {"status":"ok"}; không cần khóa',
-  'access.endpoint.models': 'Danh sách Model và chi tiết từng Model theo định dạng OpenAI và Gemini',
+  'access.endpoint.models':
+    'Danh sách Model và chi tiết từng Model theo định dạng OpenAI và Gemini',
   'access.endpoint.chat':
     'OpenAI chat completions hỗ trợ Streaming, gọi công cụ và đầu vào ảnh, âm thanh, tệp',
   'access.endpoint.responses':
@@ -2850,8 +2855,7 @@ export const messages: Record<TranslationKey, string> = {
     'Gemini Voices: tạo, liệt kê, lấy, xóa giọng tùy chỉnh và cải thiện mô tả giọng',
   'access.endpoint.videos':
     'Tác vụ tạo video, trạng thái và tải xuống theo định dạng OpenAI và Gemini',
-  'access.endpoint.files':
-    'Tải lên, liệt kê, đọc và xóa tệp theo định dạng OpenAI và Gemini',
+  'access.endpoint.files': 'Tải lên, liệt kê, đọc và xóa tệp theo định dạng OpenAI và Gemini',
   'access.endpoint.media':
     'Liên kết tới ảnh và âm thanh tạo ra trong phản hồi khi Đầu ra phương tiện đặt là "Liên kết tới dịch vụ này"; không cần khóa',
   'access.endpoint.live': 'Phiên Live WebSocket và luồng Gemini Robotics',
@@ -2928,8 +2932,7 @@ export const messages: Record<TranslationKey, string> = {
   'settings.addModelGroup': 'Thêm nhóm Model',
   'channel.search': 'Tìm kiếm',
   'quota.reqCount': '{count} req',
-  'settings.camoufoxMismatch':
-    'Khác với phiên bản tích hợp (Firefox {major}); không khuyến nghị',
+  'settings.camoufoxMismatch': 'Khác với phiên bản tích hợp (Firefox {major}); không khuyến nghị',
   'settings.camoufoxUnavailableCount': '{count} tính năng không khả dụng',
   'settings.camoufoxImpactShared': 'Chế độ trình duyệt dùng chung không khả dụng',
   'settings.camoufoxImpactIdle': 'Không áp dụng tiết kiệm CPU khi rảnh',
@@ -2965,8 +2968,7 @@ export const messages: Record<TranslationKey, string> = {
   'settings.addGroupModel': 'Thêm Model',
   'quota.usableAccounts': '{usable} trên {total} tài khoản có thể nhận yêu cầu',
   'quota.capNotGiven': 'một tài khoản đã chạm giới hạn nhưng Google không nêu cụ thể con số',
-  'quota.capEstimatedHelp':
-    'Lấy từ lần gần nhất một tài khoản khác cùng gói chạm giới hạn',
+  'quota.capEstimatedHelp': 'Lấy từ lần gần nhất một tài khoản khác cùng gói chạm giới hạn',
   'quota.capRecordedHelp':
     'Ghi nhận khi một tài khoản chạm giới hạn vào {date}. Nguồn có thể đã thay đổi kể từ đó',
   'quota.googleSearch': 'Google Search',

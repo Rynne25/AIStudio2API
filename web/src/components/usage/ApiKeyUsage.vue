@@ -21,14 +21,24 @@ const total = computed(() => props.report.totals.requests)
     class="min-w-0 overflow-hidden rounded-2xl border border-indigo-200/15 bg-[rgba(15,19,38,0.68)] shadow-[0_8px_32px_-8px_rgba(3,5,15,0.65),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-xl"
     :aria-label="t('usage.keyUsage')"
   >
-    <header class="flex items-center gap-2 border-b border-indigo-200/15 bg-white/[0.02] px-4 py-3.5">
-      <span class="h-3.5 w-1 rounded-full bg-gradient-to-b from-indigo-400 to-cyan-400" aria-hidden="true"></span>
+    <header
+      class="flex items-center gap-2 border-b border-indigo-200/15 bg-white/[0.02] px-4 py-3.5"
+    >
+      <span
+        class="h-3.5 w-1 rounded-full bg-gradient-to-b from-indigo-400 to-cyan-400"
+        aria-hidden="true"
+      ></span>
       <h3 class="text-sm font-semibold text-slate-100">{{ t('usage.keyUsage') }}</h3>
-      <span class="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[11px] text-slate-300 tabular-nums">{{ rows.length }}</span>
+      <span
+        class="rounded-full border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[11px] text-slate-300 tabular-nums"
+        >{{ rows.length }}</span
+      >
     </header>
     <div class="max-h-[min(26rem,48vh)] overflow-auto [scrollbar-gutter:stable]">
       <table class="w-full text-left text-xs whitespace-nowrap">
-        <thead class="sticky top-0 z-10 border-b border-indigo-200/15 bg-[rgba(11,14,28,0.96)] align-bottom text-[11px] tracking-wider text-slate-400 uppercase">
+        <thead
+          class="sticky top-0 z-10 border-b border-indigo-200/15 bg-[rgba(11,14,28,0.96)] align-bottom text-[11px] tracking-wider text-slate-400 uppercase"
+        >
           <tr>
             <th scope="col" class="px-4 py-2.5 font-medium">{{ t('usage.dimension.api_key') }}</th>
             <th scope="col" class="px-2 py-2.5 text-right font-medium break-keep whitespace-normal">

@@ -355,17 +355,23 @@ const errors = computed(() =>
     class="@container min-w-0 overflow-hidden rounded-2xl border border-indigo-200/15 bg-[rgba(15,19,38,0.68)] shadow-[0_8px_32px_-8px_rgba(3,5,15,0.65),inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-xl"
     :aria-label="t('quota.title')"
   >
-    <header class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-indigo-200/15 bg-white/[0.02] px-4 py-3.5">
+    <header
+      class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-indigo-200/15 bg-white/[0.02] px-4 py-3.5"
+    >
       <h3
         class="group/row flex items-center gap-2 text-sm font-semibold whitespace-nowrap text-slate-100"
       >
-        <span class="h-3.5 w-1 rounded-full bg-gradient-to-b from-indigo-400 to-cyan-400" aria-hidden="true"></span>
+        <span
+          class="h-3.5 w-1 rounded-full bg-gradient-to-b from-indigo-400 to-cyan-400"
+          aria-hidden="true"
+        ></span>
         {{ t('quota.title') }}
         <HelpHint :label="t('quota.title')">{{ t('quota.help') }}</HelpHint>
       </h3>
-      <span class="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 font-mono text-[11px] text-slate-300 tabular-nums @max-xl:order-1">{{
-        fill(t('quota.usableAccounts'), { usable, total: accounts.length })
-      }}</span>
+      <span
+        class="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 font-mono text-[11px] text-slate-300 tabular-nums @max-xl:order-1"
+        >{{ fill(t('quota.usableAccounts'), { usable, total: accounts.length }) }}</span
+      >
       <div
         class="ml-auto inline-flex rounded-xl border border-indigo-200/15 bg-[rgba(8,10,22,0.75)] p-0.5 shadow-inner"
         role="radiogroup"

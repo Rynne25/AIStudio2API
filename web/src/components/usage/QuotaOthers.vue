@@ -48,9 +48,14 @@ const summary = computed(() => {
     <div
       class="max-h-[min(26rem,48vh)] space-y-3 overflow-y-auto border-t border-indigo-200/10 bg-[rgba(7,9,20,0.5)] px-4 py-3.5"
     >
-      <section v-for="group in groups" :key="group.label" class="rounded-xl border border-indigo-200/10 bg-white/[0.02] p-3">
+      <section
+        v-for="group in groups"
+        :key="group.label"
+        class="rounded-xl border border-indigo-200/10 bg-white/[0.02] p-3"
+      >
         <h4 class="text-[11px] font-medium tracking-wide text-slate-400 uppercase">
-          {{ group.label }} <span class="font-mono text-slate-300 tabular-nums">{{ group.rows.length }}</span>
+          {{ group.label }}
+          <span class="font-mono text-slate-300 tabular-nums">{{ group.rows.length }}</span>
         </h4>
         <ul class="mt-1.5 grid grid-cols-1 gap-x-6 @xl:grid-cols-3">
           <li

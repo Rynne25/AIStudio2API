@@ -376,13 +376,11 @@ const statusOptions = computed(() =>
 
 <template>
   <section class="relative flex min-h-0 flex-1 flex-col overflow-auto [scrollbar-gutter:stable]">
-    <PageHeader
-      :title="t('usage.title')"
-      :description="t('usage.description')"
-      icon="usage"
-    >
+    <PageHeader :title="t('usage.title')" :description="t('usage.description')" icon="usage">
       <template #actions>
-        <div class="flex h-9 items-stretch rounded-xl border border-indigo-200/20 bg-[rgba(13,17,34,0.82)] text-sm shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-md">
+        <div
+          class="flex h-9 items-stretch rounded-xl border border-indigo-200/20 bg-[rgba(13,17,34,0.82)] text-sm shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] backdrop-blur-md"
+        >
           <RefreshButton
             :loading="loading"
             :live="live"

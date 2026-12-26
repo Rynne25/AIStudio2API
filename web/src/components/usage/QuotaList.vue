@@ -121,9 +121,11 @@ const overhang = (key: TranslationKey) => (t(key).endsWith('）') ? '-mr-1.5' : 
                 ><UiIcon name="chevronRight" :size="12"
               /></DisclosureChevron>
             </span>
-            <span v-tooltip.overflow="row.name" class="truncate text-sm font-medium text-slate-100">{{
-              row.name
-            }}</span>
+            <span
+              v-tooltip.overflow="row.name"
+              class="truncate text-sm font-medium text-slate-100"
+              >{{ row.name }}</span
+            >
           </span>
           <QuotaBar :row="row" class="@max-4xl:order-3 @max-4xl:pl-5.5" />
           <span

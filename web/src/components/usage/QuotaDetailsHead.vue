@@ -24,7 +24,9 @@ const lowered = (short: boolean) => t(short ? 'quota.loweredShort' : 'quota.lowe
   >
     <template v-if="view === 'model'">
       <span class="-my-1 flex min-w-0 items-center gap-1"
-        ><code class="truncate rounded-md border border-indigo-200/15 bg-white/[0.04] px-1.5 py-0.5 text-cyan-200">{{ row.id }}</code
+        ><code
+          class="truncate rounded-md border border-indigo-200/15 bg-white/[0.04] px-1.5 py-0.5 text-cyan-200"
+          >{{ row.id }}</code
         ><CopyButton :text="row.id" :label="t('accounts.modelsCopyId')"
       /></span>
       <span v-tooltip="caps(row)" class="text-slate-400"
@@ -44,21 +46,26 @@ const lowered = (short: boolean) => t(short ? 'quota.loweredShort' : 'quota.lowe
             :key="String(short)"
             class="whitespace-nowrap"
             :class="short ? '@lg:hidden' : '@max-lg:hidden'"
-            >{{ lowered(short)[0] }}<span class="font-mono text-amber-300">{{ -row.capChange }}%</span
+            >{{ lowered(short)[0]
+            }}<span class="font-mono text-amber-300">{{ -row.capChange }}%</span
             >{{ lowered(short)[1] }}</span
           ></template
         ></span
       >
     </template>
     <template v-else>
-      <span class="rounded-full border border-indigo-300/25 bg-indigo-500/15 px-2 py-0.5 font-medium text-indigo-200">{{ row.tier }}</span>
+      <span
+        class="rounded-full border border-indigo-300/25 bg-indigo-500/15 px-2 py-0.5 font-medium text-indigo-200"
+        >{{ row.tier }}</span
+      >
       <span v-if="row.search" v-tooltip="hint(row.search)" class="text-slate-400"
         ><span class="whitespace-nowrap"
           >{{ row.search.label
           }}<span :class="row.search.until ? '@max-lg:hidden' : ''"
             >&ensp;{{ t('quota.today') }}</span
           >
-          {{ ' ' }}<span class="font-mono text-slate-200">{{ integer(row.search.requests) }}</span></span
+          {{ ' '
+          }}<span class="font-mono text-slate-200">{{ integer(row.search.requests) }}</span></span
         ><template v-if="row.search.until">
           ·
           <span class="whitespace-nowrap text-rose-300"

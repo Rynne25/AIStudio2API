@@ -558,7 +558,9 @@ function onPointerLeave(): void {
       class="pointer-events-none absolute top-0 left-0 z-20 min-w-[190px] rounded-xl border px-3 py-2.5 text-xs backdrop-blur-2xl"
       :style="tooltipThemeStyle"
     >
-      <div class="mb-1.5 font-mono text-[11px] font-medium" :style="{ color: spec.theme.axis }">{{ tooltipData.title }}</div>
+      <div class="mb-1.5 font-mono text-[11px] font-medium" :style="{ color: spec.theme.axis }">
+        {{ tooltipData.title }}
+      </div>
       <div
         v-for="row in tooltipData.rows"
         :key="row.name"

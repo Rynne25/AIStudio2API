@@ -31,6 +31,11 @@ func TestAdminConfig(t *testing.T) {
 	cfg.AdminAuthEnabled = true
 	cfg.AdminUsername = "operator"
 	cfg.AdminPassword = "test-password"
+	cfg.AntigravityMITMEnabled = true
+	cfg.AntigravityMITMListen = "127.0.0.1:8443"
+	cfg.AntigravityMITMHideNative = true
+	cfg.TokenSaverEnabled = false
+	cfg.TokenSaverConfig = "custom/ts.json"
 	if err := cfg.Save(path); err != nil {
 		t.Fatal(err)
 	}
@@ -66,6 +71,9 @@ func TestAdminConfig(t *testing.T) {
 	}
 	if !saved.AutoStart || saved.AccountSwitchInterval != "5" || saved.MaxQuotaSwitches != "1" {
 		t.Fatalf("saved fields mismatch: auto_start=%v interval=%q quota=%q", saved.AutoStart, saved.AccountSwitchInterval, saved.MaxQuotaSwitches)
+	}
+	if !saved.AntigravityMITMEnabled || saved.AntigravityMITMListen != "127.0.0.1:8443" || !saved.AntigravityMITMHideNative || saved.TokenSaverEnabled || saved.TokenSaverConfig != "custom/ts.json" {
+		t.Fatalf("UpdateRuntimeConfig dropped MITM/TokenSaver settings: %+v", saved)
 	}
 	stateSvc := &stubStateService{state: "RUNNING"}
 	requests.start(aistudio.GenerateRequest{ID: "req-active", Model: "gemini-flash-latest"}, func() {})
@@ -478,11 +486,11 @@ type noopRunningService struct {
 	stubStateService
 }
 
-func (s *noopRunningService) ApplyCapacity(int, int, int, int) {}
-func (s *noopRunningService) SetAPIKeyAccounts(map[string][]string) {}
+func (s *noopRunningService) ApplyCapacity(int, int, int, int)          {}
+func (s *noopRunningService) SetAPIKeyAccounts(map[string][]string)     {}
 func (s *noopRunningService) SetRequestPolicy([]config.ModelAlias, int) {}
-func (s *noopRunningService) ApplyHotConfig(config.Config) {}
-func (s *noopRunningService) ApplyChannelsAndHidden(config.Config) {}
+func (s *noopRunningService) ApplyHotConfig(config.Config)              {}
+func (s *noopRunningService) ApplyChannelsAndHidden(config.Config)      {}
 
 // TestUpdateRuntimeConfigDoesNotClearRunningCamoufoxSource 验证运行 Camoufox 后端时同时把后端改为 SpiderMonkey 并修改来源，不清空运行中的准备状态
 func TestUpdateRuntimeConfigDoesNotClearRunningCamoufoxSource(t *testing.T) {

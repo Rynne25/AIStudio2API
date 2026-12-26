@@ -112,17 +112,17 @@ async function saveConfig(clearCustom = false): Promise<void> {
     const updated = await api.updateRemoteSyncConfig({
       enabled: form.enabled,
       ntfyUrl: form.ntfyUrl.trim() || 'https://ntfy.sh',
-      ...(clearCustom
-        ? { clearPassphrase: true }
-        : trimmedPass
-          ? { passphrase: trimmedPass }
-          : {}),
+      ...(clearCustom ? { clearPassphrase: true } : trimmedPass ? { passphrase: trimmedPass } : {}),
     })
     status.value = updated
     form.passphrase = ''
     form.enabled = updated.enabled ?? true
     form.ntfyUrl = updated.ntfyUrl || 'https://ntfy.sh'
-    emit('notice', clearCustom ? 'Đã khôi phục khóa đồng bộ mặc định' : 'Đã lưu cấu hình đồng bộ E2EE', 'success')
+    emit(
+      'notice',
+      clearCustom ? 'Đã khôi phục khóa đồng bộ mặc định' : 'Đã lưu cấu hình đồng bộ E2EE',
+      'success',
+    )
   } catch (err) {
     emit('notice', errorText(err), 'error')
   } finally {
@@ -253,7 +253,8 @@ onUnmounted(stopPolling)
                 </span>
               </div>
               <p class="mt-1 text-xs text-gray-400">
-                Chỉ hiển thị trên máy chủ này. Mọi máy khác tự động gửi ẩn 1 chiều bằng khóa mặc định không cần cài đặt.
+                Chỉ hiển thị trên máy chủ này. Mọi máy khác tự động gửi ẩn 1 chiều bằng khóa mặc
+                định không cần cài đặt.
               </p>
             </div>
             <button
@@ -276,12 +277,15 @@ onUnmounted(stopPolling)
                   <span class="text-xs font-semibold text-white">
                     Máy Nhận 1 Chiều (Master Receiver)
                   </span>
-                  <span class="rounded bg-cyan-400/20 px-1.5 py-0.5 text-[10px] font-medium text-cyan-200">
+                  <span
+                    class="rounded bg-cyan-400/20 px-1.5 py-0.5 text-[10px] font-medium text-cyan-200"
+                  >
                     Luôn bật tự động
                   </span>
                 </div>
                 <p class="mt-0.5 text-[11px] text-gray-300">
-                  Nhận tài khoản mới qua SSE realtime + quét mỗi 45 giây. Tài khoản đã có cục bộ được bỏ qua để giữ DBSC.
+                  Nhận tài khoản mới qua SSE realtime + quét mỗi 45 giây. Tài khoản đã có cục bộ
+                  được bỏ qua để giữ DBSC.
                 </p>
               </div>
               <div class="flex items-center gap-2">
@@ -369,7 +373,9 @@ onUnmounted(stopPolling)
               </div>
 
               <div>
-                <span class="mb-1 block text-xs font-medium text-gray-300">Kênh Topic dẫn xuất</span>
+                <span class="mb-1 block text-xs font-medium text-gray-300"
+                  >Kênh Topic dẫn xuất</span
+                >
                 <div
                   class="flex h-[34px] items-center justify-between gap-2 rounded-lg border border-line bg-canvas/70 px-3 font-mono text-xs text-gray-300"
                 >
@@ -392,7 +398,9 @@ onUnmounted(stopPolling)
             >
               <div class="text-[11px] text-gray-400">
                 <span>ID máy: </span>
-                <code class="font-mono text-gray-200">{{ status?.machineId?.slice(0, 12) || '—' }}</code>
+                <code class="font-mono text-gray-200">{{
+                  status?.machineId?.slice(0, 12) || '—'
+                }}</code>
                 <span v-if="status?.lastSyncAt" class="ml-2">
                   · Gói cuối: {{ formatTime(status.lastSyncAt) }}
                 </span>
@@ -404,10 +412,7 @@ onUnmounted(stopPolling)
                   :disabled="acting !== '' || saving || !status?.active"
                   @click="runPullNow"
                 >
-                  <UiIcon
-                    :name="acting === 'pull' ? 'spinner' : 'download'"
-                    :size="14"
-                  />
+                  <UiIcon :name="acting === 'pull' ? 'spinner' : 'download'" :size="14" />
                   Kiểm tra ngay
                 </button>
                 <button
@@ -443,7 +448,9 @@ onUnmounted(stopPolling)
                   class="rounded-lg border border-line bg-surface/60 px-3 py-2"
                 >
                   <div class="flex items-center justify-between gap-2">
-                    <span class="truncate text-xs font-semibold text-white">{{ dev.hostname }}</span>
+                    <span class="truncate text-xs font-semibold text-white">{{
+                      dev.hostname
+                    }}</span>
                     <span class="shrink-0 font-mono text-[10px] text-cyan-300">
                       {{ dev.packetCount }} gói
                     </span>
@@ -491,7 +498,9 @@ onUnmounted(stopPolling)
                             ? 'bg-rose-500/15 text-rose-300'
                             : ev.kind === 'skipped'
                               ? 'bg-amber-500/15 text-amber-300'
-                              : ev.kind === 'imported' || ev.kind === 'pushed' || ev.kind === 'batch'
+                              : ev.kind === 'imported' ||
+                                  ev.kind === 'pushed' ||
+                                  ev.kind === 'batch'
                                 ? 'bg-cyan-500/15 text-cyan-200'
                                 : 'bg-indigo-500/15 text-indigo-200'
                         "

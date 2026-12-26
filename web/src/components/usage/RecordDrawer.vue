@@ -98,19 +98,31 @@ async function copy(kind: string, text: string): Promise<void> {
 <template>
   <DialogRoot :open="record !== null" @update:open="(open: boolean) => !open && emit('close')">
     <DialogPortal>
-      <DialogOverlay class="glass-overlay fixed inset-0 z-[70] bg-[rgba(4,6,14,0.72)] backdrop-blur-md transition-opacity duration-200" />
+      <DialogOverlay
+        class="glass-overlay fixed inset-0 z-[70] bg-[rgba(4,6,14,0.72)] backdrop-blur-md transition-opacity duration-200"
+      />
       <DialogContent
         v-if="record"
         class="glass-modal fixed inset-y-0 right-0 z-[71] flex h-dvh w-full max-w-2xl flex-col border-l border-indigo-200/20 bg-[rgba(10,13,26,0.97)] shadow-[-24px_0_64px_-12px_rgba(2,4,14,0.92),inset_1px_0_0_rgba(255,255,255,0.08)] backdrop-blur-2xl transition-transform duration-300 ease-out focus:outline-none data-[state=closed]:translate-x-full data-[state=open]:translate-x-0"
       >
-        <header class="flex items-start gap-3 border-b border-indigo-200/15 bg-white/[0.02] px-5 py-4">
+        <header
+          class="flex items-start gap-3 border-b border-indigo-200/15 bg-white/[0.02] px-5 py-4"
+        >
           <div class="min-w-0 flex-1">
             <DialogTitle class="flex items-center gap-2 text-base font-semibold text-slate-50">
-              <span class="h-4 w-1 rounded-full bg-gradient-to-b from-indigo-400 to-cyan-400" aria-hidden="true"></span>
+              <span
+                class="h-4 w-1 rounded-full bg-gradient-to-b from-indigo-400 to-cyan-400"
+                aria-hidden="true"
+              ></span>
               {{ t('usage.detailTitle') }}
             </DialogTitle>
-            <DialogDescription class="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-400">
-              <code class="rounded-md border border-indigo-200/15 bg-white/[0.04] px-1.5 py-0.5 font-mono text-cyan-200">{{ record.id }}</code>
+            <DialogDescription
+              class="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-400"
+            >
+              <code
+                class="rounded-md border border-indigo-200/15 bg-white/[0.04] px-1.5 py-0.5 font-mono text-cyan-200"
+                >{{ record.id }}</code
+              >
               <button
                 type="button"
                 class="flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-slate-400 transition-colors hover:bg-white/10 hover:text-white"
@@ -177,13 +189,19 @@ async function copy(kind: string, text: string): Promise<void> {
                 :class="item.wide ? 'sm:col-span-2' : ''"
               >
                 <dt class="shrink-0 text-slate-400">{{ item.label }}</dt>
-                <dd v-tooltip="item.value" class="truncate text-right font-mono text-slate-100 tabular-nums">
+                <dd
+                  v-tooltip="item.value"
+                  class="truncate text-right font-mono text-slate-100 tabular-nums"
+                >
                   {{ item.value }}
                 </dd>
               </div>
             </dl>
           </section>
-          <section v-if="record.error" class="rounded-2xl border border-rose-400/25 bg-rose-500/[0.06] p-4">
+          <section
+            v-if="record.error"
+            class="rounded-2xl border border-rose-400/25 bg-rose-500/[0.06] p-4"
+          >
             <h3 class="mb-2 text-[11px] font-medium tracking-wider text-rose-300 uppercase">
               {{ t('usage.detailError') }}
             </h3>

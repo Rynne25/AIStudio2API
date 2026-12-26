@@ -41,7 +41,11 @@ export interface Row {
 
 // segments 是彩条的四段，图例按同样的顺序
 export const segments: { status: QuotaStatus; color: string; label: TranslationKey }[] = [
-  { status: 'available', color: 'bg-gradient-to-r from-indigo-400 to-cyan-400', label: 'quota.statusAvailable' },
+  {
+    status: 'available',
+    color: 'bg-gradient-to-r from-indigo-400 to-cyan-400',
+    label: 'quota.statusAvailable',
+  },
   { status: 'cooling', color: 'bg-amber-400', label: 'quota.statusCooling' },
   { status: 'exhausted', color: 'bg-rose-500', label: 'quota.statusExhausted' },
   { status: 'unavailable', color: 'bg-slate-600/80', label: 'quota.statusUnavailable' },
