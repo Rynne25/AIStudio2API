@@ -963,6 +963,14 @@ export interface AntigravityModelsSnapshot {
   aliasCount: number
 }
 
+export interface AntigravityAuthBypassStatus {
+  bypassed: boolean
+  tokenPath: string
+  email?: string
+  method?: string
+  userScoped: boolean
+}
+
 export interface AntigravityStatus {
   mitm: AntigravityMITMConfig
   gateway: AntigravityGatewayStats
@@ -970,5 +978,6 @@ export interface AntigravityStatus {
   tokenSaver: TokenSaverConfig
   stats: TokenSaverStats
   events: TokenSaverEvent[]
+  authBypass?: AntigravityAuthBypassStatus
   system?: AntigravitySystemStatus
 }

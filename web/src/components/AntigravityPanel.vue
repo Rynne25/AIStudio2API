@@ -256,6 +256,20 @@ const trustCA = () =>
     return 'Đã tin cậy chứng chỉ gốc Root CA.'
   })
 
+const injectAuthBypass = () =>
+  runAction('authBypassInject', async () => {
+    const res = await api.injectAntigravityAuthBypass()
+    applyStatus(res, false)
+    return 'Đã tạo phiên đăng nhập giả lập cho Antigravity (Bypass Login thành công).'
+  })
+
+const removeAuthBypass = () =>
+  runAction('authBypassRemove', async () => {
+    const res = await api.removeAntigravityAuthBypass()
+    applyStatus(res, false)
+    return 'Đã gỡ bỏ phiên đăng nhập giả lập.'
+  })
+
 async function saveMITM(): Promise<void> {
   savingMITM.value = true
   try {
@@ -683,6 +697,17 @@ onActivated(() => {
                 >
                   <UiIcon :name="busyAction === 'trustCA' ? 'spinner' : 'lock'" :size="13" />
                   Tin cậy CA
+                </button>
+                <button
+                  type="button"
+                  class="glass-btn flex h-8 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-medium whitespace-nowrap transition disabled:opacity-40"
+                  :class="status?.authBypass?.bypassed ? 'border-cyan-400/45 text-cyan-200' : 'text-gray-200'"
+                  :disabled="busyAction !== ''"
+                  @click="status?.authBypass?.bypassed ? removeAuthBypass() : injectAuthBypass()"
+                  :title="status?.authBypass?.bypassed ? 'Đang bật Bypass Login: ' + (status?.authBypass?.email || '') : 'Bỏ qua màn hình đăng nhập Google trên App Antigravity'"
+                >
+                  <UiIcon :name="busyAction === 'authBypassInject' || busyAction === 'authBypassRemove' ? 'spinner' : 'login'" :size="13" />
+                  {{ status?.authBypass?.bypassed ? 'Đã Bypass Login' : 'Bypass Login' }}
                 </button>
               </div>
               <div class="flex flex-wrap items-center gap-2">

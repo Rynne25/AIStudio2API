@@ -415,6 +415,15 @@ export const api = {
     requestJSON<{ ok: boolean }>('/api/antigravity/mitm/hosts/remove', { method: 'POST' }),
   trustAntigravityCA: () =>
     requestJSON<{ ok: boolean }>('/api/antigravity/mitm/ca/trust', { method: 'POST' }),
+  injectAntigravityAuthBypass: (email?: string) =>
+    requestJSON<AntigravityStatus>('/api/antigravity/auth-bypass/inject', {
+      method: 'POST',
+      body: jsonBody({ email: email || '' }),
+    }),
+  removeAntigravityAuthBypass: () =>
+    requestJSON<AntigravityStatus>('/api/antigravity/auth-bypass/remove', {
+      method: 'POST',
+    }),
   updateTokenSaverConfig: (cfg: TokenSaverConfig) =>
     requestJSON<TokenSaverConfig>('/api/antigravity/tokensaver', {
       method: 'PUT',

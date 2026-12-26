@@ -137,7 +137,24 @@ func (c *antigravityController) statusLocked() api.AntigravityStatus {
 		TokenSaver: c.pipeline.GetConfig(),
 		Stats:      c.pipeline.SnapshotStats(),
 		Events:     events,
+		AuthBypass: mitm.CheckAuthBypass(""),
 	}
+}
+
+func (c *antigravityController) InjectAuthBypass(ctx context.Context, email string) (api.AntigravityStatus, error) {
+	if _, err := mitm.InjectAuthBypass("", email); err != nil {
+		st, _ := c.Status(ctx)
+		return st, err
+	}
+	return c.Status(ctx)
+}
+
+func (c *antigravityController) RemoveAuthBypass(ctx context.Context) (api.AntigravityStatus, error) {
+	if _, err := mitm.RemoveAuthBypass(""); err != nil {
+		st, _ := c.Status(ctx)
+		return st, err
+	}
+	return c.Status(ctx)
 }
 
 func (c *antigravityController) Status(ctx context.Context) (api.AntigravityStatus, error) {

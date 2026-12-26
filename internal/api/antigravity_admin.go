@@ -25,18 +25,21 @@ type AntigravityMITMConfig struct {
 
 // AntigravityStatus combines MITM gateway runtime status, hosts/CA metadata, and Token Saver telemetry.
 type AntigravityStatus struct {
-	MITM       AntigravityMITMConfig    `json:"mitm"`
-	Gateway    mitm.GatewayStats        `json:"gateway"`
-	CAExists   bool                     `json:"caExists"`
-	TokenSaver tokensaver.Config        `json:"tokenSaver"`
-	Stats      tokensaver.StatsSnapshot `json:"stats"`
-	Events     []tokensaver.Event       `json:"events"`
-	System     *AntigravitySystemStatus `json:"system,omitempty"`
+	MITM       AntigravityMITMConfig            `json:"mitm"`
+	Gateway    mitm.GatewayStats                `json:"gateway"`
+	CAExists   bool                             `json:"caExists"`
+	TokenSaver tokensaver.Config                `json:"tokenSaver"`
+	Stats      tokensaver.StatsSnapshot         `json:"stats"`
+	Events     []tokensaver.Event               `json:"events"`
+	AuthBypass mitm.AntigravityAuthBypassStatus `json:"authBypass"`
+	System     *AntigravitySystemStatus         `json:"system,omitempty"`
 }
 
 // AntigravityAdmin exposes native Antigravity MITM and Token Saver controls to the admin API.
 type AntigravityAdmin interface {
 	Status(ctx context.Context) (AntigravityStatus, error)
+	InjectAuthBypass(ctx context.Context, email string) (AntigravityStatus, error)
+	RemoveAuthBypass(ctx context.Context) (AntigravityStatus, error)
 	UpdateMITMConfig(ctx context.Context, cfg AntigravityMITMConfig) (AntigravityStatus, error)
 	StartMITM(ctx context.Context) (AntigravityStatus, error)
 	StopMITM(ctx context.Context) (AntigravityStatus, error)
@@ -65,6 +68,8 @@ func (s *server) registerAntigravity(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/antigravity/mitm/hosts/apply", s.handleAntigravityApplyHosts)
 	mux.HandleFunc("POST /api/antigravity/mitm/hosts/remove", s.handleAntigravityRemoveHosts)
 	mux.HandleFunc("POST /api/antigravity/mitm/ca/trust", s.handleAntigravityTrustCA)
+	mux.HandleFunc("POST /api/antigravity/auth-bypass/inject", s.handleAntigravityInjectAuthBypass)
+	mux.HandleFunc("POST /api/antigravity/auth-bypass/remove", s.handleAntigravityRemoveAuthBypass)
 	mux.HandleFunc("PUT /api/antigravity/tokensaver", s.handleAntigravityUpdateTokenSaver)
 	mux.HandleFunc("GET /api/antigravity/tokensaver/events", s.handleAntigravityTokenSaverEvents)
 	s.registerAntigravitySystem(mux)
@@ -245,6 +250,41 @@ func (s *server) handleAntigravityTrustCA(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *server) handleAntigravityInjectAuthBypass(w http.ResponseWriter, r *http.Request) {
+	ag := s.antigravityAdmin(w)
+	if ag == nil {
+		return
+	}
+	var body struct {
+		Email string `json:"email"`
+	}
+	if r.Body != nil && r.ContentLength != 0 {
+		if err := decodeJSON(r, &body); err != nil {
+			writeAdminError(w, http.StatusBadRequest, "invalid_request", err.Error())
+			return
+		}
+	}
+	st, err := ag.InjectAuthBypass(r.Context(), body.Email)
+	if err != nil {
+		writeAdminError(w, http.StatusInternalServerError, "auth_bypass_failed", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
+}
+
+func (s *server) handleAntigravityRemoveAuthBypass(w http.ResponseWriter, r *http.Request) {
+	ag := s.antigravityAdmin(w)
+	if ag == nil {
+		return
+	}
+	st, err := ag.RemoveAuthBypass(r.Context())
+	if err != nil {
+		writeAdminError(w, http.StatusInternalServerError, "auth_bypass_remove_failed", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
 }
 
 func (s *server) handleAntigravityUpdateTokenSaver(w http.ResponseWriter, r *http.Request) {
