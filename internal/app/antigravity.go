@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/Mag1cFall/AIStudio2API/internal/api"
 	"github.com/Mag1cFall/AIStudio2API/internal/config"
@@ -90,8 +91,113 @@ func newAntigravityController(configPath string, cfg config.Config, manager *run
 	if err != nil {
 		return nil, err
 	}
+	gw.SetQuotaProvider(ctrl.modelQuotas)
 	ctrl.gateway = gw
 	return ctrl, nil
+}
+
+// modelQuotas computes live per-model remainingFraction from enabled accounts, active cooldowns,
+// and the daily Pacific quota reset boundary (America/Los_Angeles 00:00).
+func (c *antigravityController) modelQuotas() map[string]mitm.ModelQuota {
+	if c.manager == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	accounts, err := c.manager.Accounts(ctx)
+	if err != nil || len(accounts) == 0 {
+		return nil
+	}
+	cooldowns, _ := c.manager.Cooldowns(ctx)
+	now := time.Now()
+	resetTime := nextPacificQuotaReset(now).Format(time.RFC3339)
+
+	cooledByModel := make(map[string]map[string]time.Time)
+	cooledAll := make(map[string]time.Time)
+	for _, cd := range cooldowns {
+		if !cd.Until.After(now) {
+			continue
+		}
+		if cd.Scope == "*" {
+			if cur := cooledAll[cd.AccountID]; cd.Until.After(cur) {
+				cooledAll[cd.AccountID] = cd.Until
+			}
+			continue
+		}
+		modelID := cd.ModelID
+		if modelID == "" {
+			continue
+		}
+		m := cooledByModel[modelID]
+		if m == nil {
+			m = make(map[string]time.Time)
+			cooledByModel[modelID] = m
+		}
+		if cur := m[cd.AccountID]; cd.Until.After(cur) {
+			m[cd.AccountID] = cd.Until
+		}
+	}
+
+	totals := make(map[string]int)
+	ready := make(map[string]int)
+	earliestReset := make(map[string]time.Time)
+	for _, acct := range accounts {
+		if !acct.Enabled {
+			continue
+		}
+		models := acct.CallableModels
+		if len(models) == 0 {
+			models = acct.Models
+		}
+		for _, modelID := range models {
+			totals[modelID]++
+			coolUntil := cooledAll[acct.ID]
+			if until := cooledByModel[modelID][acct.ID]; until.After(coolUntil) {
+				coolUntil = until
+			}
+			if acct.State == "ready" || acct.State == "busy" {
+				if !coolUntil.After(now) {
+					ready[modelID]++
+					continue
+				}
+			}
+			if coolUntil.After(now) {
+				if cur, ok := earliestReset[modelID]; !ok || coolUntil.Before(cur) {
+					earliestReset[modelID] = coolUntil
+				}
+			}
+		}
+	}
+	if len(totals) == 0 {
+		return nil
+	}
+	out := make(map[string]mitm.ModelQuota, len(totals))
+	for modelID, total := range totals {
+		if total <= 0 {
+			continue
+		}
+		rem := float64(ready[modelID]) / float64(total)
+		rt := resetTime
+		if rem == 0 {
+			if er, ok := earliestReset[modelID]; ok && er.After(now) {
+				rt = er.UTC().Format(time.RFC3339)
+			}
+		}
+		out[modelID] = mitm.ModelQuota{
+			RemainingFraction: rem,
+			ResetTime:         rt,
+		}
+	}
+	return out
+}
+
+func nextPacificQuotaReset(now time.Time) time.Time {
+	loc, err := time.LoadLocation("America/Los_Angeles")
+	if err != nil {
+		loc = time.FixedZone("PST", -8*3600)
+	}
+	local := now.In(loc)
+	return time.Date(local.Year(), local.Month(), local.Day()+1, 0, 0, 0, 0, loc).UTC()
 }
 
 func (c *antigravityController) setInternalHandler(h http.Handler) {

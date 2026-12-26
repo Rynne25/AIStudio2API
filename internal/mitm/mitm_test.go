@@ -1044,3 +1044,41 @@ func TestGatewayMITMHealthCheckReturns200WithoutError(t *testing.T) {
 		t.Fatalf("expected zero errors after /_mitm_health, got errors=%d lastError=%q", stats.Errors, stats.LastError)
 	}
 }
+
+func TestMutateCatalogWithQuotasUsesLiveFractionAndResetTime(t *testing.T) {
+	r, err := NewModelResolver("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.SetData(nil, []CustomModel{
+		{
+			ID:             "9r-neon",
+			DisplayName:    "Gemini 4 Neon",
+			TargetModel:    "aistudio2api/gemini-4-neon",
+			ThinkingLevels: []string{"medium"},
+			Enabled:        true,
+		},
+	}, nil, nil)
+	reset := "2026-12-27T08:00:00Z"
+	out, err := r.MutateCatalogWithQuotas([]byte(`{"models":{}}`), map[string]ModelQuota{
+		"gemini-4-neon": {RemainingFraction: 0.5, ResetTime: reset},
+	})
+	if err != nil {
+		t.Fatalf("MutateCatalogWithQuotas: %v", err)
+	}
+	var parsed struct {
+		Models map[string]struct {
+			QuotaInfo struct {
+				RemainingFraction float64 `json:"remainingFraction"`
+				ResetTime         string  `json:"resetTime"`
+			} `json:"quotaInfo"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal(out, &parsed); err != nil {
+		t.Fatal(err)
+	}
+	q := parsed.Models["9r-neon-medium"].QuotaInfo
+	if q.RemainingFraction != 0.5 || q.ResetTime != reset {
+		t.Fatalf("expected quota (0.5, %q), got (%v, %q)", reset, q.RemainingFraction, q.ResetTime)
+	}
+}

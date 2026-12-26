@@ -57,6 +57,7 @@ type Gateway struct {
 	upstream      *http.Client
 	geminiHandler GeminiHandler
 	tokenSaver    TokenSaverHook
+	quotaProvider QuotaProvider
 	server        *http.Server
 	listener      net.Listener
 	running       bool
@@ -281,6 +282,13 @@ func (g *Gateway) UpdateConfig(cfg Config) error {
 	return nil
 }
 
+// SetQuotaProvider registers an optional callback that supplies live per-model quotaInfo for catalog responses.
+func (g *Gateway) SetQuotaProvider(fn QuotaProvider) {
+	g.mu.Lock()
+	g.quotaProvider = fn
+	g.mu.Unlock()
+}
+
 // ReloadMappings reloads all mapping JSON files from disk.
 func (g *Gateway) ReloadMappings() error {
 	g.mu.RLock()
@@ -393,7 +401,14 @@ func (g *Gateway) handleFetchAvailableModels(w http.ResponseWriter, r *http.Requ
 	}
 
 	if resp.StatusCode == http.StatusOK {
-		mutated, mutErr := resolver.MutateCatalog(decoded)
+		g.mu.RLock()
+		provider := g.quotaProvider
+		g.mu.RUnlock()
+		var quotas map[string]ModelQuota
+		if provider != nil {
+			quotas = provider()
+		}
+		mutated, mutErr := resolver.MutateCatalogWithQuotas(decoded, quotas)
 		if mutErr != nil {
 			g.setLastError(mutErr)
 			slog.Warn("mitm catalog mutation failed, returning upstream catalog", "error", mutErr)

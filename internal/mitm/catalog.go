@@ -37,8 +37,22 @@ var defaultSupportedMimeTypes = map[string]bool{
 	"image/webp":       true,
 }
 
+// ModelQuota describes live account/quota availability for a local target model.
+type ModelQuota struct {
+	RemainingFraction float64
+	ResetTime         string
+}
+
+// QuotaProvider returns live per-model quota availability keyed by local model ID (without "aistudio2api/").
+type QuotaProvider func() map[string]ModelQuota
+
 // MutateCatalog removes hidden models, injects enabled custom models, and persists newly allocated placeholders.
 func (r *ModelResolver) MutateCatalog(rawJSON []byte) ([]byte, error) {
+	return r.MutateCatalogWithQuotas(rawJSON, nil)
+}
+
+// MutateCatalogWithQuotas behaves like MutateCatalog while populating each injected model's quotaInfo from quotas.
+func (r *ModelResolver) MutateCatalogWithQuotas(rawJSON []byte, quotas map[string]ModelQuota) ([]byte, error) {
 	var catalog map[string]any
 	if err := json.Unmarshal(rawJSON, &catalog); err != nil {
 		return nil, fmt.Errorf("mitm: parse catalog: %w", err)
@@ -85,7 +99,7 @@ func (r *ModelResolver) MutateCatalog(rawJSON []byte) ([]byte, error) {
 		delete(catalog, "agentModelSorts")
 		existingNames = map[string]bool{}
 	}
-	resetTime := time.Now().UTC().Add(7 * 24 * time.Hour).Format(time.RFC3339)
+	fallbackReset := nextDailyResetUTC(time.Now()).Format(time.RFC3339)
 
 	placeholderDirty := false
 	allocPlaceholder := func(modelID string) string {
@@ -124,11 +138,12 @@ func (r *ModelResolver) MutateCatalog(rawJSON []byte) ([]byte, error) {
 		}
 		provider := inferModelProvider(cm.TargetModel)
 		mimes := buildMimeTypes(baseMime, cm.SupportsImages)
+		remaining, resetTime := resolveModelQuota(cm.TargetModel, quotas, fallbackReset)
 
 		if len(cm.ThinkingLevels) == 0 {
 			ph := allocPlaceholder(cm.ID)
 			displayName := resolveDisplayName(cm.DisplayName, tag, existingNames)
-			modelsMap[cm.ID] = buildCatalogEntry(displayName, cm.SupportsImages, cm.SupportsThinking, budget, 0, maxTokens, maxOut, ph, provider, tag, resetTime, mimes)
+			modelsMap[cm.ID] = buildCatalogEntry(displayName, cm.SupportsImages, cm.SupportsThinking, budget, 0, maxTokens, maxOut, ph, provider, tag, remaining, resetTime, mimes)
 			injectedIDs = append(injectedIDs, cm.ID)
 			continue
 		}
@@ -150,7 +165,7 @@ func (r *ModelResolver) MutateCatalog(rawJSON []byte) ([]byte, error) {
 				baseName = cm.ID
 			}
 			displayName := resolveDisplayName(fmt.Sprintf("%s (%s)", baseName, spec.displayName), tag, existingNames)
-			modelsMap[variantID] = buildCatalogEntry(displayName, cm.SupportsImages, true, budget, spec.code, maxTokens, maxOut, ph, provider, tag, resetTime, mimes)
+			modelsMap[variantID] = buildCatalogEntry(displayName, cm.SupportsImages, true, budget, spec.code, maxTokens, maxOut, ph, provider, tag, remaining, resetTime, mimes)
 			injectedIDs = append(injectedIDs, variantID)
 			levels = append(levels, map[string]any{
 				"thinkingSuffix":      spec.suffix,
@@ -193,7 +208,44 @@ func (r *ModelResolver) MutateCatalog(rawJSON []byte) ([]byte, error) {
 	return json.Marshal(catalog)
 }
 
-func buildCatalogEntry(displayName string, supportsImages, supportsThinking bool, budget, thinkingLevel, maxTokens, maxOut int, placeholder, provider, tag, resetTime string, mimes map[string]any) map[string]any {
+func nextDailyResetUTC(now time.Time) time.Time {
+	loc, err := time.LoadLocation("America/Los_Angeles")
+	if err != nil {
+		loc = time.FixedZone("PST", -8*3600)
+	}
+	local := now.In(loc)
+	return time.Date(local.Year(), local.Month(), local.Day()+1, 0, 0, 0, 0, loc).UTC()
+}
+
+func resolveModelQuota(targetModel string, quotas map[string]ModelQuota, fallbackReset string) (float64, string) {
+	if len(quotas) == 0 {
+		return 1, fallbackReset
+	}
+	id := strings.TrimSpace(targetModel)
+	id = strings.TrimPrefix(id, localPrefix)
+	id = strings.TrimPrefix(id, "models/")
+	if idx := strings.IndexByte(id, '('); idx >= 0 {
+		id = id[:idx]
+	}
+	id = strings.TrimSpace(id)
+	q, ok := quotas[id]
+	if !ok {
+		return 1, fallbackReset
+	}
+	rem := q.RemainingFraction
+	if rem < 0 {
+		rem = 0
+	} else if rem > 1 {
+		rem = 1
+	}
+	reset := q.ResetTime
+	if reset == "" {
+		reset = fallbackReset
+	}
+	return rem, reset
+}
+
+func buildCatalogEntry(displayName string, supportsImages, supportsThinking bool, budget, thinkingLevel, maxTokens, maxOut int, placeholder, provider, tag string, remainingFraction float64, resetTime string, mimes map[string]any) map[string]any {
 	entry := map[string]any{
 		"displayName":        displayName,
 		"supportsImages":     supportsImages,
@@ -209,7 +261,7 @@ func buildCatalogEntry(displayName string, supportsImages, supportsThinking bool
 		"supportedMimeTypes": mimes,
 		"creditMultiplier":   1,
 		"quotaInfo": map[string]any{
-			"remainingFraction": 1,
+			"remainingFraction": remainingFraction,
 			"resetTime":         resetTime,
 		},
 	}
