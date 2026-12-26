@@ -76,3 +76,46 @@ func TestCustomModelCRUD(t *testing.T) {
 		t.Fatalf("expected 0 models after delete, got %d", len(snap.CustomModels))
 	}
 }
+
+func TestEnsureDefaultCustomModelsOnlySeedsWhenMissing(t *testing.T) {
+	dir := t.TempDir()
+	seeded, err := EnsureDefaultCustomModels(dir)
+	if err != nil {
+		t.Fatalf("EnsureDefaultCustomModels initial: %v", err)
+	}
+	if !seeded {
+		t.Fatalf("expected initial seed to write custom-models.json")
+	}
+
+	r, err := NewModelResolver(dir)
+	if err != nil {
+		t.Fatalf("NewModelResolver: %v", err)
+	}
+	snap := r.ModelsSnapshot()
+	if len(snap.CustomModels) != len(DefaultCustomModels()) {
+		t.Fatalf("expected %d default models, got %d", len(DefaultCustomModels()), len(snap.CustomModels))
+	}
+
+	enabledCount := 0
+	for _, m := range snap.CustomModels {
+		if m.Enabled {
+			enabledCount++
+		}
+	}
+	if enabledCount != 5 {
+		t.Fatalf("expected 5 enabled default models, got %d", enabledCount)
+	}
+
+	// Second call must not overwrite existing user customization.
+	customPath := filepath.Join(dir, customModelsFileName)
+	if err := os.WriteFile(customPath, []byte(`{"antigravity":[]}`), 0o644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	seeded, err = EnsureDefaultCustomModels(dir)
+	if err != nil {
+		t.Fatalf("EnsureDefaultCustomModels second: %v", err)
+	}
+	if seeded {
+		t.Fatalf("expected second call not to overwrite existing custom-models.json")
+	}
+}

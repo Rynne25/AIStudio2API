@@ -87,6 +87,9 @@ func newAntigravityController(configPath string, cfg config.Config, manager *run
 		pipeline:       pipeline,
 		manager:        manager,
 	}
+	if _, err := mitm.EnsureDefaultCustomModels(mitmCfg.Dir); err != nil {
+		return nil, err
+	}
 	gw, err := mitm.NewGateway(toMITMConfig(mitmCfg), ctrl.handleGemini, tokenSaverAdapter{pipeline: pipeline})
 	if err != nil {
 		return nil, err

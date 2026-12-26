@@ -153,7 +153,9 @@ func InjectAuthBypass(tokenPath, email string) (AntigravityAuthBypassStatus, err
 		if accountsData == nil {
 			accountsData = map[string]any{}
 		}
-		accountsData["active"] = email
+		if cur, _ := accountsData["active"].(string); strings.TrimSpace(cur) == "" || strings.EqualFold(cur, email) {
+			accountsData["active"] = email
+		}
 		if accountsData["old"] == nil {
 			accountsData["old"] = []any{}
 		}

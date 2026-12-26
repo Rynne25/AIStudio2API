@@ -2,10 +2,132 @@ package mitm
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 )
+
+// DefaultCustomModels returns the curated AIStudio models pre-seeded on fresh installs
+// so the Antigravity model picker works out of the box without manual setup.
+func DefaultCustomModels() []CustomModel {
+	return []CustomModel{
+		{
+			ID:               "9r-aistudio2api-gemini-3.8-flash",
+			DisplayName:      "Gemini 3.8 Flash",
+			TargetModel:      "aistudio2api/gemini-3.8-flash",
+			TagTitle:         "AIStudio",
+			SupportsImages:   true,
+			SupportsThinking: true,
+			ThinkingLevels:   []string{"low", "medium", "high"},
+			ThinkingBudget:   24576,
+			MaxTokens:        1048576,
+			MaxOutputTokens:  65535,
+			Enabled:          true,
+		},
+		{
+			ID:               "9r-gemini-4-neon",
+			DisplayName:      "Gemini 4 Neon",
+			TargetModel:      "aistudio2api/gemini-4-neon",
+			TagTitle:         "AIStudio",
+			SupportsImages:   true,
+			SupportsThinking: true,
+			ThinkingLevels:   []string{"low", "medium", "high", "xhigh"},
+			ThinkingBudget:   24576,
+			MaxTokens:        1048576,
+			MaxOutputTokens:  65535,
+			Enabled:          true,
+		},
+		{
+			ID:               "9r-gemini-4-hydrogen",
+			DisplayName:      "Gemini 4 Hydrogen",
+			TargetModel:      "aistudio2api/gemini-4-hydrogen",
+			TagTitle:         "AIStudio",
+			SupportsImages:   true,
+			SupportsThinking: true,
+			ThinkingLevels:   []string{"low", "medium", "high", "xhigh"},
+			ThinkingBudget:   24576,
+			MaxTokens:        1048576,
+			MaxOutputTokens:  65535,
+			Enabled:          true,
+		},
+		{
+			ID:               "9r-aistudio2api-gemini-3.1-pro-preview",
+			DisplayName:      "Gemini 3.1 Pro Preview",
+			TargetModel:      "aistudio2api/gemini-3.1-pro-preview",
+			TagTitle:         "AIStudio",
+			SupportsImages:   true,
+			SupportsThinking: true,
+			ThinkingLevels:   []string{"low", "medium", "high", "xhigh"},
+			ThinkingBudget:   24576,
+			MaxTokens:        1048576,
+			MaxOutputTokens:  65535,
+			Enabled:          true,
+		},
+		{
+			ID:               "9r-gemini-helium",
+			DisplayName:      "Gemini Helium",
+			TargetModel:      "aistudio2api/gemini-helium",
+			TagTitle:         "AIStudio",
+			SupportsImages:   true,
+			SupportsThinking: true,
+			ThinkingLevels:   []string{"low", "medium", "high", "xhigh"},
+			ThinkingBudget:   24576,
+			MaxTokens:        1048576,
+			MaxOutputTokens:  65535,
+			Enabled:          true,
+		},
+		{
+			ID:               "9r-gemini-4-carbon",
+			DisplayName:      "Gemini 4 Carbon",
+			TargetModel:      "aistudio2api/gemini-4-carbon",
+			TagTitle:         "AIStudio",
+			SupportsImages:   true,
+			SupportsThinking: true,
+			ThinkingLevels:   []string{"low", "medium", "high"},
+			ThinkingBudget:   24576,
+			MaxTokens:        1048576,
+			MaxOutputTokens:  65535,
+			Enabled:          false,
+		},
+		{
+			ID:               "9r-gemini-4-argon",
+			DisplayName:      "Gemini 4 Argon",
+			TargetModel:      "aistudio2api/gemini-4-argon",
+			TagTitle:         "AIStudio",
+			SupportsImages:   true,
+			SupportsThinking: true,
+			ThinkingLevels:   []string{"low", "medium", "high", "xhigh"},
+			ThinkingBudget:   24576,
+			MaxTokens:        1048576,
+			MaxOutputTokens:  65535,
+			Enabled:          false,
+		},
+	}
+}
+
+// EnsureDefaultCustomModels writes DefaultCustomModels to custom-models.json only when
+// the file does not exist yet, preserving any user customizations or deletions.
+func EnsureDefaultCustomModels(dir string) (bool, error) {
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return false, nil
+	}
+	path := filepath.Join(dir, customModelsFileName)
+	if _, err := os.Stat(path); err == nil {
+		return false, nil
+	} else if !os.IsNotExist(err) {
+		return false, err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return false, err
+	}
+	store := CustomModelsStore{toolKeyAntigravity: DefaultCustomModels()}
+	if err := SaveJSONAtomic(path, store); err != nil {
+		return false, err
+	}
+	return true, nil
+}
 
 // ModelsSnapshot summarizes custom Antigravity models and active alias entries.
 type ModelsSnapshot struct {

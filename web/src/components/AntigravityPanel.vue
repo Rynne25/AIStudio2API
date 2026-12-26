@@ -263,7 +263,7 @@ const injectAuthBypass = () =>
   runAction('authBypassInject', async () => {
     const res = await api.injectAntigravityAuthBypass()
     applyStatus(res, false)
-    return 'Đã tạo phiên đăng nhập giả lập cho Antigravity (Bypass Login thành công).'
+    return 'Đã ghi token giả lập cũ. Lưu ý: bản Antigravity mới dùng OAuth trong Windows Credential Manager nên vẫn có thể yêu cầu đăng nhập Google thật 1 lần.'
   })
 
 const removeAuthBypass = () =>
@@ -453,7 +453,7 @@ onActivated(() => {
     </PageHeader>
 
     <div class="panel-scroll min-h-0 flex-1">
-      <div class="page-x mx-auto flex max-w-6xl flex-col gap-5 py-4 md:py-5">
+      <div class="page-x flex flex-col gap-5 py-4 md:py-5">
         <div
           v-if="loadError"
           class="aurora-enter rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-200 backdrop-blur-md"
@@ -725,8 +725,10 @@ onActivated(() => {
                     type="button"
                     :title="
                       status?.authBypass?.bypassed
-                        ? 'Đang bật Bypass Login: ' + (status?.authBypass?.email || '')
-                        : 'Bỏ qua màn hình đăng nhập Google trên App Antigravity'
+                        ? 'Đã ghi token giả lập (' +
+                          (status?.authBypass?.email || '') +
+                          '). Bản Antigravity mới vẫn xác thực Google OAuth trong OS Keyring nên có thể cần đăng nhập thật 1 lần.'
+                        : 'Chỉ ghi file token giả lập kiểu cũ (không vượt qua được OAuth trên bản Antigravity mới dùng OS Keyring)'
                     "
                     class="glass-btn flex h-8 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-medium whitespace-nowrap transition disabled:opacity-40"
                     :class="
@@ -745,7 +747,7 @@ onActivated(() => {
                       "
                       :size="13"
                     />
-                    {{ status?.authBypass?.bypassed ? 'Đã Bypass Login' : 'Bypass Login' }}
+                    {{ status?.authBypass?.bypassed ? 'Token giả lập: Bật' : 'Token giả lập' }}
                   </button>
                   <div class="ml-auto flex items-center gap-2">
                     <label
