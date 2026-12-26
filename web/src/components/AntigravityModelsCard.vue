@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, shallowRef } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, shallowRef } from 'vue'
 import { api } from '@/api'
+import { serviceFetch } from '@/base'
 import { useConsole } from '@/console'
 import { useI18n } from '@/i18n'
 import type { AntigravityCustomModel, AntigravityModelsSnapshot } from '@/types'
@@ -22,6 +23,20 @@ const loading = ref(false)
 const busyId = ref('')
 const adding = ref(false)
 const showForm = ref(false)
+const showBanana = ref(false)
+const bananaPrompt = ref('minimal cyan glass cube on obsidian desk')
+const bananaModel = ref('gemini-nano-banana-3')
+const bananaLoading = ref(false)
+const bananaImage = ref('')
+const bananaError = ref('')
+let bananaAbort: AbortController | null = null
+
+const bananaOptions = computed(() => {
+  const fromCatalog = availableIds.value.filter((id) => /banana|image/i.test(id))
+  return fromCatalog.length
+    ? fromCatalog
+    : ['gemini-nano-banana-3', 'gemini-nano-banana-2.1', 'gemini-3.1-flash-image']
+})
 
 const form = reactive({
   targetModel: '',
@@ -191,6 +206,60 @@ async function removeModel(item: AntigravityCustomModel): Promise<void> {
   }
 }
 
+async function generateBananaPreview(): Promise<void> {
+  const prompt = bananaPrompt.value.trim()
+  if (!prompt) {
+    bananaError.value = 'Hãy nhập mô tả ảnh.'
+    return
+  }
+  bananaAbort?.abort()
+  const controller = new AbortController()
+  bananaAbort = controller
+  bananaLoading.value = true
+  bananaError.value = ''
+  try {
+    const resp = await serviceFetch('/v1/images/generations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: bananaModel.value,
+        prompt,
+        size: '1024x1024',
+        quality: 'low',
+        response_format: 'b64_json',
+      }),
+      signal: controller.signal,
+    })
+    if (!resp.ok) {
+      const errText = await resp.text()
+      throw new Error(errText || `HTTP ${resp.status}`)
+    }
+    const data = (await resp.json()) as { data?: Array<{ b64_json?: string; url?: string }> }
+    const first = data.data?.[0]
+    if (first?.b64_json) {
+      bananaImage.value = `data:image/png;base64,${first.b64_json}`
+      emit('notice', `Đã tạo ảnh thử bằng ${bananaModel.value}.`, 'success')
+    } else if (first?.url) {
+      bananaImage.value = first.url
+      emit('notice', `Đã tạo ảnh thử bằng ${bananaModel.value}.`, 'success')
+    } else {
+      throw new Error('Phản hồi không chứa dữ liệu ảnh.')
+    }
+  } catch (reason) {
+    if (controller.signal.aborted) return
+    bananaError.value = errorText(reason)
+  } finally {
+    if (bananaAbort === controller) {
+      bananaAbort = null
+      bananaLoading.value = false
+    }
+  }
+}
+
+onUnmounted(() => {
+  bananaAbort?.abort()
+})
+
 onMounted(() => void load())
 defineExpose({ reload: load })
 </script>
@@ -228,6 +297,15 @@ defineExpose({ reload: load })
       <div class="flex items-center gap-2">
         <button
           type="button"
+          class="glass-btn flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition"
+          :class="showBanana ? 'border-amber-400/45 text-amber-200' : 'text-gray-200'"
+          @click="showBanana = !showBanana"
+        >
+          <UiIcon name="image" :size="13" />
+          Thử Banana
+        </button>
+        <button
+          type="button"
           class="glass-btn flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-gray-200 transition disabled:opacity-45"
           :disabled="loading"
           @click="load"
@@ -243,6 +321,59 @@ defineExpose({ reload: load })
           <UiIcon :name="showForm ? 'close' : 'add'" :size="13" />
           {{ showForm ? 'Đóng' : 'Thêm model' }}
         </button>
+      </div>
+    </div>
+
+    <!-- Collapsible Nano Banana Quick Image Test -->
+    <div
+      v-if="showBanana"
+      class="glass-sub mt-4 flex flex-col gap-3 rounded-xl border border-amber-400/30 p-3.5"
+    >
+      <div class="flex flex-wrap items-center gap-2">
+        <select
+          v-model="bananaModel"
+          class="glass-sub h-8 rounded-lg border border-line bg-overlay px-2.5 font-mono text-xs text-white"
+          aria-label="Chọn model Banana"
+        >
+          <option v-for="id in bananaOptions" :key="id" :value="id" class="bg-slate-900 text-white">
+            {{ id }}
+          </option>
+        </select>
+        <input
+          v-model="bananaPrompt"
+          type="text"
+          placeholder="Nhập prompt tạo ảnh nhanh..."
+          class="glass-sub h-8 min-w-[200px] flex-1 rounded-lg border border-line px-2.5 text-xs text-white placeholder:text-gray-500"
+          @keydown.enter.prevent="generateBananaPreview"
+        />
+        <button
+          type="button"
+          class="glass-btn-primary flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-white transition disabled:opacity-50"
+          :disabled="bananaLoading"
+          @click="generateBananaPreview"
+        >
+          <UiIcon :name="bananaLoading ? 'spinner' : 'image'" :size="13" />
+          {{ bananaLoading ? 'Đang tạo...' : 'Tạo ảnh thử' }}
+        </button>
+      </div>
+      <p v-if="bananaError" class="text-xs text-rose-300">{{ bananaError }}</p>
+      <div v-if="bananaImage" class="flex items-start gap-3">
+        <img
+          :src="bananaImage"
+          :alt="bananaPrompt"
+          class="h-36 w-36 rounded-lg border border-white/15 object-cover shadow-lg"
+        />
+        <div class="flex flex-col gap-1.5 text-[11px] text-gray-400">
+          <span class="font-mono text-cyan-200">{{ bananaModel }}</span>
+          <span>1024×1024 · quality low · PNG</span>
+          <button
+            type="button"
+            class="glass-btn mt-1 h-7 w-fit rounded-md px-2.5 text-[11px] text-gray-200"
+            @click="bananaImage = ''"
+          >
+            Xóa ảnh xem thử
+          </button>
+        </div>
       </div>
     </div>
 
