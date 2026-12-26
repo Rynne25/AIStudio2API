@@ -231,7 +231,15 @@ type RPCError struct {
 
 // ContextOverflow 返回错误是否为上游报告的输入 token 超过模型上限
 func (e *RPCError) ContextOverflow() bool {
-	return e.StatusCode == http.StatusBadRequest && strings.Contains(e.Message, "input token count exceeds the maximum number of tokens allowed")
+	if e.StatusCode != http.StatusBadRequest && e.StatusCode != http.StatusRequestEntityTooLarge {
+		return false
+	}
+	msg := strings.ToLower(e.Message)
+	return strings.Contains(msg, "input token count exceeds the maximum number of tokens allowed") ||
+		strings.Contains(msg, "exceeds the maximum number of tokens") ||
+		strings.Contains(msg, "context length exceeded") ||
+		strings.Contains(msg, "prompt is too long") ||
+		strings.Contains(msg, "request payload size exceeds the limit")
 }
 
 // accessDenial 将上游拒绝错误映射为官网对应的 AccessDenial，未匹配时返回 nil

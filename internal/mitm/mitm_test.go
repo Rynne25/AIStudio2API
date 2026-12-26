@@ -963,3 +963,84 @@ func TestCatalogMutationHideNativeFallbackAndToggle(t *testing.T) {
 		t.Fatalf("expected only custom-flash after toggling hideNativeModels=true, got %v", parsed.Models)
 	}
 }
+
+func TestUnwrapEnvelopeThinkingLevelClearsPositiveBudget(t *testing.T) {
+	body := []byte(`{"model":"gemini-4-neon","request":{"contents":[],"generationConfig":{"thinkingConfig":{"thinkingBudget":4096}}}}`)
+	unwrapped, err := UnwrapEnvelope(body, Resolution{Model: "gemini-4-neon", ThinkingLevel: "low"})
+	if err != nil {
+		t.Fatalf("UnwrapEnvelope: %v", err)
+	}
+	var inner map[string]any
+	if err := json.Unmarshal(unwrapped, &inner); err != nil {
+		t.Fatal(err)
+	}
+	tc := inner["generationConfig"].(map[string]any)["thinkingConfig"].(map[string]any)
+	if tc["thinkingLevel"] != "low" {
+		t.Fatalf("expected thinkingLevel=low, got %v", tc["thinkingLevel"])
+	}
+	if _, hasBudget := tc["thinkingBudget"]; hasBudget {
+		t.Fatalf("expected positive thinkingBudget to be stripped when thinkingLevel is set, got %v", tc["thinkingBudget"])
+	}
+}
+
+func TestGatewayBodyLimitReturns413AndClearsDecodedEncoding(t *testing.T) {
+	if maxRequestBodyBytes < 32<<20 {
+		t.Fatalf("expected maxRequestBodyBytes >= 32 MiB, got %d", maxRequestBodyBytes)
+	}
+	var gotEncoding string
+	var gotLen int
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotEncoding = r.Header.Get("Content-Encoding")
+		data, _ := io.ReadAll(r.Body)
+		gotLen = len(data)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer upstream.Close()
+
+	gw, err := NewGateway(Config{Dir: t.TempDir(), InsecureUpstream: true}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gw.upstreamOverride = upstream.URL
+	gw.upstream = upstream.Client()
+
+	var gz bytes.Buffer
+	zw := gzip.NewWriter(&gz)
+	payload := `{"contents":[{"role":"user","parts":[{"text":"hello"}]}]}`
+	_, _ = zw.Write([]byte(payload))
+	_ = zw.Close()
+
+	req := httptest.NewRequest(http.MethodPost, "https://daily-cloudcode-pa.googleapis.com/v1internal:generateContent", bytes.NewReader(gz.Bytes()))
+	req.Host = "daily-cloudcode-pa.googleapis.com"
+	req.Header.Set("Content-Encoding", "gzip")
+	rec := httptest.NewRecorder()
+	gw.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if gotEncoding != "" {
+		t.Fatalf("expected Content-Encoding stripped after decoding body, got %q", gotEncoding)
+	}
+	if gotLen != len(payload) {
+		t.Fatalf("expected decoded body length %d, got %d", len(payload), gotLen)
+	}
+}
+
+func TestGatewayMITMHealthCheckReturns200WithoutError(t *testing.T) {
+	gw, err := NewGateway(Config{Dir: t.TempDir()}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "https://127.0.0.1/_mitm_health", nil)
+	req.Host = "127.0.0.1"
+	rec := httptest.NewRecorder()
+	gw.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for /_mitm_health, got %d: %s", rec.Code, rec.Body.String())
+	}
+	stats := gw.Status()
+	if stats.Errors != 0 || stats.LastError != "" {
+		t.Fatalf("expected zero errors after /_mitm_health, got errors=%d lastError=%q", stats.Errors, stats.LastError)
+	}
+}

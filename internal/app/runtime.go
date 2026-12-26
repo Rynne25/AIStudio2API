@@ -3994,7 +3994,7 @@ func (service *trackedService) settleAttempt(
 	var rpcErr *aistudio.RPCError
 	buildRejected := lease.Channel() == aistudio.ChannelBuild && service.pool.PlaygroundEnabled() && requestCtx.Err() == nil &&
 		errors.As(err, &rpcErr) && rpcErr.StatusCode == http.StatusBadRequest && rpcErr.Code == 3 && !retry.buildOnly &&
-		!aistudio.BuildGenerationDisabled(err)
+		!rpcErr.ContextOverflow() && !aistudio.BuildGenerationDisabled(err)
 	if buildRejected {
 		retry.buildRejection = &rejectedBuildAttempt{
 			accountID: accountID, generation: lease.ModelAccessGeneration(), checkedAt: lease.CheckedAt(), err: err,

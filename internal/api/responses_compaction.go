@@ -332,6 +332,15 @@ func (s *server) compactResponses(ctx context.Context, request responsesRequest,
 	}
 	work := slices.Concat(window.recent, window.after)
 	cut := compactionCut(work)
+	if cut == 0 {
+		totalTokens := 0
+		for _, raw := range work {
+			totalTokens += compactionItemTokens(raw)
+		}
+		if totalTokens > compactionRecentTokens && len(conversationItems(work)) > 0 {
+			cut = len(work)
+		}
+	}
 	summary := window.summary
 	var usage *aistudio.Usage
 	if conversation := conversationItems(work[:cut]); len(conversation) > 0 {
@@ -368,11 +377,29 @@ func (s *server) generateCompactionSummary(ctx context.Context, base aistudio.Ge
 	summarize.Config.StopSequences = nil
 	events, err := s.generate(ctx, summarize)
 	if err != nil {
-		return "", nil, err
+		if !contextOverflow(err) || len(summarize.Tools.Functions) == 0 && len(summarize.Tools.Google) == 0 && summarize.Tools.GoogleSearch == nil {
+			return "", nil, err
+		}
+		summarize.Tools = aistudio.Tools{ToolConfig: aistudio.ToolConfig{Mode: "none"}}
+		events, err = s.generate(ctx, summarize)
+		if err != nil {
+			return "", nil, err
+		}
 	}
 	result, err := consumeEvents(ctx, events)
 	if err != nil {
-		return "", nil, err
+		if !contextOverflow(err) || len(summarize.Tools.Functions) == 0 && len(summarize.Tools.Google) == 0 && summarize.Tools.GoogleSearch == nil {
+			return "", nil, err
+		}
+		summarize.Tools = aistudio.Tools{ToolConfig: aistudio.ToolConfig{Mode: "none"}}
+		events, retryErr := s.generate(ctx, summarize)
+		if retryErr != nil {
+			return "", nil, retryErr
+		}
+		result, err = consumeEvents(ctx, events)
+		if err != nil {
+			return "", nil, err
+		}
 	}
 	if result.finishReason != "stop" {
 		return "", nil, fmt.Errorf("compaction summary finished with %s", result.finishReason)

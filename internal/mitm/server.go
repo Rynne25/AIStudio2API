@@ -336,12 +336,21 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	resolver := g.resolver
 	g.mu.RUnlock()
 
+	reqPath := r.URL.Path
+	if reqPath == "/_mitm_health" && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		if r.Method == http.MethodGet {
+			_, _ = w.Write([]byte(`{"status":"ok","service":"mitm"}`))
+		}
+		return
+	}
+
 	if cfg.BypassMode || !IsInterceptedHost(r.Host) || r.Method != http.MethodPost {
 		g.handlePassthrough(w, r, nil, "")
 		return
 	}
 
-	reqPath := r.URL.Path
 	switch {
 	case strings.Contains(reqPath, ":fetchAvailableModels"):
 		g.handleFetchAvailableModels(w, r, resolver)
@@ -361,7 +370,7 @@ func (g *Gateway) handleFetchAvailableModels(w http.ResponseWriter, r *http.Requ
 
 	rawBody, err := readLimitedBody(r.Body, maxRequestBodyBytes)
 	if err != nil {
-		g.writeError(w, http.StatusBadRequest, err)
+		g.writeError(w, http.StatusRequestEntityTooLarge, err)
 		return
 	}
 
@@ -406,12 +415,12 @@ func (g *Gateway) handleFetchAvailableModels(w http.ResponseWriter, r *http.Requ
 func (g *Gateway) handleModelEndpoint(w http.ResponseWriter, r *http.Request, resolver *ModelResolver, cfg Config, method string, stream bool) {
 	rawBody, err := readLimitedBody(r.Body, maxRequestBodyBytes)
 	if err != nil {
-		g.writeError(w, http.StatusBadRequest, err)
+		g.writeError(w, http.StatusRequestEntityTooLarge, err)
 		return
 	}
 	decoded, err := DecodeBody(rawBody, r.Header.Get("Content-Encoding"), maxRequestBodyBytes)
 	if err != nil {
-		g.writeError(w, http.StatusBadRequest, err)
+		g.writeError(w, http.StatusRequestEntityTooLarge, err)
 		return
 	}
 
@@ -532,7 +541,7 @@ func (g *Gateway) handlePassthrough(w http.ResponseWriter, r *http.Request, preR
 	if body == nil && r.Body != nil {
 		raw, err := readLimitedBody(r.Body, maxRequestBodyBytes)
 		if err != nil {
-			g.writeError(w, http.StatusBadRequest, err)
+			g.writeError(w, http.StatusRequestEntityTooLarge, err)
 			return
 		}
 		if decoded, decErr := DecodeBody(raw, r.Header.Get("Content-Encoding"), maxRequestBodyBytes); decErr == nil {
@@ -618,6 +627,7 @@ func (g *Gateway) doUpstream(orig *http.Request, targetHost string, body []byte,
 	RewritePassthroughHeaders(req.Header, orig.Header, false)
 	if len(body) > 0 {
 		req.ContentLength = int64(len(body))
+		req.Header.Del("Content-Encoding")
 		req.Header.Set("Content-Length", fmt.Sprintf("%d", len(body)))
 	}
 	if isCatalog {

@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	maxRequestBodyBytes  = 8 << 20  // 8 MiB
+	maxRequestBodyBytes  = 32 << 20 // 32 MiB: accommodates 1M-token prompts & inline images
 	maxCatalogBodyBytes  = 64 << 20 // 64 MiB
 	antigravityUAVersion = "2.40.1"
 	keepaliveDelay       = 2800 * time.Millisecond
@@ -498,11 +498,9 @@ func applyThinkingOverrideToGC(gcPtr *map[string]any, res Resolution) bool {
 			tc["thinkingLevel"] = res.ThinkingLevel
 			changed = true
 		}
-		if b, ok := tc["thinkingBudget"]; ok {
-			if _, isNeg := isNegativeOne(b); isNeg {
-				delete(tc, "thinkingBudget")
-				changed = true
-			}
+		if _, ok := tc["thinkingBudget"]; ok {
+			delete(tc, "thinkingBudget")
+			changed = true
 		}
 		return changed
 	}

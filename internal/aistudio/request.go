@@ -220,15 +220,21 @@ func encodeContentsWithNames(contents []Content, names map[string]string) ([]any
 	return wire, nil
 }
 
-// linkedContents 克隆 contents 并按轮次经 linkFunctionResults 关联函数调用与结果
+type pendingFunctionCall struct {
+	call   FunctionCall
+	origID string
+}
+
+// linkedContents 克隆 contents 并按轮次经 linkFunctionResults 关联函数调用与结果，同时为重复的函数调用 ID 分配唯一后缀
 func linkedContents(contents []Content) ([]Content, error) {
 	linked := slices.Clone(contents)
-	var pendingCalls []FunctionCall
+	var pendingCalls []pendingFunctionCall
+	seenCallIDs := make(map[string]int)
 	for index, content := range linked {
 		if len(content.Parts) == 0 {
 			continue
 		}
-		content, err := linkFunctionResults(content, &pendingCalls)
+		content, err := linkFunctionResults(content, &pendingCalls, seenCallIDs)
 		if err != nil {
 			return nil, fmt.Errorf("content %d: %w", index, err)
 		}
@@ -237,9 +243,27 @@ func linkedContents(contents []Content) ([]Content, error) {
 	return linked, nil
 }
 
+func allocateUniqueCallID(id string, seen map[string]int) string {
+	if id == "" {
+		return ""
+	}
+	count := seen[id]
+	seen[id] = count + 1
+	if count == 0 {
+		return id
+	}
+	for n := count; ; n++ {
+		candidate := fmt.Sprintf("%s__dup%d", id, n)
+		if _, exists := seen[candidate]; !exists {
+			seen[candidate] = 1
+			return candidate
+		}
+	}
+}
+
 // linkFunctionResults 维护待返回函数调用队列，按 ID、唯一待返回或同名依次关联结果并补齐名称
 // 无法匹配到前序调用的结果改写为文本转录；遇到不含结果的 user 轮时清空待返回队列
-func linkFunctionResults(content Content, pendingCalls *[]FunctionCall) (Content, error) {
+func linkFunctionResults(content Content, pendingCalls *[]pendingFunctionCall, seenCallIDs map[string]int) (Content, error) {
 	if content.Role == RoleUser && !slices.ContainsFunc(content.Parts, func(part Part) bool { return part.FunctionResult != nil }) {
 		*pendingCalls = nil
 	}
@@ -253,18 +277,25 @@ func linkFunctionResults(content Content, pendingCalls *[]FunctionCall) (Content
 	}
 	for index, part := range content.Parts {
 		if part.FunctionCall != nil {
-			*pendingCalls = append(*pendingCalls, *part.FunctionCall)
+			origID := part.FunctionCall.ID
+			call := *part.FunctionCall
+			if uniqueID := allocateUniqueCallID(origID, seenCallIDs); uniqueID != origID {
+				call.ID = uniqueID
+				part.FunctionCall = &call
+				replace(index, part)
+			}
+			*pendingCalls = append(*pendingCalls, pendingFunctionCall{call: call, origID: origID})
 		}
 		result := part.FunctionResult
 		if result == nil {
 			continue
 		}
-		matched := slices.IndexFunc(*pendingCalls, func(call FunctionCall) bool { return result.ID != "" && call.ID == result.ID })
-		if matched < 0 && len(*pendingCalls) == 1 && (result.Name == "" || result.Name == (*pendingCalls)[0].Name) {
+		matched := slices.IndexFunc(*pendingCalls, func(p pendingFunctionCall) bool { return result.ID != "" && p.origID == result.ID })
+		if matched < 0 && len(*pendingCalls) == 1 && (result.Name == "" || result.Name == (*pendingCalls)[0].call.Name) {
 			matched = 0
 		}
 		if matched < 0 && result.Name != "" {
-			matched = slices.IndexFunc(*pendingCalls, func(call FunctionCall) bool { return call.Name == result.Name })
+			matched = slices.IndexFunc(*pendingCalls, func(p pendingFunctionCall) bool { return p.call.Name == result.Name })
 		}
 		if matched < 0 {
 			transcript, err := ToolPartTranscript(part)
@@ -274,9 +305,15 @@ func linkFunctionResults(content Content, pendingCalls *[]FunctionCall) (Content
 			replace(index, Part{Text: transcript})
 			continue
 		}
-		if result.Name == "" {
+		pending := (*pendingCalls)[matched]
+		if result.Name == "" || (pending.origID != "" && result.ID == pending.origID && pending.call.ID != pending.origID) {
 			named := *result
-			named.Name = (*pendingCalls)[matched].Name
+			if named.Name == "" {
+				named.Name = pending.call.Name
+			}
+			if pending.origID != "" && named.ID == pending.origID && pending.call.ID != pending.origID {
+				named.ID = pending.call.ID
+			}
 			part.FunctionResult = &named
 			replace(index, part)
 		}

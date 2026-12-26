@@ -110,6 +110,9 @@ func withCallIDs(parts []Part, echoed []Content) []Part {
 		if part.FunctionCall == nil {
 			continue
 		}
+		if len(ids) == 0 {
+			break
+		}
 		call := *part.FunctionCall
 		call.ID, ids = ids[0], ids[1:]
 		restored[index].FunctionCall = &call
