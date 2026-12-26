@@ -44,6 +44,7 @@ import {
   studioLayoutLoader,
 } from '@/playground/preload'
 import { preference } from '@/preference'
+import { triggerTabCascade } from '@/tabCascade'
 import { useTabParam } from '@/url'
 import { pauseWarmup, schedulePrefetchQueue } from '@/warmup'
 import { useRoute, useRouter } from 'vue-router'
@@ -153,6 +154,8 @@ const activeNav = computed<NavID>(() =>
 // openTab 切换页面，API 试用与历史记录在同一持久侧栏壳内切换路由
 function openTab(tab: NavID): void {
   pauseWarmup(450)
+  // Move sliding glass pill on the exact click frame (0ms latency) before route/chunk completes
+  measureNavPill(tab)
   if (tab === 'playground') {
     if (!route.meta.studio || route.path.startsWith('/library')) void router.push('/prompts/new_chat')
     return
@@ -171,33 +174,73 @@ function openTab(tab: NavID): void {
 const navigationBar = ref<HTMLElement | null>(null)
 const navFadeRight = useHorizontalNavFade(navigationBar)
 const mainEl = useTemplateRef<HTMLElement>('mainEl')
+const consoleShellEl = useTemplateRef<HTMLElement>('consoleShellEl')
 
 useRevealCurrent(navigationBar, activeNav)
 
-const navPill = ref({ x: 0, y: 0, w: 0, h: 0, ready: false, vertical: true })
+const navPill = ref({ x: 0, y: 0, w: 0, h: 0, ready: false, vertical: true, gliding: false })
 let navPillObserver: ResizeObserver | null = null
+let navPillRaf = 0
+let navGlideTimer = 0
 
-function measureNavPill(): void {
+function measureNavPill(targetId: NavID = activeNav.value): void {
   const nav = navigationBar.value
   if (!nav) return
-  const activeEl = nav.querySelector<HTMLElement>(`[data-nav-id="${activeNav.value}"]`)
+  const activeEl = nav.querySelector<HTMLElement>(`[data-nav-id="${targetId}"]`)
   if (!activeEl) {
     navPill.value.ready = false
     return
   }
   const vertical = window.matchMedia('(width >= 48rem)').matches
+  const nextX = activeEl.offsetLeft
+  const nextY = activeEl.offsetTop
+  const nextW = activeEl.offsetWidth
+  const nextH = activeEl.offsetHeight
+  const prev = navPill.value
+  if (
+    prev.ready &&
+    prev.x === nextX &&
+    prev.y === nextY &&
+    prev.w === nextW &&
+    prev.h === nextH &&
+    prev.vertical === vertical
+  ) {
+    return
+  }
+  const dist = Math.hypot(nextX - prev.x, nextY - prev.y)
+  const shouldGlide = prev.ready && dist > 64
   navPill.value = {
-    x: activeEl.offsetLeft,
-    y: activeEl.offsetTop,
-    w: activeEl.offsetWidth,
-    h: activeEl.offsetHeight,
+    x: nextX,
+    y: nextY,
+    w: nextW,
+    h: nextH,
     ready: true,
     vertical,
+    gliding: shouldGlide ? true : prev.gliding,
+  }
+  if (shouldGlide) {
+    window.clearTimeout(navGlideTimer)
+    navGlideTimer = window.setTimeout(() => {
+      navPill.value.gliding = false
+    }, 240)
   }
 }
 
-watch(activeNav, () => {
-  void nextTick(measureNavPill)
+function scheduleMeasureNavPill(): void {
+  if (navPillRaf !== 0) return
+  navPillRaf = window.requestAnimationFrame(() => {
+    navPillRaf = 0
+    measureNavPill()
+  })
+}
+
+watch(activeNav, (id) => {
+  measureNavPill(id)
+  if (!route.meta.studio) {
+    void nextTick(() => {
+      window.requestAnimationFrame(() => triggerTabCascade(consoleShellEl.value))
+    })
+  }
 })
 
 const shortVersion = computed(() => {
@@ -431,12 +474,15 @@ onMounted(() => {
   window.addEventListener('keydown', onGlobalKeydown)
   void nextTick(() => {
     measureNavPill()
+    if (!route.meta.studio) {
+      window.requestAnimationFrame(() => triggerTabCascade(consoleShellEl.value))
+    }
     if (typeof ResizeObserver !== 'undefined' && navigationBar.value) {
-      navPillObserver = new ResizeObserver(measureNavPill)
+      navPillObserver = new ResizeObserver(scheduleMeasureNavPill)
       navPillObserver.observe(navigationBar.value)
     }
   })
-  window.addEventListener('resize', measureNavPill)
+  window.addEventListener('resize', scheduleMeasureNavPill)
   // 首屏可交互后的空闲时段预热 API 试用页入口、字体与周期表分块，输入时自动让出，保持首屏与首次进试用页均不退化
   cancelStudioWarmup = schedulePrefetchQueue([prefetchStudioEntry, periodicTableLoader.prefetch], {
     initialDelay: 40,
@@ -454,7 +500,9 @@ onDeactivated(() => {
 onUnmounted(() => {
   cancelStudioWarmup?.()
   window.removeEventListener('keydown', onGlobalKeydown)
-  window.removeEventListener('resize', measureNavPill)
+  window.removeEventListener('resize', scheduleMeasureNavPill)
+  if (navPillRaf !== 0) window.cancelAnimationFrame(navPillRaf)
+  window.clearTimeout(navGlideTimer)
   navPillObserver?.disconnect()
   navPillObserver = null
 })
@@ -576,7 +624,10 @@ onUnmounted(() => {
         <div
           v-show="navPill.ready"
           class="nav-sliding-pill pointer-events-none"
-          :class="navPill.vertical ? 'is-vertical' : 'is-horizontal'"
+          :class="[
+            navPill.vertical ? 'is-vertical' : 'is-horizontal',
+            { 'is-gliding': navPill.gliding },
+          ]"
           :style="{
             width: `${navPill.w}px`,
             height: `${navPill.h}px`,
@@ -720,16 +771,18 @@ onUnmounted(() => {
           </button>
           <button
             v-else
-            class="glass-btn-danger hidden w-full items-center justify-center gap-2 rounded-lg py-2 text-sm font-medium disabled:opacity-50 md:flex"
+            class="glass-btn-danger hidden w-full items-center justify-center gap-2.5 rounded-xl py-2.5 text-[13px] font-semibold tracking-wide disabled:opacity-50 md:flex"
             type="button"
             :disabled="stopPending || serviceState === 'stopping'"
             @click="stopService"
           >
-            <UiIcon
-              :name="stopPending || serviceState === 'stopping' ? 'spinner' : 'stop'"
-              :size="14"
-            />
-            {{ t('app.stop') }}
+            <span class="danger-icon-chip" aria-hidden="true">
+              <UiIcon
+                :name="stopPending || serviceState === 'stopping' ? 'spinner' : 'stop'"
+                :size="11"
+              />
+            </span>
+            <span>{{ t('app.stop') }}</span>
           </button>
         </div>
       </div>
@@ -753,7 +806,7 @@ onUnmounted(() => {
     </aside>
 
     <main ref="mainEl" class="@container aurora-main flex min-h-0 min-w-0 flex-1 flex-col">
-      <Transition name="page-switch" mode="out-in">
+      <Transition name="page-switch">
         <KeepAlive v-if="route.meta.studio" key="studio-shell">
           <StudioLayout
             embedded
@@ -762,7 +815,12 @@ onUnmounted(() => {
             @logout="logout"
           />
         </KeepAlive>
-        <div v-else key="console-shell" class="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div
+          v-else
+          ref="consoleShellEl"
+          key="console-shell"
+          class="flex min-h-0 min-w-0 flex-1 flex-col"
+        >
         <div
           v-if="config?.reserved_listen_addr"
           role="alert"
@@ -785,7 +843,6 @@ onUnmounted(() => {
           </p>
         </div>
         <PageBoundary v-slot="{ error: pageError }" :page="currentTab">
-        <Transition name="page-switch" mode="out-in">
         <KeepAlive :include="cachedPanels" :exclude="pageError ? panelNames[currentTab]! : ''">
           <div v-if="pageError" role="alert" class="page-x py-8">
             <div class="rounded border border-red-500/40 bg-red-500/10 p-4 text-red-300">
@@ -871,7 +928,6 @@ onUnmounted(() => {
             @restarting="waitForRestart"
           />
         </KeepAlive>
-        </Transition>
       </PageBoundary>
       </div>
       </Transition>
