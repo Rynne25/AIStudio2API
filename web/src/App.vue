@@ -5,6 +5,7 @@ import {
   computed,
   defineAsyncComponent,
   h,
+  nextTick,
   onActivated,
   onDeactivated,
   onMounted,
@@ -36,7 +37,12 @@ import { useNoticeClamp } from '@/clamp'
 import { editable } from '@/keyboard'
 import { cachedLoader } from '@/lazy'
 import { useHorizontalNavFade, useRevealCurrent } from '@/navScroll'
-import { periodicTableLoader, prefetchStudioEntry } from '@/playground/preload'
+import {
+  libraryPageLoader,
+  periodicTableLoader,
+  prefetchStudioEntry,
+  studioLayoutLoader,
+} from '@/playground/preload'
 import { preference } from '@/preference'
 import { useTabParam } from '@/url'
 import { pauseWarmup, schedulePrefetchQueue } from '@/warmup'
@@ -69,17 +75,23 @@ const panelModules = {
   settings: cachedLoader(() => import('@/components/SettingsPanel.vue')),
   version: cachedLoader(() => import('@/components/VersionPanel.vue')),
 }
-const prefetchedTabs = new Set<TabID>()
+type NavID = TabID | 'library'
+
+const StudioLayout = defineAsyncComponent(studioLayoutLoader.load)
+
+const prefetchedTabs = new Set<NavID>()
 
 // prefetchTab 在悬停、键盘聚焦或空闲预热时预取对应页面代码，失败时允许下次重试
-function prefetchTab(tab: TabID): void {
+function prefetchTab(tab: NavID): void {
   if (prefetchedTabs.has(tab)) return
   const task =
     tab === 'playground'
       ? prefetchStudioEntry
-      : tab in panelModules
-        ? panelModules[tab as keyof typeof panelModules].prefetch
-        : undefined
+      : tab === 'library'
+        ? () => Promise.all([prefetchStudioEntry(), libraryPageLoader.prefetch()])
+        : tab in panelModules
+          ? panelModules[tab as keyof typeof panelModules].prefetch
+          : undefined
   if (task === undefined) return
   prefetchedTabs.add(tab)
   void task().catch(() => {
@@ -134,17 +146,68 @@ const panelNames: Record<string, string> = {
 }
 const cachedPanels = Object.values(panelNames).join(',')
 
-// openTab 切换页面，API 试用进入独立的试用页
-function openTab(tab: TabID): void {
+const activeNav = computed<NavID>(() =>
+  route.meta.studio ? (route.path.startsWith('/library') ? 'library' : 'playground') : currentTab.value,
+)
+
+// openTab 切换页面，API 试用与历史记录在同一持久侧栏壳内切换路由
+function openTab(tab: NavID): void {
   pauseWarmup(450)
-  if (tab === 'playground') void router.push('/prompts/new_chat')
-  else selectTab(tab)
+  if (tab === 'playground') {
+    if (!route.meta.studio || route.path.startsWith('/library')) void router.push('/prompts/new_chat')
+    return
+  }
+  if (tab === 'library') {
+    if (!route.path.startsWith('/library')) void router.push('/library')
+    return
+  }
+  if (route.meta.studio) {
+    currentTab.value = tab
+    void router.push(tab === 'logs' ? '/' : { path: '/', query: { tab } })
+    return
+  }
+  selectTab(tab)
 }
 const navigationBar = ref<HTMLElement | null>(null)
 const navFadeRight = useHorizontalNavFade(navigationBar)
 const mainEl = useTemplateRef<HTMLElement>('mainEl')
 
-useRevealCurrent(navigationBar, currentTab)
+useRevealCurrent(navigationBar, activeNav)
+
+const navPill = ref({ x: 0, y: 0, w: 0, h: 0, ready: false, vertical: true })
+let navPillObserver: ResizeObserver | null = null
+
+function measureNavPill(): void {
+  const nav = navigationBar.value
+  if (!nav) return
+  const activeEl = nav.querySelector<HTMLElement>(`[data-nav-id="${activeNav.value}"]`)
+  if (!activeEl) {
+    navPill.value.ready = false
+    return
+  }
+  const vertical = window.matchMedia('(width >= 48rem)').matches
+  navPill.value = {
+    x: activeEl.offsetLeft,
+    y: activeEl.offsetTop,
+    w: activeEl.offsetWidth,
+    h: activeEl.offsetHeight,
+    ready: true,
+    vertical,
+  }
+}
+
+watch(activeNav, () => {
+  void nextTick(measureNavPill)
+})
+
+const shortVersion = computed(() => {
+  const v = status.value?.version?.trim()
+  if (!v) return '—'
+  const match = v.match(/^(\d+\.\d+\.\d+)/)
+  if (!match) return v
+  const suffix = v.match(/-(v\d+)$/i)
+  return suffix ? `v${match[1]} · ${suffix[1]}` : `v${match[1]}`
+})
 
 // defaultSidebarWidth 是宽屏侧栏的默认宽度，双击拖动条恢复
 const defaultSidebarWidth = 256
@@ -246,7 +309,7 @@ const {
   clipped: noticeClipped,
 } = useNoticeClamp(noticeBody, noticeText)
 
-const navigation: { id: TabID; label: TranslationKey; icon: IconName }[] = [
+const navigation: { id: NavID; label: TranslationKey; icon: IconName }[] = [
   { id: 'logs', label: 'nav.logs', icon: 'logs' },
   { id: 'accounts', label: 'nav.accounts', icon: 'accounts' },
   { id: 'access', label: 'nav.access', icon: 'access' },
@@ -256,12 +319,14 @@ const navigation: { id: TabID; label: TranslationKey; icon: IconName }[] = [
   { id: 'antigravity', label: 'nav.antigravity', icon: 'security' },
   { id: 'settings', label: 'nav.settings', icon: 'settings' },
   { id: 'playground', label: 'nav.playground', icon: 'playground' },
+  { id: 'library', label: 'pg.history', icon: 'history' },
   { id: 'version', label: 'nav.version', icon: 'version' },
 ]
 
 // camoufoxInTask 表示账户页的浏览器登录任务行正在显示 Camoufox 下载进度，此时不再单独显示下载卡片
 const camoufoxInTask = computed(
   () =>
+    !route.meta.studio &&
     currentTab.value === 'accounts' &&
     accountTasks.value.some((task) => waitsForCamoufox(task, status.value?.camoufox)),
 )
@@ -335,15 +400,19 @@ function logout(): void {
 
 // updateTitle 随当前页面与界面语言更新浏览器标签页标题，与 API 试用页保持同一分隔符
 function updateTitle(): void {
-  if (route.name !== 'console') return
+  if (route.meta.studio || route.name !== 'console') return
   const item = navigation.find((entry) => entry.id === currentTab.value)
   document.title = item ? `${t(item.label)} | AIStudio2API` : 'AIStudio2API'
 }
-watch([currentTab, locale, () => route.name], updateTitle, { immediate: true, flush: 'post' })
+watch(
+  [currentTab, locale, () => route.name, () => route.meta.studio],
+  updateTitle,
+  { immediate: true, flush: 'post' },
+)
 
 // onGlobalKeydown 在非输入态且无弹窗打开时按 / 聚焦当前页的搜索框
 function onGlobalKeydown(event: KeyboardEvent): void {
-  if (route.name !== 'console') return
+  if (route.meta.studio || route.name !== 'console') return
   if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || event.isComposing)
     return
   if (editable(event.target)) return
@@ -360,6 +429,14 @@ let cancelStudioWarmup: (() => void) | undefined
 
 onMounted(() => {
   window.addEventListener('keydown', onGlobalKeydown)
+  void nextTick(() => {
+    measureNavPill()
+    if (typeof ResizeObserver !== 'undefined' && navigationBar.value) {
+      navPillObserver = new ResizeObserver(measureNavPill)
+      navPillObserver.observe(navigationBar.value)
+    }
+  })
+  window.addEventListener('resize', measureNavPill)
   // 首屏可交互后的空闲时段预热 API 试用页入口、字体与周期表分块，输入时自动让出，保持首屏与首次进试用页均不退化
   cancelStudioWarmup = schedulePrefetchQueue([prefetchStudioEntry, periodicTableLoader.prefetch], {
     initialDelay: 40,
@@ -377,6 +454,9 @@ onDeactivated(() => {
 onUnmounted(() => {
   cancelStudioWarmup?.()
   window.removeEventListener('keydown', onGlobalKeydown)
+  window.removeEventListener('resize', measureNavPill)
+  navPillObserver?.disconnect()
+  navPillObserver = null
 })
 </script>
 
@@ -490,25 +570,44 @@ onUnmounted(() => {
 
       <nav
         ref="navigationBar"
-        class="nav-scroll-x flex w-full min-w-0 gap-1 overflow-x-auto p-2 [grid-area:nav] md:flex-col md:overflow-x-hidden md:overflow-y-auto"
+        class="nav-scroll-x relative flex w-full min-w-0 gap-1 overflow-x-auto p-2 [grid-area:nav] md:flex-col md:overflow-x-hidden md:overflow-y-auto"
         :class="{ 'nav-fade-right': navFadeRight }"
       >
+        <div
+          v-show="navPill.ready"
+          class="nav-sliding-pill pointer-events-none"
+          :class="navPill.vertical ? 'is-vertical' : 'is-horizontal'"
+          :style="{
+            width: `${navPill.w}px`,
+            height: `${navPill.h}px`,
+            transform: `translate3d(${navPill.x}px, ${navPill.y}px, 0)`,
+          }"
+          aria-hidden="true"
+        >
+          <span class="nav-sliding-indicator" aria-hidden="true"></span>
+        </div>
         <button
           v-for="item in navigation"
           :key="item.id"
+          :data-nav-id="item.id"
           :class="[
-            'relative flex w-auto shrink-0 items-center gap-2 rounded-lg border px-3 py-2 text-left whitespace-nowrap transition md:w-full',
-            currentTab === item.id
-              ? 'glass-pill-active text-white'
-              : 'border-transparent text-gray-400 hover:bg-raised hover:text-white',
+            'relative z-[1] flex w-auto shrink-0 items-center gap-2 rounded-lg border border-transparent px-3 py-2 text-left whitespace-nowrap transition-colors duration-180 md:w-full',
+            activeNav === item.id
+              ? 'font-medium text-white'
+              : 'text-gray-400 hover:bg-raised/60 hover:text-gray-100',
           ]"
           type="button"
-          :aria-current="currentTab === item.id ? 'page' : undefined"
+          :aria-current="activeNav === item.id ? 'page' : undefined"
           @pointerenter="prefetchTab(item.id)"
           @focus="prefetchTab(item.id)"
           @click="openTab(item.id)"
         >
-          <UiIcon :name="item.icon" :size="16" class="shrink-0" />
+          <UiIcon
+            :name="item.icon"
+            :size="16"
+            class="shrink-0 transition-colors duration-180"
+            :class="activeNav === item.id ? 'text-cyan-300' : ''"
+          />
           <span v-tooltip.overflow="t(item.label)" class="min-w-0 truncate md:whitespace-normal">{{
             t(item.label)
           }}</span>
@@ -529,95 +628,110 @@ onUnmounted(() => {
         </button>
       </nav>
 
-      <div class="min-w-0 overflow-hidden border-t border-line p-2 [grid-area:status] md:p-4">
-        <div class="flex min-h-6 items-center justify-between gap-2 md:mb-4">
-          <div
-            v-if="disconnected"
-            class="flex min-w-0 flex-1 items-center gap-2 text-sm text-amber-300"
-            role="status"
-          >
-            <span v-tooltip.overflow="t('app.reconnecting')" class="truncate">{{
-              t('app.reconnecting')
-            }}</span>
-          </div>
-          <div
-            v-else-if="transitionStep"
-            class="flex min-w-0 flex-1 justify-between gap-2 text-sm"
-            :class="statusTextColor"
-          >
-            <span v-tooltip.overflow="transitionStep" class="truncate">{{ transitionStep }}</span>
-            <span class="shrink-0 text-gray-400 tabular-nums">{{ transitionElapsed }}</span>
-          </div>
-          <div v-else class="flex min-w-0 items-center gap-2 md:contents">
-            <span
-              class="grid shrink-0 font-mono font-bold whitespace-nowrap uppercase"
+      <div class="min-w-0 overflow-hidden border-t border-line p-2 [grid-area:status] md:p-3">
+        <div
+          class="status-glass-card flex flex-col gap-2.5 rounded-xl border border-indigo-200/15 p-2.5 md:p-3"
+        >
+          <div class="flex min-h-6 items-center justify-between gap-2">
+            <div
+              v-if="disconnected"
+              class="flex min-w-0 flex-1 items-center gap-2 text-xs font-medium text-amber-300"
+              role="status"
+            >
+              <span class="size-2 shrink-0 rounded-full bg-amber-400 animate-pulse" aria-hidden="true"></span>
+              <span v-tooltip.overflow="t('app.reconnecting')" class="truncate">{{
+                t('app.reconnecting')
+              }}</span>
+            </div>
+            <div
+              v-else-if="transitionStep"
+              class="flex min-w-0 flex-1 items-center justify-between gap-2 text-xs"
               :class="statusTextColor"
             >
+              <div class="flex min-w-0 items-center gap-2">
+                <span class="size-2 shrink-0 rounded-full" :class="statusColor" aria-hidden="true"></span>
+                <span v-tooltip.overflow="transitionStep" class="truncate font-medium">{{ transitionStep }}</span>
+              </div>
+              <span class="shrink-0 font-mono text-[11px] text-gray-400 tabular-nums">{{ transitionElapsed }}</span>
+            </div>
+            <div v-else class="flex min-w-0 flex-1 items-center justify-between gap-2">
+              <div class="flex min-w-0 items-center gap-2">
+                <span
+                  class="size-2 shrink-0 rounded-full"
+                  :class="statusColor"
+                  aria-hidden="true"
+                ></span>
+                <span
+                  class="grid shrink-0 text-[11px] font-semibold tracking-wider whitespace-nowrap uppercase"
+                  :class="statusTextColor"
+                >
+                  <span
+                    v-for="state in serviceStates"
+                    :key="state"
+                    class="[grid-area:1/1]"
+                    :class="{ invisible: loading.status || state !== serviceState }"
+                    >{{ t(`state.${state}`) }}</span
+                  >
+                </span>
+              </div>
               <span
-                v-for="state in serviceStates"
-                :key="state"
-                class="[grid-area:1/1]"
-                :class="{ invisible: loading.status || state !== serviceState }"
-                >{{ t(`state.${state}`) }}</span
+                v-if="!loading.status"
+                v-tooltip="status?.version"
+                class="shrink-0 rounded-md border border-indigo-300/20 bg-indigo-500/12 px-1.5 py-0.5 font-mono text-[10px] font-medium text-indigo-200/90"
               >
-            </span>
-            <span
-              v-if="!loading.status"
-              v-tooltip="status?.version"
-              class="max-w-[65%] truncate font-mono text-xs text-gray-500"
+                {{ shortVersion }}
+              </span>
+            </div>
+            <button
+              v-if="serviceState === 'stopped' || serviceState === 'unavailable' || disconnected"
+              :class="{ invisible: serviceState === 'unavailable' || disconnected }"
+              class="glass-btn-primary flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold text-white disabled:opacity-50 md:hidden"
+              type="button"
+              :disabled="startPending || stopPending || disconnected"
+              @click="handleStartService"
             >
-              {{ status?.version || '—' }}
-            </span>
+              <UiIcon :name="startPending ? 'spinner' : 'play'" :size="13" />
+              {{ t('app.start') }}
+            </button>
+            <button
+              v-else
+              class="glass-btn-danger flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-50 md:hidden"
+              type="button"
+              :disabled="stopPending || serviceState === 'stopping'"
+              @click="stopService"
+            >
+              <UiIcon
+                :name="stopPending || serviceState === 'stopping' ? 'spinner' : 'stop'"
+                :size="13"
+              />
+              {{ t('app.stop') }}
+            </button>
           </div>
           <button
             v-if="serviceState === 'stopped' || serviceState === 'unavailable' || disconnected"
             :class="{ invisible: serviceState === 'unavailable' || disconnected }"
-            class="glass-btn-primary flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold text-white disabled:opacity-50 md:hidden"
+            class="glass-btn-primary hidden w-full items-center justify-center gap-2 rounded-lg py-2 text-sm font-semibold text-white disabled:opacity-50 md:flex"
             type="button"
             :disabled="startPending || stopPending || disconnected"
             @click="handleStartService"
           >
-            <UiIcon :name="startPending ? 'spinner' : 'play'" :size="13" />
+            <UiIcon :name="startPending ? 'spinner' : 'play'" :size="15" />
             {{ t('app.start') }}
           </button>
           <button
             v-else
-            class="glass-btn-danger flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-50 md:hidden"
+            class="glass-btn-danger hidden w-full items-center justify-center gap-2 rounded-lg py-2 text-sm font-medium disabled:opacity-50 md:flex"
             type="button"
             :disabled="stopPending || serviceState === 'stopping'"
             @click="stopService"
           >
             <UiIcon
               :name="stopPending || serviceState === 'stopping' ? 'spinner' : 'stop'"
-              :size="13"
+              :size="14"
             />
             {{ t('app.stop') }}
           </button>
         </div>
-        <button
-          v-if="serviceState === 'stopped' || serviceState === 'unavailable' || disconnected"
-          :class="{ invisible: serviceState === 'unavailable' || disconnected }"
-          class="glass-btn-primary hidden w-full items-center justify-center gap-2 rounded-lg py-2 text-sm font-semibold text-white disabled:opacity-50 md:flex"
-          type="button"
-          :disabled="startPending || stopPending || disconnected"
-          @click="handleStartService"
-        >
-          <UiIcon :name="startPending ? 'spinner' : 'play'" :size="15" />
-          {{ t('app.start') }}
-        </button>
-        <button
-          v-else
-          class="glass-btn-danger hidden w-full items-center justify-center gap-2 rounded-lg py-2 text-sm font-medium disabled:opacity-50 md:flex"
-          type="button"
-          :disabled="stopPending || serviceState === 'stopping'"
-          @click="stopService"
-        >
-          <UiIcon
-            :name="stopPending || serviceState === 'stopping' ? 'spinner' : 'stop'"
-            :size="14"
-          />
-          {{ t('app.stop') }}
-        </button>
       </div>
       <div
         class="sidebar-resizer"
@@ -639,28 +753,39 @@ onUnmounted(() => {
     </aside>
 
     <main ref="mainEl" class="@container aurora-main flex min-h-0 min-w-0 flex-1 flex-col">
-      <div
-        v-if="config?.reserved_listen_addr"
-        role="alert"
-        class="page-x overflow-hidden border-b border-amber-500/30 bg-amber-500/10 py-2.5 text-sm break-words text-amber-200 [scrollbar-gutter:stable]"
-      >
-        {{
-          t('app.listenReserved')
-            .replace('{reserved}', config.reserved_listen_addr)
-            .replace('{active}', config.active_listen_addr)
-        }}
-      </div>
-      <div
-        v-if="config?.invalid.length"
-        role="alert"
-        class="page-x overflow-hidden border-b border-amber-500/30 bg-amber-500/10 py-2.5 text-sm break-words text-amber-200 [scrollbar-gutter:stable]"
-      >
-        <p>{{ t('app.invalidConfig') }}</p>
-        <p v-for="item in config.invalid" :key="item.key" class="mt-1 font-mono text-xs">
-          {{ item.value ? `${item.key}=${item.value}` : item.key }} · {{ logText(item.reason) }}
-        </p>
-      </div>
-      <PageBoundary v-slot="{ error: pageError }" :page="currentTab">
+      <Transition name="page-switch" mode="out-in">
+        <KeepAlive v-if="route.meta.studio" key="studio-shell">
+          <StudioLayout
+            embedded
+            class="min-h-0 flex-1"
+            :admin-username="adminUsername ?? ''"
+            @logout="logout"
+          />
+        </KeepAlive>
+        <div v-else key="console-shell" class="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div
+          v-if="config?.reserved_listen_addr"
+          role="alert"
+          class="page-x overflow-hidden border-b border-amber-500/30 bg-amber-500/10 py-2.5 text-sm break-words text-amber-200 [scrollbar-gutter:stable]"
+        >
+          {{
+            t('app.listenReserved')
+              .replace('{reserved}', config.reserved_listen_addr)
+              .replace('{active}', config.active_listen_addr)
+          }}
+        </div>
+        <div
+          v-if="config?.invalid.length"
+          role="alert"
+          class="page-x overflow-hidden border-b border-amber-500/30 bg-amber-500/10 py-2.5 text-sm break-words text-amber-200 [scrollbar-gutter:stable]"
+        >
+          <p>{{ t('app.invalidConfig') }}</p>
+          <p v-for="item in config.invalid" :key="item.key" class="mt-1 font-mono text-xs">
+            {{ item.value ? `${item.key}=${item.value}` : item.key }} · {{ logText(item.reason) }}
+          </p>
+        </div>
+        <PageBoundary v-slot="{ error: pageError }" :page="currentTab">
+        <Transition name="page-switch" mode="out-in">
         <KeepAlive :include="cachedPanels" :exclude="pageError ? panelNames[currentTab]! : ''">
           <div v-if="pageError" role="alert" class="page-x py-8">
             <div class="rounded border border-red-500/40 bg-red-500/10 p-4 text-red-300">
@@ -746,7 +871,10 @@ onUnmounted(() => {
             @restarting="waitForRestart"
           />
         </KeepAlive>
+        </Transition>
       </PageBoundary>
+      </div>
+      </Transition>
       <div
         id="app-float-stack"
         class="pointer-events-none fixed right-5 bottom-5 left-5 z-50 flex flex-col items-end gap-2 transition-transform duration-150 ease-out sm:left-auto sm:max-w-md"
@@ -763,7 +891,7 @@ onUnmounted(() => {
         />
         <Transition name="notice">
           <AutoDismissRow
-            v-if="notice.message && !noticeAction?.keep"
+            v-if="!route.meta.studio && notice.message && !noticeAction?.keep"
             tag="div"
             :active="notice.tone !== 'error'"
             :duration="3200"

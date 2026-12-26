@@ -612,7 +612,7 @@ function startOver(): void {
   padding: 4px 12px;
   border-radius: 9999px;
   background: var(--color-v3-accent-3);
-  color: var(--color-v3-text-on-button-reverse);
+  color: #f8fafc;
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;

@@ -370,7 +370,7 @@ function modelSummary(model: Model): string {
       <div class="mb-3 flex flex-wrap items-center gap-2">
         <input
           v-model="query"
-          class="min-w-0 flex-1 basis-full rounded-md border border-line bg-canvas px-3 py-1 text-sm text-white transition focus:border-blue-500 focus:outline-none sm:min-w-64 sm:basis-0"
+          class="min-w-0 flex-1 basis-full rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-3 py-1.5 text-sm text-white transition focus:border-cyan-400/60 focus:outline-none sm:min-w-64 sm:basis-0"
           :placeholder="t('models.search')"
           type="search"
           @keydown.esc="
@@ -382,7 +382,7 @@ function modelSummary(model: Model): string {
         <UiSelect
           v-model="selectedMethod"
           :disabled="loading"
-          class="rounded-md border border-line bg-canvas px-2 py-1.5 text-xs text-gray-200 focus:border-blue-500 focus:outline-none"
+          class="rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-2.5 py-1.5 text-xs text-gray-200 transition focus:border-cyan-400/60 focus:outline-none"
           :aria-label="t('models.methods')"
         >
           <option value="">{{ t('models.allMethods') }}</option>
@@ -391,7 +391,7 @@ function modelSummary(model: Model): string {
         <UiSelect
           v-model="visibility"
           :disabled="loading || !config"
-          class="rounded-md border border-line bg-canvas px-2 py-1.5 text-xs text-gray-200 focus:border-blue-500 focus:outline-none"
+          class="rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-2.5 py-1.5 text-xs text-gray-200 transition focus:border-cyan-400/60 focus:outline-none"
           :aria-label="t('models.apiVisibility')"
         >
           <option value="">{{ t('models.apiAll') }}</option>
@@ -481,7 +481,7 @@ function modelSummary(model: Model): string {
                 <span
                   v-if="model.unavailable"
                   v-tooltip="t(unavailableHelp[model.unavailable])"
-                  class="shrink-0 rounded border border-line bg-canvas px-1.5 py-0.5 text-xs font-medium text-gray-400"
+                  class="shrink-0 rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-1.5 py-0.5 text-xs font-medium text-gray-400"
                 >
                   {{ t(unavailableLabel[model.unavailable]) }}
                 </span>
@@ -659,10 +659,10 @@ function modelSummary(model: Model): string {
               v-for="channel in channelChoices"
               :key="channel"
               type="button"
-              class="rounded px-2.5 py-1 text-xs transition disabled:opacity-50"
+              class="rounded-lg px-2.5 py-1 text-xs transition disabled:opacity-50"
               :class="
                 modelChannel(detail) === channel
-                  ? 'bg-blue-600 text-white'
+                  ? 'glass-btn-primary text-white'
                   : 'bg-raised text-gray-400 hover:text-gray-200'
               "
               :aria-pressed="modelChannel(detail) === channel"
@@ -719,7 +719,7 @@ function modelSummary(model: Model): string {
             <span
               v-for="capability in capabilityNames(detail, t)"
               :key="capability"
-              class="rounded border border-line bg-canvas px-2 py-1 text-xs text-gray-300"
+              class="rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-2 py-1 text-xs text-gray-300"
             >
               {{ capability }}
             </span>

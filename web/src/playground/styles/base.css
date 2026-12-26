@@ -1,15 +1,9 @@
-/* base 为 API 试用页排版与 Obsidian Aurora 玻璃态 ms-button 样式，进入 API 试用页时根元素带 studio 类 */
+/* base 为 API 试用页排版与 Obsidian Aurora 玻璃态 ms-button 样式，作用域限定在试用页容器与浮层，避免修改 html rem 或覆盖管理端侧栏 */
 html.studio {
   --font-sans: 'Inter Variable', Inter, var(--font-cjk), sans-serif;
   --font-heading: 'Inter Tight Variable', 'Inter Tight', var(--font-cjk), sans-serif;
   --font-mono: 'Google Sans Code Variable', 'Google Sans Mono', var(--font-cjk), monospace;
   color-scheme: light;
-  font-family: var(--font-sans);
-  font-optical-sizing: auto;
-  font-size: 14px;
-  font-weight: 400;
-  line-height: 20px;
-  overflow-wrap: break-word;
   scrollbar-color: var(--color-v3-outline) transparent;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -20,37 +14,46 @@ html.studio[data-theme='dark'] {
   background-color: #07080f;
 }
 
-html.studio * {
+.makersuite-layout,
+.ms-dialog,
+.ms-panel,
+.ms-menu-panel,
+.ms-select-panel,
+.ms-tooltip,
+.tools-dialog,
+.live-tools-dialog,
+.account-panel,
+.model-run-stats,
+.token-count-panel {
+  --font-sans: 'Inter Variable', Inter, var(--font-cjk), sans-serif;
+  --font-heading: 'Inter Tight Variable', 'Inter Tight', var(--font-cjk), sans-serif;
+  --font-mono: 'Google Sans Code Variable', 'Google Sans Mono', var(--font-cjk), monospace;
+  font-family: var(--font-sans);
+  font-optical-sizing: auto;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+  overflow-wrap: break-word;
+}
+
+.makersuite-layout *,
+.ms-dialog *,
+.ms-panel *,
+.ms-menu-panel *,
+.ms-select-panel * {
   scrollbar-width: thin;
   scrollbar-color: rgba(165, 180, 252, 0.22) transparent;
   -webkit-tap-highlight-color: transparent;
 }
 
-html.studio body {
-  flex-direction: column;
-  background-color: var(--color-v3-surface-container);
-  color: var(--color-v3-text);
-  font-size: 14px;
-  line-height: 20px;
-}
-
-/* Background aurora mesh lives globally in src/style.css so switching tabs and Playground never jumps */
-html.studio[data-theme='dark'] body {
-  background-color: #07080f;
-}
-
-html.studio #app {
-  display: flex;
-  flex-direction: column;
-  background: transparent;
-}
-
-:where(html.studio) :where(button, input, select, textarea) {
+:where(.makersuite-layout, .ms-dialog, .ms-panel, .ms-menu-panel, .ms-select-panel, .tools-dialog, .live-tools-dialog, .account-panel, .model-run-stats, .token-count-panel)
+  :where(button, input, select, textarea) {
   color: inherit;
   font: inherit;
 }
 
-html.studio :is(code, pre, kbd) {
+:is(.makersuite-layout, .ms-dialog, .ms-panel, .ms-menu-panel, .ms-select-panel)
+  :is(code, pre, kbd) {
   font-family: var(--font-mono);
 }
 

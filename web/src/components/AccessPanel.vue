@@ -505,7 +505,7 @@ function methodClass(method: string): string {
         >
           <nav
             ref="sectionNav"
-            class="nav-scroll-x flex gap-1 overflow-x-auto px-4 py-2 @3xl:flex-col @3xl:px-0 @3xl:py-8"
+            class="nav-scroll-x flex gap-1 overflow-x-auto px-1 py-1 @3xl:flex-col @3xl:px-0 @3xl:py-0"
             :class="{ 'nav-fade-right': navFadeRight }"
             :aria-label="t('section.access.title')"
           >
@@ -528,7 +528,7 @@ function methodClass(method: string): string {
           </nav>
         </div>
 
-        <div class="@container min-w-0 flex-1 px-4 pt-4 pb-16 @3xl:pt-8 @3xl:pr-0 @3xl:pl-8">
+        <div class="@container min-w-0 flex-1 px-4 pt-2 pb-16 @3xl:pt-2 @3xl:pr-0 @3xl:pl-8">
           <h3 class="text-base font-semibold text-white">{{ t(current.label) }}</h3>
           <p class="mt-1 mb-5 text-sm text-gray-500">{{ t(current.description) }}</p>
 
@@ -556,7 +556,7 @@ function methodClass(method: string): string {
                     <UiSelect
                       v-if="keys.length > 1"
                       v-model="keyIndex"
-                      class="shrink-0 rounded border border-line bg-canvas px-2 py-1 text-xs text-gray-300"
+                      class="shrink-0 rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-2 py-1 text-xs text-gray-300 transition focus:border-cyan-400/60"
                       :aria-label="t('access.keySelect')"
                     >
                       <option v-for="(item, index) in keys" :key="index" :value="index">
@@ -644,7 +644,7 @@ function methodClass(method: string): string {
                 <UiSelect
                   v-if="chatModels.length > 0"
                   v-model="testModel"
-                  class="w-72 max-w-full rounded border border-line bg-canvas px-3 py-2 text-sm text-gray-300"
+                  class="w-72 max-w-full rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-3 py-2 text-sm text-gray-300 transition focus:border-cyan-400/60"
                   :aria-label="t('access.testModel')"
                 >
                   <option v-for="model in chatModels" :key="model.id" :value="model.id">
@@ -653,7 +653,7 @@ function methodClass(method: string): string {
                 </UiSelect>
                 <button
                   type="button"
-                  class="flex items-center gap-2 rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-500 disabled:opacity-50"
+                  class="glass-btn-primary flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium text-white transition disabled:opacity-50"
                   :disabled="testing || serviceState !== 'running'"
                   :aria-busy="testing"
                   @click="runTest"
@@ -664,7 +664,7 @@ function methodClass(method: string): string {
                 <button
                   v-if="testing"
                   type="button"
-                  class="rounded border border-line bg-raised px-3 py-2 text-sm font-medium text-gray-200 transition hover:bg-line"
+                  class="glass-btn rounded-lg px-3 py-2 text-sm font-medium text-gray-200 transition hover:text-white"
                   @click="cancelTest"
                 >
                   {{ t('common.cancel') }}
@@ -797,7 +797,7 @@ function methodClass(method: string): string {
                   <UiSelect
                     v-if="chatModels.length > 0"
                     v-model="clientModel"
-                    class="h-[38px] w-64 max-w-full rounded border border-line bg-canvas px-3 text-sm text-gray-300"
+                    class="h-[38px] w-64 max-w-full rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-3 text-sm text-gray-300 transition focus:border-cyan-400/60"
                     :aria-label="t('access.model')"
                   >
                     <option v-for="model in chatModels" :key="model.id" :value="model.id">
@@ -817,7 +817,7 @@ function methodClass(method: string): string {
                     <span class="text-xs text-gray-500">{{ t(item.label) }}</span>
                     <UiSelect
                       :model-value="tiers[item.tier]"
-                      class="h-[38px] w-56 max-w-full rounded border border-line bg-canvas px-3 text-sm text-gray-300"
+                      class="h-[38px] w-56 max-w-full rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-3 text-sm text-gray-300 transition focus:border-cyan-400/60"
                       :aria-label="t(item.label)"
                       @update:model-value="tierChoices[item.tier] = String($event)"
                     >
@@ -834,7 +834,7 @@ function methodClass(method: string): string {
                   <span class="text-xs text-gray-500">{{ t('access.protocol') }}</span>
                   <UiSelect
                     v-model="clientProtocol"
-                    class="h-[38px] w-64 max-w-full rounded border border-line bg-canvas px-3 text-sm text-gray-300"
+                    class="h-[38px] w-64 max-w-full rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-3 text-sm text-gray-300 transition focus:border-cyan-400/60"
                     :aria-label="t('access.protocol')"
                   >
                     <option v-for="item in client.protocols" :key="item" :value="item">
@@ -870,7 +870,7 @@ function methodClass(method: string): string {
                   <span class="text-xs text-gray-500">{{ t('settings.apiKey') }}</span>
                   <UiSelect
                     v-model="keyIndex"
-                    class="h-[38px] max-w-full rounded border border-line bg-canvas px-3 text-sm text-gray-300"
+                    class="h-[38px] max-w-full rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-3 text-sm text-gray-300 transition focus:border-cyan-400/60"
                     :aria-label="t('access.keySelect')"
                   >
                     <option v-for="(item, index) in keys" :key="index" :value="index">
@@ -896,7 +896,7 @@ function methodClass(method: string): string {
                     v-for="link in links"
                     :key="link.href"
                     :href="link.href"
-                    class="flex items-center gap-2 rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-blue-500"
+                    class="glass-btn-primary flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium text-white transition"
                   >
                     <UiIcon name="importAccounts" :size="14" />
                     {{ t(link.label) }}
@@ -994,7 +994,7 @@ function methodClass(method: string): string {
                   <li v-for="[method, path] in capability.endpoints" :key="method + path">
                     <button
                       type="button"
-                      class="flex items-center gap-1.5 rounded border border-line bg-canvas px-2 py-0.5 font-mono text-xs transition hover:border-blue-500/60 hover:bg-raised"
+                      class="flex items-center gap-1.5 rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-2 py-0.5 font-mono text-xs transition hover:border-cyan-400/50 hover:bg-raised"
                       :aria-label="t('access.openEndpoint').replace('{name}', `${method} ${path}`)"
                       @click="openEndpoint(method, path)"
                     >
@@ -1011,7 +1011,7 @@ function methodClass(method: string): string {
                   <UiSelect
                     v-if="capabilityModels.length > 0"
                     v-model="capabilityModel"
-                    class="w-64 max-w-full rounded border border-line bg-canvas px-3 py-2 text-sm text-gray-300"
+                    class="w-64 max-w-full rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-3 py-2 text-sm text-gray-300 transition focus:border-cyan-400/60"
                     :aria-label="t('access.model')"
                   >
                     <option v-for="model in capabilityModels" :key="model.id" :value="model.id">

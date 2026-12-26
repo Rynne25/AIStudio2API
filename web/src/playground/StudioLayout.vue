@@ -53,7 +53,7 @@ import { useTabTitle } from '@/playground/tab-title'
 
 const CommandPalette = defineAsyncComponent(commandPaletteLoader.load)
 
-defineProps<{ adminUsername: string }>()
+defineProps<{ adminUsername: string; embedded?: boolean }>()
 const emit = defineEmits<{ logout: [] }>()
 const { t, logText } = useI18n()
 const { notice, noticeAction, undoNotice, closeNotice } = useConsole()
@@ -150,6 +150,8 @@ onMounted(() => {
 
 onUnmounted(() => {
   cancelStudioPrefetch?.()
+  document.documentElement.classList.remove('studio')
+  window.removeEventListener('keydown', onKeydown)
 })
 
 onActivated(() => {
@@ -165,8 +167,9 @@ onDeactivated(() => {
 </script>
 
 <template>
-  <div class="makersuite-layout">
+  <div class="makersuite-layout" :class="{ embedded }">
     <LeftNav
+      v-if="!embedded"
       :expanded="expanded"
       :narrow="narrow"
       :admin-username="adminUsername"
@@ -174,10 +177,14 @@ onDeactivated(() => {
       @navigate="closeDrawer"
       @logout="emit('logout')"
     />
-    <div v-if="narrow && expanded" class="sidebar-overlay" @click="expanded = false"></div>
-    <main class="layout-main" :class="{ 'nav-hidden': !expanded }">
+    <div v-if="!embedded && narrow && expanded" class="sidebar-overlay" @click="expanded = false"></div>
+    <component
+      :is="embedded ? 'div' : 'main'"
+      class="layout-main"
+      :class="{ 'nav-hidden': !embedded && !expanded }"
+    >
       <button
-        v-if="!expanded"
+        v-if="!embedded && !expanded"
         v-tooltip="narrow ? t('nav.open') : t('nav.expand')"
         type="button"
         ms-button
@@ -204,7 +211,7 @@ onDeactivated(() => {
           :route="studioRoute"
         />
       </PageBoundary>
-    </main>
+    </component>
 
     <CommandPalette v-if="paletteShown" v-model:open="paletteOpen" v-model:mode="paletteMode" />
     <ModelSelector />
@@ -212,10 +219,15 @@ onDeactivated(() => {
     <MediaViewDialog />
 
     <Teleport :to="noticeDock" :disabled="!docked">
-      <div class="notice-stack" :class="{ docked, raised, held }" @pointerdown.capture="hold">
+      <div
+        v-show="route.meta.studio"
+        class="notice-stack"
+        :class="{ docked, raised, held }"
+        @pointerdown.capture="hold"
+      >
         <Transition name="studio-notice">
           <AutoDismissRow
-            v-if="notice.message"
+            v-if="route.meta.studio && notice.message"
             tag="div"
             :active="notice.tone === 'success'"
             :duration="noticeAction ? 6000 : 3200"
@@ -255,10 +267,17 @@ onDeactivated(() => {
 <style scoped>
 .makersuite-layout {
   display: flex;
+  flex: 1;
   width: 100%;
   height: 100%;
   min-height: 0;
   background: transparent;
+  font-family: var(--font-sans);
+  font-optical-sizing: auto;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+  overflow-wrap: break-word;
 }
 
 .sidebar-overlay {

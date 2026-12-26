@@ -343,7 +343,7 @@ async function confirmBulkClear(): Promise<void> {
             <UiSelect
               v-model="cooldownModel"
               :aria-label="t('requests.filterModel')"
-              class="min-w-0 max-w-64 rounded-md border border-line bg-canvas px-2 py-1 text-xs text-gray-200"
+              class="min-w-0 max-w-64 rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-2.5 py-1 text-xs text-gray-200 transition focus:border-cyan-400/60"
             >
               <option value="">{{ t('requests.allModels') }}</option>
               <option v-for="model in cooldownModels" :key="model" :value="model">
@@ -358,10 +358,10 @@ async function confirmBulkClear(): Promise<void> {
                 v-for="[category, count] in [['', modelCooldowns.length] as const, ...categories]"
                 :key="category || 'all'"
                 type="button"
-                class="rounded px-2 py-0.5 text-xs transition"
+                class="rounded-lg px-2 py-0.5 text-xs transition"
                 :class="
                   activeCategory === category
-                    ? 'bg-blue-600 text-white'
+                    ? 'border border-indigo-400/45 bg-gradient-to-r from-indigo-500/80 to-cyan-500/75 text-white shadow-[0_0_12px_rgba(99,102,241,0.3)]'
                     : 'bg-raised text-gray-400 hover:text-gray-200'
                 "
                 :aria-pressed="activeCategory === category"
@@ -452,7 +452,7 @@ async function confirmBulkClear(): Promise<void> {
           <UiSelect
             v-model="requestModel"
             :aria-label="t('requests.filterModel')"
-            class="min-w-0 max-w-64 rounded-md border border-line bg-canvas px-2 py-1 text-xs text-gray-200"
+            class="min-w-0 max-w-64 rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-2.5 py-1 text-xs text-gray-200 transition focus:border-cyan-400/60"
           >
             <option value="">{{ t('requests.allModels') }}</option>
             <option v-for="model in requestModels" :key="model" :value="model">{{ model }}</option>
@@ -546,7 +546,7 @@ async function confirmBulkClear(): Promise<void> {
           <dd class="font-mono text-gray-200">{{ formatTime(detail.until) }}</dd>
         </dl>
         <pre
-          class="rounded-md border border-line bg-canvas p-3 font-mono text-xs leading-5 whitespace-pre-wrap [overflow-wrap:anywhere] text-gray-300"
+          class="rounded-lg border border-line bg-[rgba(8,11,24,0.62)] p-3 font-mono text-xs leading-5 whitespace-pre-wrap [overflow-wrap:anywhere] text-gray-300"
           >{{ logText(splitReason(detail.reason).text) || '—' }}</pre>
         <div class="mt-4 flex items-center justify-end gap-3">
           <span v-if="detail.scope === '*'" class="text-xs text-gray-500">{{
@@ -594,7 +594,7 @@ async function confirmBulkClear(): Promise<void> {
         <div class="mt-5 flex items-center justify-end gap-2">
           <button
             type="button"
-            class="rounded border border-line bg-raised px-3 py-1.5 text-sm text-gray-300 transition hover:bg-line disabled:opacity-50"
+            class="glass-btn rounded-lg px-3 py-1.5 text-sm text-gray-200 transition hover:text-white disabled:opacity-50"
             :disabled="bulkClearing"
             @click="bulkConfirm = null"
           >
@@ -602,7 +602,7 @@ async function confirmBulkClear(): Promise<void> {
           </button>
           <button
             type="button"
-            class="rounded bg-blue-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-blue-500 disabled:opacity-50"
+            class="glass-btn-primary rounded-lg px-3 py-1.5 text-sm font-medium text-white transition disabled:opacity-50"
             :disabled="bulkClearing"
             :aria-busy="bulkClearing"
             @click="confirmBulkClear"

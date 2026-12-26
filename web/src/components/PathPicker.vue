@@ -116,7 +116,7 @@ watch(
       </button>
       <button
         type="button"
-        class="rounded-md bg-blue-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-blue-500 disabled:opacity-50"
+        class="glass-btn-primary rounded-lg px-3.5 py-1.5 text-sm font-medium text-white disabled:opacity-50"
         :disabled="!listing?.path"
         @click="emit('choose', listing!.path)"
       >

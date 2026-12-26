@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -20,43 +21,130 @@ const (
 	defaultSwitcherAdminURL = "http://127.0.0.1:2049"
 	defaultStartupTaskName  = "AIStudio2API"
 	autoStartCacheTTL       = 30 * time.Second
+	autoStartWarmTimeout    = 5 * time.Second
+	autoStartRefreshTimeout = 10 * time.Second
 )
 
-type autoStartCacheEntry struct {
-	mu        sync.Mutex
-	taskName  string
-	status    api.AntigravityAutoStartStatus
-	expiresAt time.Time
-	valid     bool
+type autoStartInFlight struct {
+	taskName string
+	done     chan struct{}
+	status   api.AntigravityAutoStartStatus
 }
 
-var autoStartCache autoStartCacheEntry
+type autoStartCacheEntry struct {
+	mu         sync.Mutex
+	taskName   string
+	status     api.AntigravityAutoStartStatus
+	expiresAt  time.Time
+	valid      bool
+	generation uint64
+	inFlight   *autoStartInFlight
+}
+
+var (
+	autoStartCache         autoStartCacheEntry
+	queryAutoStartStatusFn = queryAutoStartStatus
+)
+
+func startAutoStartRefreshLocked(parentCtx context.Context, taskName string, timeout time.Duration) *autoStartInFlight {
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+	queryFn := queryAutoStartStatusFn
+	startGen := autoStartCache.generation
+	flight := &autoStartInFlight{
+		taskName: taskName,
+		done:     make(chan struct{}),
+	}
+	autoStartCache.inFlight = flight
+
+	go func() {
+		runCtx, cancel := context.WithTimeout(parentCtx, timeout)
+		defer cancel()
+
+		status := queryFn(runCtx, taskName)
+		flight.status = status
+
+		autoStartCache.mu.Lock()
+		if autoStartCache.inFlight == flight {
+			autoStartCache.inFlight = nil
+		}
+		if autoStartCache.generation == startGen && runCtx.Err() == nil {
+			autoStartCache.taskName = taskName
+			autoStartCache.status = status
+			autoStartCache.expiresAt = time.Now().Add(autoStartCacheTTL)
+			autoStartCache.valid = true
+		}
+		autoStartCache.mu.Unlock()
+
+		close(flight.done)
+	}()
+
+	return flight
+}
+
+func warmAutoStartCache(ctx context.Context) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	autoStartCache.mu.Lock()
+	defer autoStartCache.mu.Unlock()
+	if autoStartCache.valid && autoStartCache.taskName == defaultStartupTaskName && time.Now().Before(autoStartCache.expiresAt) {
+		return
+	}
+	if autoStartCache.inFlight != nil && autoStartCache.inFlight.taskName == defaultStartupTaskName {
+		return
+	}
+	startAutoStartRefreshLocked(ctx, defaultStartupTaskName, autoStartWarmTimeout)
+}
 
 func getCachedAutoStartStatus(ctx context.Context, taskName string) api.AntigravityAutoStartStatus {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	now := time.Now()
 	autoStartCache.mu.Lock()
-	if autoStartCache.valid && autoStartCache.taskName == taskName && now.Before(autoStartCache.expiresAt) {
+	if autoStartCache.valid && autoStartCache.taskName == taskName {
 		cached := autoStartCache.status
+		if now.Before(autoStartCache.expiresAt) {
+			autoStartCache.mu.Unlock()
+			return cached
+		}
+		if autoStartCache.inFlight == nil || autoStartCache.inFlight.taskName != taskName {
+			startAutoStartRefreshLocked(context.Background(), taskName, autoStartRefreshTimeout)
+		}
 		autoStartCache.mu.Unlock()
 		return cached
 	}
+
+	flight := autoStartCache.inFlight
+	if flight == nil || flight.taskName != taskName {
+		flight = startAutoStartRefreshLocked(context.Background(), taskName, autoStartRefreshTimeout)
+	}
 	autoStartCache.mu.Unlock()
 
-	status := queryAutoStartStatus(ctx, taskName)
-	autoStartCache.mu.Lock()
-	autoStartCache.taskName = taskName
-	autoStartCache.status = status
-	autoStartCache.expiresAt = time.Now().Add(autoStartCacheTTL)
-	autoStartCache.valid = true
-	autoStartCache.mu.Unlock()
-	return status
+	select {
+	case <-flight.done:
+		return flight.status
+	case <-ctx.Done():
+		return api.AntigravityAutoStartStatus{
+			Supported: runtime.GOOS == "windows",
+			TaskName:  taskName,
+			Error:     ctx.Err().Error(),
+		}
+	}
 }
 
 func invalidateAutoStartCache() {
 	autoStartCache.mu.Lock()
+	autoStartCache.generation++
 	autoStartCache.valid = false
 	autoStartCache.expiresAt = time.Time{}
 	autoStartCache.status = api.AntigravityAutoStartStatus{}
+	autoStartCache.inFlight = nil
 	autoStartCache.mu.Unlock()
 }
 

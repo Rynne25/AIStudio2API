@@ -60,6 +60,7 @@ export function useTabTitle(route: RouteLocationNormalizedLoaded): void {
   })
 
   watchEffect(() => {
+    if (!route.meta.studio) return
     document.title = status.value === '' ? page.value : `${status.value} · ${page.value}`
   })
 }

@@ -361,21 +361,13 @@ onActivated(() => void refresh(false))
 <template>
   <section class="flex min-h-0 flex-1 flex-col overflow-hidden">
     <PageHeader
-      title="Cổng Antigravity & Token Saver"
-      description="Cổng MITM HTTPS nội bộ, nén token 5 tầng và tự động hóa triển khai Blue-Green không gián đoạn."
+      title="Antigravity"
+      description="Cổng MITM HTTPS nội bộ, nén token 5 tầng và triển khai Blue-Green."
       icon="security"
-      :badge="gatewayRunning ? `Đang chạy · ${status?.gateway.listenAddr || ':443'}` : 'Đã dừng'"
+      :badge="gatewayRunning ? `${status?.gateway.listenAddr || ':443'}${autoUpdateInfo?.activeSlot ? ` · Slot ${autoUpdateInfo.activeSlot.toUpperCase()}` : ''}` : 'Đã dừng'"
       :badge-tone="gatewayRunning ? 'cyan' : 'rose'"
       :pulse="gatewayRunning"
     >
-      <template #meta>
-        <span
-          v-if="autoUpdateInfo?.activeSlot"
-          class="rounded-full border border-indigo-400/35 bg-indigo-500/15 px-2.5 py-0.5 font-mono text-[11px] text-indigo-200"
-        >
-          Slot {{ autoUpdateInfo.activeSlot.toUpperCase() }}
-        </span>
-      </template>
       <template #actions>
         <button
           type="button"
@@ -421,7 +413,7 @@ onActivated(() => void refresh(false))
           @click="triggerDeploy"
         >
           <UiIcon :name="busyAction === 'deploy' ? 'spinner' : 'refresh'" :size="13" />
-          Triển khai Blue-Green
+          Triển khai
         </button>
       </template>
     </PageHeader>

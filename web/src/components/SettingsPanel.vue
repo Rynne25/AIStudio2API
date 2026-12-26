@@ -251,7 +251,7 @@ const userMessageRewritePreview = computed(() => {
   return t((matched ?? userMessageRewriteOptions[0]!).preview)
 })
 const inputClass =
-  'w-full rounded-md border border-line bg-canvas px-3 py-2 text-sm text-white transition focus:border-blue-500 focus:outline-none'
+  'w-full rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-3 py-2 text-sm text-white transition focus:border-cyan-400/60 focus:outline-none'
 
 const capacityItems: {
   field:
@@ -859,7 +859,7 @@ async function saveConfig(): Promise<void> {
         >
           <nav
             ref="sectionNav"
-            class="nav-scroll-x flex gap-1 overflow-x-auto px-4 py-2 @3xl:flex-col @3xl:px-0 @3xl:py-8"
+            class="nav-scroll-x flex gap-1 overflow-x-auto px-1 py-1 @3xl:flex-col @3xl:px-0 @3xl:py-0"
             :class="{ 'nav-fade-right': navFadeRight }"
             :aria-label="t('section.settings.title')"
           >
@@ -890,7 +890,7 @@ async function saveConfig(): Promise<void> {
 
         <div
           ref="contentEl"
-          class="min-w-0 flex-1 px-4 pt-4 @3xl:pt-8 @3xl:pr-0 @3xl:pl-8"
+          class="min-w-0 flex-1 px-4 pt-2 @3xl:pt-2 @3xl:pr-0 @3xl:pl-8"
           :class="changedCount > 0 ? 'pb-28' : contentFits ? '' : 'pb-8'"
         >
           <div
@@ -1036,7 +1036,7 @@ async function saveConfig(): Promise<void> {
                   <div v-tooltip="keyAccountsText(key)" class="min-w-0">
                     <AccountFilterMenu
                       field
-                      class="w-full min-w-0 rounded-md border border-line bg-canvas px-2.5 py-1.5 text-xs text-gray-200"
+                      class="w-full min-w-0 rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-2.5 py-1.5 text-xs text-gray-200 transition focus:border-cyan-400/60"
                       :accounts="accounts"
                       :selected="keyBindings.get(key) ?? []"
                       :aria-label="`${maskKey(key)} · ${t('settings.apiKeyAccounts')}`"

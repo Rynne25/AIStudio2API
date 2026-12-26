@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -185,5 +186,254 @@ func TestAntigravityAutoStartCacheTTLAndInvalidation(t *testing.T) {
 	autoStartCache.mu.Unlock()
 	if stillValid {
 		t.Fatalf("expected invalidateAutoStartCache to clear valid flag")
+	}
+}
+
+func withMockAutoStartQuery(t *testing.T, fn func(context.Context, string) api.AntigravityAutoStartStatus) {
+	t.Helper()
+	autoStartCache.mu.Lock()
+	prev := queryAutoStartStatusFn
+	queryAutoStartStatusFn = fn
+	autoStartCache.mu.Unlock()
+	invalidateAutoStartCache()
+
+	t.Cleanup(func() {
+		autoStartCache.mu.Lock()
+		flight := autoStartCache.inFlight
+		autoStartCache.mu.Unlock()
+		if flight != nil {
+			select {
+			case <-flight.done:
+			case <-time.After(2 * time.Second):
+			}
+		}
+		autoStartCache.mu.Lock()
+		queryAutoStartStatusFn = prev
+		autoStartCache.mu.Unlock()
+		invalidateAutoStartCache()
+	})
+}
+
+func TestAntigravityAutoStartCacheWarmupAndHit(t *testing.T) {
+	var calls atomic.Int32
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+
+	withMockAutoStartQuery(t, func(ctx context.Context, taskName string) api.AntigravityAutoStartStatus {
+		calls.Add(1)
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		<-release
+		return api.AntigravityAutoStartStatus{
+			Supported: true,
+			Enabled:   true,
+			Elevated:  true,
+			TaskName:  taskName,
+		}
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	warmAutoStartCache(ctx)
+	// Second warm call while in-flight must not spawn a duplicate query.
+	warmAutoStartCache(ctx)
+
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for warmup query to start")
+	}
+	close(release)
+
+	// Wait for the in-flight warmup to complete by reading from cache.
+	got := getCachedAutoStartStatus(context.Background(), defaultStartupTaskName)
+	if !got.Enabled || !got.Elevated || got.TaskName != defaultStartupTaskName {
+		t.Fatalf("unexpected warmed status: %+v", got)
+	}
+
+	// Subsequent read must hit cache without calling query again.
+	got2 := getCachedAutoStartStatus(context.Background(), defaultStartupTaskName)
+	if got2 != got {
+		t.Fatalf("expected identical cached status, got %+v vs %+v", got2, got)
+	}
+	if n := calls.Load(); n != 1 {
+		t.Fatalf("expected exactly 1 query call, got %d", n)
+	}
+}
+
+func TestAntigravityAutoStartCacheSingleFlightConcurrentMiss(t *testing.T) {
+	var calls atomic.Int32
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+
+	withMockAutoStartQuery(t, func(ctx context.Context, taskName string) api.AntigravityAutoStartStatus {
+		calls.Add(1)
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		<-release
+		return api.AntigravityAutoStartStatus{
+			Supported: true,
+			Enabled:   true,
+			TaskName:  taskName,
+		}
+	})
+
+	const workers = 8
+	results := make([]api.AntigravityAutoStartStatus, workers)
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for i := 0; i < workers; i++ {
+		go func(idx int) {
+			defer wg.Done()
+			results[idx] = getCachedAutoStartStatus(context.Background(), "concurrent-task")
+		}(i)
+	}
+
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for single-flight query to start")
+	}
+	time.Sleep(20 * time.Millisecond)
+	close(release)
+	wg.Wait()
+
+	if n := calls.Load(); n != 1 {
+		t.Fatalf("expected 1 single-flight query across %d callers, got %d", workers, n)
+	}
+	for i, res := range results {
+		if !res.Enabled || res.TaskName != "concurrent-task" {
+			t.Fatalf("caller %d got unexpected status: %+v", i, res)
+		}
+	}
+}
+
+func TestAntigravityAutoStartCacheStaleWhileRevalidate(t *testing.T) {
+	var calls atomic.Int32
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+
+	withMockAutoStartQuery(t, func(ctx context.Context, taskName string) api.AntigravityAutoStartStatus {
+		calls.Add(1)
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		<-release
+		return api.AntigravityAutoStartStatus{
+			Supported: true,
+			Enabled:   true,
+			Elevated:  true,
+			TaskName:  taskName,
+		}
+	})
+
+	// Seed an expired cache entry.
+	autoStartCache.mu.Lock()
+	autoStartCache.taskName = "swr-task"
+	autoStartCache.status = api.AntigravityAutoStartStatus{
+		Supported: true,
+		Enabled:   false,
+		Elevated:  false,
+		TaskName:  "swr-task",
+	}
+	autoStartCache.expiresAt = time.Now().Add(-time.Second)
+	autoStartCache.valid = true
+	autoStartCache.mu.Unlock()
+
+	// First expired call returns stale immediately and kicks off a single background refresh.
+	stale1 := getCachedAutoStartStatus(context.Background(), "swr-task")
+	if stale1.Enabled {
+		t.Fatalf("expected stale status (Enabled=false), got %+v", stale1)
+	}
+
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for background SWR refresh")
+	}
+
+	// Second call while refresh is in-flight also returns stale immediately without spawning a 2nd query.
+	stale2 := getCachedAutoStartStatus(context.Background(), "swr-task")
+	if stale2.Enabled {
+		t.Fatalf("expected stale status while refreshing, got %+v", stale2)
+	}
+	if n := calls.Load(); n != 1 {
+		t.Fatalf("expected 1 SWR background query, got %d", n)
+	}
+
+	autoStartCache.mu.Lock()
+	flight := autoStartCache.inFlight
+	autoStartCache.mu.Unlock()
+	if flight == nil {
+		t.Fatal("expected inFlight refresh to be active")
+	}
+
+	close(release)
+	select {
+	case <-flight.done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for SWR refresh completion")
+	}
+
+	// Cache is now fresh with updated value.
+	fresh := getCachedAutoStartStatus(context.Background(), "swr-task")
+	if !fresh.Enabled || !fresh.Elevated {
+		t.Fatalf("expected refreshed status (Enabled=true, Elevated=true), got %+v", fresh)
+	}
+	if n := calls.Load(); n != 1 {
+		t.Fatalf("expected no additional query after SWR refresh, got %d", n)
+	}
+}
+
+func TestAntigravityAutoStartCacheInvalidationDropsInFlight(t *testing.T) {
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+
+	withMockAutoStartQuery(t, func(ctx context.Context, taskName string) api.AntigravityAutoStartStatus {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		<-release
+		return api.AntigravityAutoStartStatus{
+			Supported: true,
+			Enabled:   true,
+			TaskName:  taskName,
+		}
+	})
+
+	warmAutoStartCache(context.Background())
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for warmup query")
+	}
+
+	autoStartCache.mu.Lock()
+	flight := autoStartCache.inFlight
+	autoStartCache.mu.Unlock()
+
+	invalidateAutoStartCache()
+	close(release)
+
+	if flight != nil {
+		select {
+		case <-flight.done:
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for invalidated flight to exit")
+		}
+	}
+
+	autoStartCache.mu.Lock()
+	valid := autoStartCache.valid
+	autoStartCache.mu.Unlock()
+	if valid {
+		t.Fatal("expected invalidated in-flight result not to repopulate cache")
 	}
 }

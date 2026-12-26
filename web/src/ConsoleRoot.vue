@@ -24,7 +24,6 @@ import App from './App.vue'
 import DesktopTitleBar from './components/DesktopTitleBar.vue'
 import { desktopPlatform, startDesktop } from './desktop'
 
-const StudioLayout = defineAsyncComponent(studioLayoutLoader.load)
 const LoginPage = defineAsyncComponent(() => import('./components/LoginPage.vue'))
 const DetailDialog = defineAsyncComponent(() => import('./components/DetailDialog.vue'))
 const { t, errorText, locale } = useI18n()
@@ -139,22 +138,11 @@ onMounted(() => {
           {{ t('app.refresh') }}
         </button>
       </div>
-      <Transition v-if="session?.authenticated" name="shell-fade" mode="out-in">
-        <KeepAlive>
-          <StudioLayout
-            v-if="route.meta.studio"
-            key="studio-layout"
-            :admin-username="session.enabled ? session.username : ''"
-            @logout="logout"
-          />
-          <App
-            v-else
-            key="console-app"
-            :admin-username="session.enabled ? session.username : ''"
-            @logout="logout"
-          />
-        </KeepAlive>
-      </Transition>
+      <App
+        v-if="session?.authenticated"
+        :admin-username="session.enabled ? session.username : ''"
+        @logout="logout"
+      />
       <LoginPage v-else-if="session" @authenticated="setSession" />
       <div v-else class="flex h-full items-center justify-center text-gray-400">
         {{ t('common.loading') }}
@@ -177,7 +165,7 @@ onMounted(() => {
           </button>
           <button
             type="button"
-            class="rounded bg-blue-600 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-blue-500"
+            class="glass-btn-primary rounded-lg px-3 py-1.5 text-sm font-medium text-white transition"
             @click="confirmUnsavedLeave"
           >
             {{ t('settings.leaveConfirm') }}

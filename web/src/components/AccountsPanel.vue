@@ -1671,7 +1671,7 @@ watch(
           type="search"
           :aria-label="t('accounts.searchPlaceholder')"
           :placeholder="t('accounts.searchPlaceholder')"
-          class="min-w-0 flex-[1_1_12rem] rounded-md border border-line bg-canvas px-3 py-1 text-sm text-white focus:border-blue-500 focus:outline-none"
+          class="min-w-0 flex-[1_1_12rem] rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-3 py-1.5 text-sm text-white transition focus:border-cyan-400/60 focus:outline-none"
           @keydown.esc="
             clearSearchOnEscape($event, () => {
               search = ''
@@ -1681,7 +1681,7 @@ watch(
         <UiSelect
           v-model="selectedState"
           :aria-label="t('accounts.filterState')"
-          class="rounded-md border border-line bg-canvas px-2 py-1.5 text-xs text-gray-200"
+          class="rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-2.5 py-1.5 text-xs text-gray-200 transition focus:border-cyan-400/60"
         >
           <option value="">{{ t('accounts.allStates') }}</option>
           <option v-for="state in states" :key="state" :value="state">
@@ -1691,7 +1691,7 @@ watch(
         <UiSelect
           v-model="selectedTier"
           :aria-label="t('accounts.filterTier')"
-          class="rounded-md border border-line bg-canvas px-2 py-1.5 text-xs text-gray-200"
+          class="rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-2.5 py-1.5 text-xs text-gray-200 transition focus:border-cyan-400/60"
         >
           <option value="">{{ t('accounts.allTiers') }}</option>
           <option v-for="tier in tiers" :key="tier" :value="tier">
@@ -1701,7 +1701,7 @@ watch(
         <UiSelect
           v-model="selectedEgress"
           :aria-label="t('accounts.filterEgress')"
-          class="max-w-60 rounded-md border border-line bg-canvas px-2 py-1.5 text-xs text-gray-200"
+          class="max-w-60 rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-2.5 py-1.5 text-xs text-gray-200 transition focus:border-cyan-400/60"
         >
           <option value="*">{{ t('accounts.allEgresses') }}</option>
           <option v-for="egress in egresses" :key="egress" :value="egress">
@@ -1917,7 +1917,7 @@ watch(
       >
         <pre
           v-if="reason"
-          class="rounded-md border border-line bg-canvas p-3 font-mono text-xs leading-5 whitespace-pre-wrap [overflow-wrap:anywhere] text-red-300"
+          class="rounded-lg border border-line bg-[rgba(8,11,24,0.62)] p-3 font-mono text-xs leading-5 whitespace-pre-wrap [overflow-wrap:anywhere] text-red-300"
         ><LinkedText :text="logText(reason.text)" /></pre>
         <p v-if="reason?.verificationRequired" class="mt-3 text-xs text-gray-400">
           {{ t('accounts.verificationHint') }}
@@ -1928,7 +1928,7 @@ watch(
         <template v-if="reason?.syncError">
           <p class="mt-4 mb-1.5 text-xs text-gray-400">{{ t('accounts.syncFailed') }}</p>
           <pre
-            class="rounded-md border border-line bg-canvas p-3 font-mono text-xs leading-5 whitespace-pre-wrap [overflow-wrap:anywhere] text-red-300"
+            class="rounded-lg border border-line bg-[rgba(8,11,24,0.62)] p-3 font-mono text-xs leading-5 whitespace-pre-wrap [overflow-wrap:anywhere] text-red-300"
           ><LinkedText :text="logText(reason.syncError)" /></pre>
         </template>
       </DetailDialog>
@@ -1996,7 +1996,7 @@ watch(
                   <input
                     v-model="draft.note"
                     maxlength="120"
-                    class="w-full rounded border border-line bg-canvas px-3 py-2 text-sm text-white transition focus:border-blue-500 focus:outline-none"
+                    class="w-full rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-3 py-2 text-sm text-white transition focus:border-cyan-400/60 focus:outline-none"
                     :placeholder="t('accounts.notePlaceholder')"
                   />
                   <span class="mt-1 block text-xs text-gray-500">{{ t('accounts.noteHelp') }}</span>
@@ -2195,7 +2195,7 @@ watch(
                 />
                 <div
                   v-if="filteredChromeProfiles.length === 0"
-                  class="rounded border border-line bg-canvas py-6 text-center text-xs text-gray-500"
+                  class="rounded-lg border border-line bg-[rgba(8,11,24,0.62)] py-6 text-center text-xs text-gray-500"
                 >
                   {{
                     chromeFilter === 'pro' && probingChromeTiers
@@ -2207,7 +2207,7 @@ watch(
                   <label
                     v-for="profile in filteredChromeProfiles"
                     :key="profile.id"
-                    class="flex items-center gap-3 rounded border border-line bg-canvas p-3 transition"
+                    class="flex items-center gap-3 rounded-lg border border-line bg-[rgba(8,11,24,0.62)] p-3 transition"
                     :class="
                       chromeRestrictedOf(profile)
                         ? 'opacity-70'
@@ -2353,7 +2353,7 @@ watch(
                   </div>
                   <ul
                     v-if="cookieFiles.length > 0"
-                    class="max-h-36 space-y-1 overflow-auto rounded border border-line bg-canvas px-3 py-2"
+                    class="max-h-36 space-y-1 overflow-auto rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-3 py-2"
                   >
                     <li
                       v-for="(file, index) in cookieFiles"
@@ -2368,7 +2368,7 @@ watch(
                     v-else
                     id="cookie-text"
                     v-model="cookieText"
-                    class="h-36 w-full resize-y rounded border border-line bg-canvas px-3 py-2 font-mono text-xs text-white transition focus:border-blue-500 focus:outline-none"
+                    class="h-36 w-full resize-y rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-3 py-2 font-mono text-xs text-white transition focus:border-cyan-400/60 focus:outline-none"
                     spellcheck="false"
                     autocomplete="off"
                     :placeholder="t('accounts.cookiePlaceholder')"
@@ -2420,7 +2420,7 @@ watch(
                   />
                   <div
                     v-if="filteredCookieCandidates.length === 0"
-                    class="rounded border border-line bg-canvas py-6 text-center text-xs text-gray-500"
+                    class="rounded-lg border border-line bg-[rgba(8,11,24,0.62)] py-6 text-center text-xs text-gray-500"
                   >
                     {{ t('accounts.importNoMatches') }}
                   </div>
@@ -2428,7 +2428,7 @@ watch(
                     <label
                       v-for="candidate in filteredCookieCandidates"
                       :key="cookieKey(candidate)"
-                      class="flex items-center gap-3 rounded border border-line bg-canvas p-3 transition"
+                      class="flex items-center gap-3 rounded-lg border border-line bg-[rgba(8,11,24,0.62)] p-3 transition"
                       :class="
                         candidate.restricted ? 'opacity-70' : 'cursor-pointer hover:border-gray-600'
                       "
@@ -2641,7 +2641,7 @@ watch(
                 />
                 <div
                   v-if="filteredCookieBrowsers.length === 0"
-                  class="rounded border border-line bg-canvas py-6 text-center text-xs text-gray-500"
+                  class="rounded-lg border border-line bg-[rgba(8,11,24,0.62)] py-6 text-center text-xs text-gray-500"
                 >
                   {{ t('accounts.importNoMatches') }}
                 </div>
@@ -2649,7 +2649,7 @@ watch(
                   <label
                     v-for="browser in filteredCookieBrowsers"
                     :key="browserKey(browser)"
-                    class="flex items-center gap-3 rounded border border-line bg-canvas p-3 transition"
+                    class="flex items-center gap-3 rounded-lg border border-line bg-[rgba(8,11,24,0.62)] p-3 transition"
                     :class="
                       browser.email && !browser.error && !browser.restricted
                         ? 'cursor-pointer hover:border-gray-600'
@@ -2731,7 +2731,7 @@ watch(
                       }}</span>
                       <input
                         v-model.trim="accountEnvironment.proxy"
-                        class="w-full rounded border border-line bg-canvas px-3 py-2 text-white transition focus:border-blue-500 focus:outline-none"
+                        class="w-full rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-3 py-2 text-white transition focus:border-cyan-400/60 focus:outline-none"
                         placeholder="socks5://127.0.0.1:1080"
                       />
                     </label>
@@ -2821,7 +2821,7 @@ watch(
                   type="url"
                   spellcheck="false"
                   autocomplete="off"
-                  class="w-full rounded border border-line bg-canvas px-3 py-1.5 font-mono text-sm text-gray-200 focus:border-blue-500 focus:outline-none"
+                  class="w-full rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-3 py-1.5 font-mono text-sm text-gray-200 transition focus:border-cyan-400/60 focus:outline-none"
                 />
                 <span class="mt-1 block text-xs leading-5 text-gray-500">{{
                   t('accounts.remoteAddressHelp')
@@ -2832,7 +2832,7 @@ watch(
                 {{ t(pairingLoopback ? 'accounts.remoteHttpsAddress' : 'accounts.remoteHttps') }}
               </p>
               <div
-                class="mb-2 grid grid-cols-2 rounded-md border border-line bg-canvas p-0.5"
+                class="mb-2 grid grid-cols-2 rounded-lg border border-line bg-[rgba(8,11,24,0.62)] p-0.5"
                 role="radiogroup"
                 :aria-label="t('accounts.remoteSource')"
               >
@@ -2854,7 +2854,7 @@ watch(
                 </button>
               </div>
               <div
-                class="mb-2 grid grid-cols-2 rounded-md border border-line bg-canvas p-0.5"
+                class="mb-2 grid grid-cols-2 rounded-lg border border-line bg-[rgba(8,11,24,0.62)] p-0.5"
                 role="radiogroup"
                 :aria-label="t('accounts.remoteSystem')"
               >
@@ -2878,7 +2878,7 @@ watch(
               <div
                 v-if="loadingPairing"
                 role="status"
-                class="flex items-center justify-center gap-2 rounded border border-line bg-canvas py-6 text-sm text-gray-400"
+                class="flex items-center justify-center gap-2 rounded-lg border border-line bg-[rgba(8,11,24,0.62)] py-6 text-sm text-gray-400"
               >
                 <UiIcon name="spinner" :size="15" />
                 <span>{{ t('common.loading') }}</span>
@@ -2900,7 +2900,7 @@ watch(
               </div>
               <template v-else-if="pairing">
                 <div
-                  class="mb-3 flex items-start gap-2 rounded border border-line bg-canvas py-1.5 pr-1.5 pl-3"
+                  class="mb-3 flex items-start gap-2 rounded-lg border border-line bg-[rgba(8,11,24,0.62)] py-1.5 pr-1.5 pl-3"
                 >
                   <code class="min-w-0 flex-1 py-0.5 font-mono text-sm text-gray-200 select-all"
                     ><template v-for="(part, index) in pairingCommand.split(' ')" :key="index"

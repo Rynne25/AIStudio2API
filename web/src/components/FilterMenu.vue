@@ -49,17 +49,17 @@ function toggle(value: string, checked: boolean): void {
         field
           ? selectTriggerClass
           : [
-              'flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs transition-colors data-[state=open]:border-blue-500',
+              'flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs transition-colors data-[state=open]:border-cyan-400/60',
               selected.length > 0
-                ? 'border-blue-500/50 bg-blue-600/10 text-blue-200'
-                : 'border-line bg-canvas text-gray-300 hover:border-gray-600',
+                ? 'border-indigo-400/45 bg-indigo-500/16 text-indigo-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]'
+                : 'border-line bg-[rgba(8,11,24,0.62)] text-gray-200 hover:border-indigo-300/35 hover:text-white',
             ]
       "
     >
       <span class="min-w-0 truncate" :class="{ 'flex-1': field }">{{ label }}</span>
       <span
         v-if="selected.length > 0 && badge !== ''"
-        class="shrink-0 rounded bg-blue-600/30 px-1 text-xs text-blue-100 tabular-nums"
+        class="shrink-0 rounded bg-indigo-500/30 px-1 text-xs text-indigo-100 tabular-nums"
         >{{ badge ?? selected.length }}</span
       >
       <UiIcon name="chevronDown" :size="12" class="text-gray-500" />
@@ -82,7 +82,7 @@ function toggle(value: string, checked: boolean): void {
             v-model="query"
             type="search"
             :placeholder="searchLabel"
-            class="w-full rounded-md border border-line bg-canvas py-1.5 pr-2 pl-7 text-xs text-white focus:border-blue-500 focus:outline-none"
+            class="w-full rounded-lg border border-line bg-[rgba(8,11,24,0.62)] py-1.5 pr-2 pl-7 text-xs text-white transition focus:border-cyan-400/60 focus:outline-none"
           />
         </label>
         <fieldset class="max-h-64 min-w-0 overflow-y-auto">

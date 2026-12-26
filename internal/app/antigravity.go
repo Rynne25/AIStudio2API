@@ -274,6 +274,7 @@ func (c *antigravityController) TokenSaverEvents(limit int) []tokensaver.Event {
 }
 
 func (c *antigravityController) StartIfEnabled(ctx context.Context) error {
+	warmAutoStartCache(ctx)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !c.mitmCfg.Enabled {

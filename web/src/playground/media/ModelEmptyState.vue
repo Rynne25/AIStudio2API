@@ -528,10 +528,14 @@ const played = ref(new Set<number>())
   gap: 6px;
   max-width: calc(100% - 20px);
   padding: 5px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 12px;
-  background: rgb(0 0 0 / 74%);
-  color: var(--color-v3-text-on-button-reverse);
+  background: rgba(7, 10, 22, 0.78);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #f8fafc;
   font-size: 12px;
+  font-weight: 500;
   line-height: 1.3;
   hyphens: auto;
   overflow-wrap: anywhere;

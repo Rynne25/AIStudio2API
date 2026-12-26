@@ -405,37 +405,39 @@ const statusOptions = computed(() =>
       </template>
     </PageHeader>
 
-    <div
-      class="page-x sticky top-0 z-20 flex flex-wrap items-center gap-2 border-b border-indigo-200/15 bg-[rgba(9,12,24,0.92)] py-2.5 shadow-[0_8px_24px_-12px_rgba(2,4,12,0.8)] backdrop-blur-xl"
-      role="toolbar"
-      :aria-label="t('usage.filters')"
-    >
-      <RangePicker :range="state.range" :resolved="resolved" @apply="applyRange" />
-      <span class="mx-1 hidden h-5 w-px bg-indigo-200/15 sm:block" aria-hidden="true"></span>
-      <FilterMenu
-        v-for="dimension in shownDimensions"
-        :key="dimension"
-        :label="t(`usage.dimension.${dimension}`)"
-        :options="filterOptions(dimension)"
-        :selected="state.filters[dimension] ?? []"
-        :format="(value: string) => dimensionLabel(dimension, value)"
-        :search-label="t('usage.filterSearch')"
-        :empty-label="t('usage.filterNone')"
-        :clear-label="t('usage.filtersClear')"
-        @change="setFilter(dimension, $event)"
-      />
-      <button
-        v-if="hasFilters"
-        type="button"
-        class="rounded-xl border border-transparent px-2.5 py-1.5 text-xs text-slate-400 transition-colors hover:border-indigo-200/20 hover:bg-white/[0.06] hover:text-white"
-        @click="clearFilters"
+    <div class="page-x sticky top-2 z-20 py-1 [scrollbar-gutter:stable]">
+      <div
+        class="aurora-enter glass-subnav flex flex-wrap items-center gap-2 rounded-xl border border-indigo-200/16 px-3.5 py-2 shadow-[0_10px_28px_-12px_rgba(2,4,14,0.82)]"
+        role="toolbar"
+        :aria-label="t('usage.filters')"
       >
-        {{ t('usage.filtersClear') }}
-      </button>
+        <RangePicker :range="state.range" :resolved="resolved" @apply="applyRange" />
+        <span class="mx-1 hidden h-5 w-px bg-indigo-200/15 sm:block" aria-hidden="true"></span>
+        <FilterMenu
+          v-for="dimension in shownDimensions"
+          :key="dimension"
+          :label="t(`usage.dimension.${dimension}`)"
+          :options="filterOptions(dimension)"
+          :selected="state.filters[dimension] ?? []"
+          :format="(value: string) => dimensionLabel(dimension, value)"
+          :search-label="t('usage.filterSearch')"
+          :empty-label="t('usage.filterNone')"
+          :clear-label="t('usage.filtersClear')"
+          @change="setFilter(dimension, $event)"
+        />
+        <button
+          v-if="hasFilters"
+          type="button"
+          class="rounded-xl border border-transparent px-2.5 py-1.5 text-xs text-slate-400 transition-colors hover:border-indigo-200/20 hover:bg-white/[0.06] hover:text-white"
+          @click="clearFilters"
+        >
+          {{ t('usage.filtersClear') }}
+        </button>
+      </div>
     </div>
     <div
       v-if="activeChips.length > 0"
-      class="page-x flex max-h-24 shrink-0 flex-wrap gap-1.5 overflow-y-auto pt-3 [scrollbar-width:thin]"
+      class="page-x flex max-h-24 shrink-0 flex-wrap gap-1.5 overflow-y-auto pt-2 pb-0.5 [scrollbar-width:thin]"
     >
       <span
         v-for="chip in activeChips"
@@ -464,7 +466,7 @@ const statusOptions = computed(() =>
       </span>
     </div>
 
-    <div class="@container page-x space-y-5 py-4 md:py-7">
+    <div class="@container page-x space-y-5 py-4 md:py-5">
       <div
         v-if="error && status !== 'error'"
         class="flex items-center gap-3 rounded-2xl border border-rose-400/35 bg-rose-500/10 px-4 py-3 text-sm text-rose-200 backdrop-blur-md"

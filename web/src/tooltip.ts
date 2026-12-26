@@ -146,6 +146,9 @@ function place(
   element.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`
 }
 
+const studioTooltipScope =
+  '.makersuite-layout, .ms-dialog, .ms-panel, .ms-menu-panel, .ms-select-panel, .tools-dialog, .live-tools-dialog, .account-panel, .model-run-stats, .token-count-panel'
+
 // display 立即渲染并定位目标元素的提示浮层
 function display(target: HTMLElement): void {
   const text = target.dataset.tooltip
@@ -157,7 +160,7 @@ function display(target: HTMLElement): void {
   )
     return
   const rect = target.getBoundingClientRect()
-  const studio = document.documentElement.classList.contains('studio')
+  const studio = target.closest(studioTooltipScope) !== null
   const element = tooltipElement()
   const nextClass = studio ? 'ms-tooltip visible' : 'ui-tooltip visible'
   if (element.className !== nextClass) element.className = nextClass

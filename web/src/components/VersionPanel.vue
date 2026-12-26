@@ -243,10 +243,13 @@ onDeactivated(() => {
           >
             <div
               v-if="percent !== null"
-              class="h-full rounded-full bg-blue-500 transition-[width] duration-200 ease-out"
+              class="h-full rounded-full bg-gradient-to-r from-indigo-500 to-cyan-400 transition-[width] duration-200 ease-out"
               :style="{ width: `${percent}%` }"
             />
-            <div v-else class="update-indeterminate h-full w-1/3 rounded-full bg-blue-500" />
+            <div
+              v-else
+              class="update-indeterminate h-full w-1/3 rounded-full bg-gradient-to-r from-indigo-500 to-cyan-400"
+            />
           </div>
           <p class="mt-2 flex justify-between font-mono text-xs text-gray-400 tabular-nums">
             <span>{{ sizeText }}</span>
@@ -356,7 +359,7 @@ onDeactivated(() => {
 
       <article
         v-if="status?.notes"
-        class="mt-4 flex min-h-0 flex-1 flex-col rounded-xl border border-line bg-panel p-5"
+        class="aurora-enter glass-panel flex min-h-0 flex-1 flex-col rounded-2xl border border-line bg-panel p-5 backdrop-blur-xl"
       >
         <h3 class="text-sm font-semibold text-gray-200">
           {{ t('version.notes').replace('{version}', latest) }}
