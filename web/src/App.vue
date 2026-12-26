@@ -254,7 +254,7 @@ watch(activeNav, (id) => {
 const shortVersion = computed(() => {
   const v = status.value?.version?.trim()
   if (!v) return '—'
-  const match = v.match(/^(\d+\.\d+\.\d+)/)
+  const match = v.match(/^v?(\d+\.\d+\.\d+)/i)
   if (!match) return v
   const suffix = v.match(/-(v\d+)$/i)
   return suffix ? `v${match[1]} · ${suffix[1]}` : `v${match[1]}`
@@ -799,8 +799,11 @@ onUnmounted(() => {
                 transitionElapsed
               }}</span>
             </div>
-            <div v-else class="flex min-w-0 flex-1 items-center justify-between gap-2">
-              <div class="flex min-w-0 items-center gap-2">
+            <div
+              v-else
+              class="flex min-w-0 flex-1 items-center justify-between gap-2 overflow-hidden"
+            >
+              <div class="flex min-w-0 shrink-0 items-center gap-2">
                 <span
                   class="size-2 shrink-0 rounded-full"
                   :class="statusColor"
@@ -822,7 +825,7 @@ onUnmounted(() => {
               <span
                 v-if="!loading.status"
                 v-tooltip="status?.version"
-                class="shrink-0 rounded-md border border-indigo-300/20 bg-indigo-500/12 px-1.5 py-0.5 font-mono text-[10px] font-medium text-indigo-200/90"
+                class="min-w-0 truncate whitespace-nowrap rounded-md border border-indigo-300/20 bg-indigo-500/12 px-1.5 py-0.5 font-mono text-[10px] font-medium text-indigo-200/90"
               >
                 {{ shortVersion }}
               </span>
