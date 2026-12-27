@@ -170,7 +170,7 @@ func (metadata *accessLogMetadata) finished(status int, disconnected bool) Acces
 	return AccessLog{
 		Status: status, FirstEvent: metadata.firstEvent, FirstOutput: metadata.firstOutput,
 		LastOutput: metadata.lastOutput, OutputChunks: metadata.outputChunks, ReasoningChunks: metadata.reasoningChunks, MaxChunkGap: metadata.maxChunkGap,
-		NonStream: metadata.nonStream,
+		NonStream:     metadata.nonStream,
 		TrailingError: metadata.trailingError, QueueWait: metadata.queueWait, AttemptStart: metadata.attemptStart, Proof: metadata.proof,
 		UpstreamBytes: metadata.upstreamBytes, Usage: metadata.usage, ToolCalls: metadata.toolCalls,
 		ReplyTool: metadata.replyTool, ReplyToolCalls: metadata.replyToolCalls, ReplyToolContinuations: metadata.replyToolContinuations,
@@ -633,12 +633,15 @@ func setAccessLogResponseError(w http.ResponseWriter, message string) {
 	}
 }
 
+// corsAllowedHeaders limits preflight responses to standard API and auth headers rather than reflecting arbitrary client values.
+const corsAllowedHeaders = "Authorization, Content-Type, Accept, Origin, X-API-Key, X-Goog-API-Key, X-AIStudio-Account, X-Requested-With, Anthropic-Version, Anthropic-Beta, OpenAI-Beta, OpenAI-Organization, OpenAI-Project, Cache-Control, Last-Event-ID"
+
 func corsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Access-Control-Expose-Headers", "*")
 		if r.Method == http.MethodOptions {
-			w.Header().Set("Access-Control-Allow-Headers", r.Header.Get("Access-Control-Request-Headers"))
+			w.Header().Set("Access-Control-Allow-Headers", corsAllowedHeaders)
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 			w.WriteHeader(http.StatusNoContent)
 			return
@@ -707,8 +710,11 @@ func bodyLimitMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+// maxContentEncodingLayers caps stacked Content-Encoding wrappers so chained decoders cannot multiply memory limits.
+const maxContentEncodingLayers = 2
+
 // requestEncodingMiddleware 按 Content-Encoding 从外到内依次解压 gzip 与 zstd 请求体
-// 解压后的正文同样受 maxPublicBodyBytes 约束，不支持的编码返回 415
+// 解压后的正文同样受 maxPublicBodyBytes 约束，不支持的编码返回 415，过深的编码链返回 400
 func requestEncodingMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		header := strings.Join(r.Header.Values("Content-Encoding"), ",")
@@ -717,6 +723,18 @@ func requestEncodingMiddleware(next http.Handler) http.Handler {
 			return
 		}
 		encodings := strings.Split(header, ",")
+		layers := 0
+		for _, raw := range encodings {
+			switch strings.ToLower(strings.TrimSpace(raw)) {
+			case "", "identity":
+			default:
+				layers++
+			}
+		}
+		if layers > maxContentEncodingLayers {
+			writeRequestBodyError(w, r, http.StatusBadRequest, fmt.Sprintf("too many Content-Encoding layers (max %d)", maxContentEncodingLayers))
+			return
+		}
 		var body io.Reader = r.Body
 		for index := len(encodings) - 1; index >= 0; index-- {
 			switch encoding := strings.ToLower(strings.TrimSpace(encodings[index])); encoding {

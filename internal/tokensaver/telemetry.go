@@ -5,10 +5,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"math"
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -72,6 +74,8 @@ type Event struct {
 	Layers          []string        `json:"layers"`
 	Compact         CompactStats    `json:"compact"`
 	RTK             LayerStats      `json:"rtk"`
+	JSONPrune       LayerStats      `json:"jsonPrune"`
+	Toon            LayerStats      `json:"toon"`
 	ToolSchema      ToolSchemaStats `json:"toolSchema"`
 	Dedup           DedupStats      `json:"dedup"`
 	Ponytail        PonytailStats   `json:"ponytail"`
@@ -124,6 +128,8 @@ func newTelemetry() *telemetry {
 		byLayer: map[string]LayerAggregate{
 			"COMPACT":     {},
 			"RTK":         {},
+			"JSON_PRUNE":  {},
+			"TOON":        {},
 			"TOOL_SCHEMA": {},
 			"DEDUP":       {},
 			"PONYTAIL":    {},
@@ -157,6 +163,8 @@ func (t *telemetry) record(ev Event, eventsPath string) {
 	t.totalTokensSaved += int64(ev.TokensSaved)
 	t.addLayer("COMPACT", ev.Compact.Hits, ev.Compact.TokensSaved, ev.Compact.BytesSaved)
 	t.addLayer("RTK", ev.RTK.Hits, ev.RTK.TokensSaved, ev.RTK.BytesSaved)
+	t.addLayer("JSON_PRUNE", ev.JSONPrune.Hits, ev.JSONPrune.TokensSaved, ev.JSONPrune.BytesSaved)
+	t.addLayer("TOON", ev.Toon.Hits, ev.Toon.TokensSaved, ev.Toon.BytesSaved)
 	t.addLayer("TOOL_SCHEMA", ev.ToolSchema.Hits, ev.ToolSchema.TokensSaved, ev.ToolSchema.BytesSaved)
 	t.addLayer("DEDUP", ev.Dedup.Hits, ev.Dedup.TokensSaved, ev.Dedup.BytesSaved)
 	if ev.Ponytail.Active {
@@ -247,7 +255,24 @@ func (t *telemetry) recent(limit int) []Event {
 	return out
 }
 
-var eventsWriteMu sync.Mutex
+var (
+	eventsWriteMu            sync.Mutex
+	lastTelemetryErrUnixNano atomic.Int64
+)
+
+func logTelemetryWriteError(path string, err error) {
+	if err == nil {
+		return
+	}
+	now := time.Now().UnixNano()
+	prev := lastTelemetryErrUnixNano.Load()
+	if now-prev < int64(30*time.Second) {
+		return
+	}
+	if lastTelemetryErrUnixNano.CompareAndSwap(prev, now) {
+		slog.Warn("tokensaver: failed to write telemetry jsonl", "path", path, "error", err)
+	}
+}
 
 func appendJSONL(path string, v any) {
 	if path == "" {
@@ -255,6 +280,7 @@ func appendJSONL(path string, v any) {
 	}
 	line, err := json.Marshal(v)
 	if err != nil {
+		logTelemetryWriteError(path, err)
 		return
 	}
 	line = append(line, '\n')
@@ -262,17 +288,25 @@ func appendJSONL(path string, v any) {
 	eventsWriteMu.Lock()
 	defer eventsWriteMu.Unlock()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		logTelemetryWriteError(path, err)
 		return
 	}
 	if info, err := os.Stat(path); err == nil && info.Size()+int64(len(line)) > eventsMaxFileBytes {
 		backup := path + ".1"
 		_ = os.Remove(backup)
-		_ = os.Rename(path, backup)
+		if err := os.Rename(path, backup); err != nil {
+			logTelemetryWriteError(path, err)
+		}
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
+		logTelemetryWriteError(path, err)
 		return
 	}
-	_, _ = f.Write(line)
-	_ = f.Close()
+	if _, err := f.Write(line); err != nil {
+		logTelemetryWriteError(path, err)
+	}
+	if err := f.Close(); err != nil {
+		logTelemetryWriteError(path, err)
+	}
 }

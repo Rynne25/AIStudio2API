@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"strings"
@@ -45,14 +46,16 @@ func (a tokenSaverAdapter) RecordUsage(eventID string, completionTokens int) {
 }
 
 type antigravityController struct {
-	mu              sync.Mutex
-	configPath      string
-	tokenSaverPath  string
-	mitmCfg         api.AntigravityMITMConfig
-	gateway         *mitm.Gateway
-	pipeline        *tokensaver.Pipeline
-	internalHandler atomic.Pointer[http.Handler]
-	manager         *runtimeManager
+	mu                sync.Mutex
+	configPath        string
+	tokenSaverPath    string
+	mitmCfg           api.AntigravityMITMConfig
+	gateway           *mitm.Gateway
+	pipeline          *tokensaver.Pipeline
+	tokenSaverPublic  atomic.Bool
+	internalHandler   atomic.Pointer[http.Handler]
+	manager           *runtimeManager
+	lastQuotaWarnUnix atomic.Int64
 }
 
 func newAntigravityController(configPath string, cfg config.Config, manager *runtimeManager) (*antigravityController, error) {
@@ -70,15 +73,17 @@ func newAntigravityController(configPath string, cfg config.Config, manager *run
 	pipeline := tokensaver.NewPipeline(tsCfg)
 
 	mitmCfg := api.AntigravityMITMConfig{
-		Enabled:          cfg.AntigravityMITMEnabled,
-		ListenAddr:       cfg.AntigravityMITMListen,
-		Dir:              cfg.AntigravityMITMDir,
-		HostsAutoManage:  cfg.AntigravityMITMHostsAuto,
-		FailsafeEnabled:  cfg.AntigravityMITMFailsafe,
-		FailsafeOn429:    cfg.AntigravityMITMFailsafe429,
-		BypassMode:       cfg.AntigravityMITMBypass,
-		HideNativeModels: cfg.AntigravityMITMHideNative,
-		InsecureUpstream: cfg.AntigravityMITMInsecureUpstream,
+		Enabled:            cfg.AntigravityMITMEnabled,
+		ListenAddr:         cfg.AntigravityMITMListen,
+		Dir:                cfg.AntigravityMITMDir,
+		HostsAutoManage:    cfg.AntigravityMITMHostsAuto,
+		FailsafeEnabled:    cfg.AntigravityMITMFailsafe,
+		FailsafeOn429:      cfg.AntigravityMITMFailsafe429,
+		BypassMode:         cfg.AntigravityMITMBypass,
+		HideNativeModels:   cfg.AntigravityMITMHideNative,
+		InsecureUpstream:   cfg.AntigravityMITMInsecureUpstream,
+		OverrideIDEVersion: cfg.AntigravityMITMOverrideIDEVersion,
+		HoldOnRestartMs:    cfg.AntigravityMITMHoldMs,
 	}
 	ctrl := &antigravityController{
 		configPath:     configPath,
@@ -87,6 +92,7 @@ func newAntigravityController(configPath string, cfg config.Config, manager *run
 		pipeline:       pipeline,
 		manager:        manager,
 	}
+	ctrl.tokenSaverPublic.Store(cfg.TokenSaverPublicAPI)
 	if _, err := mitm.EnsureDefaultCustomModels(mitmCfg.Dir); err != nil {
 		return nil, err
 	}
@@ -111,7 +117,11 @@ func (c *antigravityController) modelQuotas() map[string]mitm.ModelQuota {
 	if err != nil || len(accounts) == 0 {
 		return nil
 	}
-	cooldowns, _ := c.manager.Cooldowns(ctx)
+	cooldowns, err := c.manager.Cooldowns(ctx)
+	if err != nil {
+		c.warnQuotaCooldownsFailure(err)
+		return nil
+	}
 	now := time.Now()
 	resetTime := nextPacificQuotaReset(now).Format(time.RFC3339)
 
@@ -194,6 +204,20 @@ func (c *antigravityController) modelQuotas() map[string]mitm.ModelQuota {
 	return out
 }
 
+const quotaCooldownWarnInterval = time.Minute
+
+func (c *antigravityController) warnQuotaCooldownsFailure(err error) {
+	nowUnix := time.Now().Unix()
+	last := c.lastQuotaWarnUnix.Load()
+	if last > 0 && nowUnix-last < int64(quotaCooldownWarnInterval/time.Second) {
+		return
+	}
+	if !c.lastQuotaWarnUnix.CompareAndSwap(last, nowUnix) {
+		return
+	}
+	slog.Warn("antigravity modelQuotas failed to read cooldowns", "error", err)
+}
+
 func nextPacificQuotaReset(now time.Time) time.Time {
 	loc, err := time.LoadLocation("America/Los_Angeles")
 	if err != nil {
@@ -223,15 +247,17 @@ func (c *antigravityController) handleGemini(w http.ResponseWriter, r *http.Requ
 
 func toMITMConfig(cfg api.AntigravityMITMConfig) mitm.Config {
 	return mitm.Config{
-		Enabled:          cfg.Enabled,
-		ListenAddr:       cfg.ListenAddr,
-		Dir:              cfg.Dir,
-		HostsAutoManage:  cfg.HostsAutoManage,
-		FailsafeEnabled:  cfg.FailsafeEnabled,
-		FailsafeOn429:    cfg.FailsafeOn429,
-		BypassMode:       cfg.BypassMode,
-		HideNativeModels: cfg.HideNativeModels,
-		InsecureUpstream: cfg.InsecureUpstream,
+		Enabled:            cfg.Enabled,
+		ListenAddr:         cfg.ListenAddr,
+		Dir:                cfg.Dir,
+		HostsAutoManage:    cfg.HostsAutoManage,
+		FailsafeEnabled:    cfg.FailsafeEnabled,
+		FailsafeOn429:      cfg.FailsafeOn429,
+		BypassMode:         cfg.BypassMode,
+		HideNativeModels:   cfg.HideNativeModels,
+		InsecureUpstream:   cfg.InsecureUpstream,
+		OverrideIDEVersion: cfg.OverrideIDEVersion,
+		HoldOnRestartMs:    cfg.HoldOnRestartMs,
 	}.WithDefaults()
 }
 
@@ -241,12 +267,13 @@ func (c *antigravityController) statusLocked() api.AntigravityStatus {
 		events = []tokensaver.Event{}
 	}
 	return api.AntigravityStatus{
-		MITM:       c.mitmCfg,
-		Gateway:    c.gateway.Status(),
-		TokenSaver: c.pipeline.GetConfig(),
-		Stats:      c.pipeline.SnapshotStats(),
-		Events:     events,
-		AuthBypass: mitm.CheckAuthBypass(""),
+		MITM:                c.mitmCfg,
+		Gateway:             c.gateway.Status(),
+		TokenSaver:          c.pipeline.GetConfig(),
+		TokenSaverPublicAPI: c.tokenSaverPublic.Load(),
+		Stats:               c.pipeline.SnapshotStats(),
+		Events:              events,
+		AuthBypass:          mitm.CheckAuthBypass(""),
 	}
 }
 
@@ -288,20 +315,43 @@ func (c *antigravityController) UpdateMITMConfig(ctx context.Context, next api.A
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	wasEnabled := c.mitmCfg.Enabled
-	c.mitmCfg = next
+	prev := c.mitmCfg
+	wasEnabled := prev.Enabled
+	wasRunning := c.gateway.Status().Running
+	needsRestart := next.Enabled && wasRunning && (prev.ListenAddr != next.ListenAddr || prev.Dir != next.Dir)
+	rollback := func() {
+		_ = c.gateway.UpdateConfig(toMITMConfig(prev))
+		_ = c.persistMITMConfig(prev)
+		c.mitmCfg = prev
+		if wasRunning && !c.gateway.Status().Running {
+			_ = c.gateway.Start(ctx)
+		}
+	}
 	if err := c.gateway.UpdateConfig(toMITMConfig(next)); err != nil {
+		rollback()
 		return api.AntigravityStatus{}, err
 	}
-	if next.Enabled && !wasEnabled {
+	if needsRestart {
+		if err := c.gateway.Stop(ctx); err != nil {
+			rollback()
+			return api.AntigravityStatus{}, err
+		}
 		if err := c.gateway.Start(ctx); err != nil {
+			rollback()
+			return api.AntigravityStatus{}, err
+		}
+	} else if next.Enabled && !wasEnabled {
+		if err := c.gateway.Start(ctx); err != nil {
+			rollback()
 			return api.AntigravityStatus{}, err
 		}
 	} else if !next.Enabled && wasEnabled {
 		if err := c.gateway.Stop(ctx); err != nil {
+			rollback()
 			return api.AntigravityStatus{}, err
 		}
 	}
+	c.mitmCfg = next
 	return c.statusLocked(), nil
 }
 
@@ -323,6 +373,8 @@ func (c *antigravityController) persistMITMConfig(next api.AntigravityMITMConfig
 	saved.AntigravityMITMBypass = next.BypassMode
 	saved.AntigravityMITMHideNative = next.HideNativeModels
 	saved.AntigravityMITMInsecureUpstream = next.InsecureUpstream
+	saved.AntigravityMITMOverrideIDEVersion = next.OverrideIDEVersion
+	saved.AntigravityMITMHoldMs = next.HoldOnRestartMs
 	return saved.Save(c.configPath)
 }
 

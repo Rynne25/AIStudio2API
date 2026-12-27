@@ -138,12 +138,12 @@ func (r *ModelResolver) MutateCatalogWithQuotas(rawJSON []byte, quotas map[strin
 		}
 		provider := inferModelProvider(cm.TargetModel)
 		mimes := buildMimeTypes(baseMime, cm.SupportsImages)
-		remaining, resetTime := resolveModelQuota(cm.TargetModel, quotas, fallbackReset)
+		quota, hasQuota := resolveModelQuota(cm.TargetModel, quotas, fallbackReset)
 
 		if len(cm.ThinkingLevels) == 0 {
 			ph := allocPlaceholder(cm.ID)
 			displayName := resolveDisplayName(cm.DisplayName, tag, existingNames)
-			modelsMap[cm.ID] = buildCatalogEntry(displayName, cm.SupportsImages, cm.SupportsThinking, budget, 0, maxTokens, maxOut, ph, provider, tag, remaining, resetTime, mimes)
+			modelsMap[cm.ID] = buildCatalogEntry(displayName, cm.SupportsImages, cm.SupportsThinking, budget, 0, maxTokens, maxOut, ph, provider, tag, quota, hasQuota, mimes)
 			injectedIDs = append(injectedIDs, cm.ID)
 			continue
 		}
@@ -165,7 +165,7 @@ func (r *ModelResolver) MutateCatalogWithQuotas(rawJSON []byte, quotas map[strin
 				baseName = cm.ID
 			}
 			displayName := resolveDisplayName(fmt.Sprintf("%s (%s)", baseName, spec.displayName), tag, existingNames)
-			modelsMap[variantID] = buildCatalogEntry(displayName, cm.SupportsImages, true, budget, spec.code, maxTokens, maxOut, ph, provider, tag, remaining, resetTime, mimes)
+			modelsMap[variantID] = buildCatalogEntry(displayName, cm.SupportsImages, true, budget, spec.code, maxTokens, maxOut, ph, provider, tag, quota, hasQuota, mimes)
 			injectedIDs = append(injectedIDs, variantID)
 			levels = append(levels, map[string]any{
 				"thinkingSuffix":      spec.suffix,
@@ -217,9 +217,9 @@ func nextDailyResetUTC(now time.Time) time.Time {
 	return time.Date(local.Year(), local.Month(), local.Day()+1, 0, 0, 0, 0, loc).UTC()
 }
 
-func resolveModelQuota(targetModel string, quotas map[string]ModelQuota, fallbackReset string) (float64, string) {
+func resolveModelQuota(targetModel string, quotas map[string]ModelQuota, fallbackReset string) (ModelQuota, bool) {
 	if len(quotas) == 0 {
-		return 1, fallbackReset
+		return ModelQuota{}, false
 	}
 	id := strings.TrimSpace(targetModel)
 	id = strings.TrimPrefix(id, localPrefix)
@@ -230,7 +230,7 @@ func resolveModelQuota(targetModel string, quotas map[string]ModelQuota, fallbac
 	id = strings.TrimSpace(id)
 	q, ok := quotas[id]
 	if !ok {
-		return 1, fallbackReset
+		return ModelQuota{}, false
 	}
 	rem := q.RemainingFraction
 	if rem < 0 {
@@ -242,10 +242,13 @@ func resolveModelQuota(targetModel string, quotas map[string]ModelQuota, fallbac
 	if reset == "" {
 		reset = fallbackReset
 	}
-	return rem, reset
+	return ModelQuota{
+		RemainingFraction: rem,
+		ResetTime:         reset,
+	}, true
 }
 
-func buildCatalogEntry(displayName string, supportsImages, supportsThinking bool, budget, thinkingLevel, maxTokens, maxOut int, placeholder, provider, tag string, remainingFraction float64, resetTime string, mimes map[string]any) map[string]any {
+func buildCatalogEntry(displayName string, supportsImages, supportsThinking bool, budget, thinkingLevel, maxTokens, maxOut int, placeholder, provider, tag string, quota ModelQuota, hasQuota bool, mimes map[string]any) map[string]any {
 	entry := map[string]any{
 		"displayName":        displayName,
 		"supportsImages":     supportsImages,
@@ -260,10 +263,12 @@ func buildCatalogEntry(displayName string, supportsImages, supportsThinking bool
 		"tagTitle":           tag,
 		"supportedMimeTypes": mimes,
 		"creditMultiplier":   1,
-		"quotaInfo": map[string]any{
-			"remainingFraction": remainingFraction,
-			"resetTime":         resetTime,
-		},
+	}
+	if hasQuota {
+		entry["quotaInfo"] = map[string]any{
+			"remainingFraction": quota.RemainingFraction,
+			"resetTime":         quota.ResetTime,
+		}
 	}
 	if thinkingLevel > 0 {
 		entry["thinkingLevel"] = thinkingLevel

@@ -189,16 +189,16 @@ type AccessLog struct {
 	Path                   string
 	Model                  string
 	// ModelGroup 是请求经由的模型组名，直接调用单模型或映射别名时为空
-	ModelGroup             string
-	Account                string
-	Channel                string
-	FinishReason           string
-	Error                  string
-	Canceled               bool
-	Generation             bool
-	Attempts               []RequestAttempt
-	UpstreamCalls          []UpstreamCall
-	Authorized             bool
+	ModelGroup    string
+	Account       string
+	Channel       string
+	FinishReason  string
+	Error         string
+	Canceled      bool
+	Generation    bool
+	Attempts      []RequestAttempt
+	UpstreamCalls []UpstreamCall
+	Authorized    bool
 	// APIKey 是请求所用 API key 的标识，没有配置 key 时为空
 	APIKey string
 	// Searched 表示上游响应带有 Google 搜索依据
@@ -363,68 +363,68 @@ type ChromeImportInput struct {
 }
 
 type RuntimeConfig struct {
-	AutoStart                 bool                 `json:"auto_start"`
-	HideDockIcon              bool                 `json:"hide_dock_icon"`
-	RequestBodyLog            bool                 `json:"request_body_log"`
-	AdminAuthEnabled          bool                 `json:"admin_auth_enabled"`
-	AdminUsername             string               `json:"admin_username"`
-	AdminPassword             *string              `json:"admin_password,omitempty"`
-	AdminPasswordSet          bool                 `json:"admin_password_set"`
-	SavedAdminPassword        string               `json:"-"`
-	BuildNativeNonstream      bool                 `json:"build_native_nonstream"`
-	NonstreamKeepalive        bool                 `json:"nonstream_keepalive"`
-	FakeStream                bool                 `json:"fake_stream"`
-	YouTubeLinks              bool                 `json:"youtube_links"`
-	FileSharing               bool                 `json:"file_sharing"`
-	FileSharingUploads        bool                 `json:"file_sharing_uploads"`
-	FileSharingVideos         bool                 `json:"file_sharing_videos"`
-	StripThoughtSignatures    bool                 `json:"strip_thought_signatures"`
-	SearchModelAliases        bool                 `json:"search_model_aliases"`
-	DiscoverHiddenModels      bool                 `json:"discover_hidden_models"`
-	GoogleSearch              bool                 `json:"google_search"`
-	FirstEventHedge           string               `json:"first_event_hedge"`
-	FirstEventHedgeModels     string               `json:"first_event_hedge_models"`
-	FirstEventTimeout         string               `json:"first_event_timeout"`
-	ContinuationRewrite       bool                 `json:"continuation_rewrite"`
-	ContinuationPrompt        string               `json:"continuation_prompt"`
-	OutputContinuationStep    int                  `json:"output_continuation_step"`
-	ReplyTool                 bool                 `json:"reply_tool"`
-	UserMessageRewrite        string               `json:"user_message_rewrite"`
-	ThinkingGuard             bool                 `json:"thinking_guard"`
-	LogFile                   bool                 `json:"log_file"`
-	LogMaxTotalMB             int                  `json:"log_max_total_mb"`
-	AuthStates                string               `json:"auth_states"`
-	ListenAddr                string               `json:"listen_addr"`
-	APIKey                    string               `json:"proxy_api_key"`
-	ActiveListenAddr          string               `json:"active_listen_addr"`
-	ReservedListenAddr        string               `json:"reserved_listen_addr"`
-	PreviewListenAddr         string               `json:"preview_listen_addr"`
-	ActivePreviewListenAddr   string               `json:"active_preview_listen_addr"`
-	ManagementRestartRequired bool                 `json:"management_restart_required"`
-	ServiceRestartRequired    bool                 `json:"service_restart_required"`
-	ActiveRequests            int                  `json:"active_requests"`
-	Proxy                     string               `json:"proxy"`
-	ActiveProxy               string               `json:"active_proxy"`
-	ProxyPool                 []AdminProxy         `json:"proxy_pool"`
-	InitTimeout               string               `json:"init_timeout"`
-	RequestTimeout            string               `json:"request_timeout"`
-	WarmWorkerLimit           int                  `json:"warm_worker_limit"`
-	MaxActiveWorkers          int                  `json:"max_active_workers"`
-	WarmStartupConcurrency    int                  `json:"warm_startup_concurrency"`
-	PerAccountConcurrency     int                  `json:"per_account_concurrency"`
-	RoutingStrategy           string               `json:"routing_strategy"`
-	AccountOrder              string               `json:"account_order"`
-	MaxAccountSwitches        int                  `json:"max_account_switches"`
-	AccountSwitchInterval     string               `json:"account_switch_interval"`
-	MaxQuotaSwitches          string               `json:"max_quota_switches"`
-	MaxHighDemandSwitches     string               `json:"max_high_demand_switches"`
-	UpstreamChannels          []string             `json:"upstream_channels"`
-	ModelMapping              string               `json:"model_mapping"`
-	ModelGroups               string               `json:"model_groups"`
-	ModelChannels             string               `json:"model_channels"`
-	ModelAccounts             string               `json:"model_accounts"`
-	APIKeyAccounts            string               `json:"api_key_accounts"`
-	WAABackend                string               `json:"waa_backend"`
+	AutoStart                   bool                 `json:"auto_start"`
+	HideDockIcon                bool                 `json:"hide_dock_icon"`
+	RequestBodyLog              bool                 `json:"request_body_log"`
+	AdminAuthEnabled            bool                 `json:"admin_auth_enabled"`
+	AdminUsername               string               `json:"admin_username"`
+	AdminPassword               *string              `json:"admin_password,omitempty"`
+	AdminPasswordSet            bool                 `json:"admin_password_set"`
+	SavedAdminPassword          string               `json:"-"`
+	BuildNativeNonstream        bool                 `json:"build_native_nonstream"`
+	NonstreamKeepalive          bool                 `json:"nonstream_keepalive"`
+	FakeStream                  bool                 `json:"fake_stream"`
+	YouTubeLinks                bool                 `json:"youtube_links"`
+	FileSharing                 bool                 `json:"file_sharing"`
+	FileSharingUploads          bool                 `json:"file_sharing_uploads"`
+	FileSharingVideos           bool                 `json:"file_sharing_videos"`
+	StripThoughtSignatures      bool                 `json:"strip_thought_signatures"`
+	SearchModelAliases          bool                 `json:"search_model_aliases"`
+	DiscoverHiddenModels        bool                 `json:"discover_hidden_models"`
+	GoogleSearch                bool                 `json:"google_search"`
+	FirstEventHedge             string               `json:"first_event_hedge"`
+	FirstEventHedgeModels       string               `json:"first_event_hedge_models"`
+	FirstEventTimeout           string               `json:"first_event_timeout"`
+	ContinuationRewrite         bool                 `json:"continuation_rewrite"`
+	ContinuationPrompt          string               `json:"continuation_prompt"`
+	OutputContinuationStep      int                  `json:"output_continuation_step"`
+	ReplyTool                   bool                 `json:"reply_tool"`
+	UserMessageRewrite          string               `json:"user_message_rewrite"`
+	ThinkingGuard               bool                 `json:"thinking_guard"`
+	LogFile                     bool                 `json:"log_file"`
+	LogMaxTotalMB               int                  `json:"log_max_total_mb"`
+	AuthStates                  string               `json:"auth_states"`
+	ListenAddr                  string               `json:"listen_addr"`
+	APIKey                      string               `json:"proxy_api_key"`
+	ActiveListenAddr            string               `json:"active_listen_addr"`
+	ReservedListenAddr          string               `json:"reserved_listen_addr"`
+	PreviewListenAddr           string               `json:"preview_listen_addr"`
+	ActivePreviewListenAddr     string               `json:"active_preview_listen_addr"`
+	ManagementRestartRequired   bool                 `json:"management_restart_required"`
+	ServiceRestartRequired      bool                 `json:"service_restart_required"`
+	ActiveRequests              int                  `json:"active_requests"`
+	Proxy                       string               `json:"proxy"`
+	ActiveProxy                 string               `json:"active_proxy"`
+	ProxyPool                   []AdminProxy         `json:"proxy_pool"`
+	InitTimeout                 string               `json:"init_timeout"`
+	RequestTimeout              string               `json:"request_timeout"`
+	WarmWorkerLimit             int                  `json:"warm_worker_limit"`
+	MaxActiveWorkers            int                  `json:"max_active_workers"`
+	WarmStartupConcurrency      int                  `json:"warm_startup_concurrency"`
+	PerAccountConcurrency       int                  `json:"per_account_concurrency"`
+	RoutingStrategy             string               `json:"routing_strategy"`
+	AccountOrder                string               `json:"account_order"`
+	MaxAccountSwitches          int                  `json:"max_account_switches"`
+	AccountSwitchInterval       string               `json:"account_switch_interval"`
+	MaxQuotaSwitches            string               `json:"max_quota_switches"`
+	MaxHighDemandSwitches       string               `json:"max_high_demand_switches"`
+	UpstreamChannels            []string             `json:"upstream_channels"`
+	ModelMapping                string               `json:"model_mapping"`
+	ModelGroups                 string               `json:"model_groups"`
+	ModelChannels               string               `json:"model_channels"`
+	ModelAccounts               string               `json:"model_accounts"`
+	APIKeyAccounts              string               `json:"api_key_accounts"`
+	WAABackend                  string               `json:"waa_backend"`
 	CamoufoxHeaded              bool                 `json:"camoufox_headed"`
 	CamoufoxBrowserMode         string               `json:"camoufox_browser_mode"`
 	CamoufoxPath                string               `json:"camoufox_path"`
@@ -435,16 +435,16 @@ type RuntimeConfig struct {
 	CamoufoxVersionWarning      string               `json:"camoufox_version_warning"`
 	CamoufoxUnavailableFeatures []string             `json:"camoufox_unavailable_features,omitempty"`
 	CamoufoxDisplayAvailable    bool                 `json:"camoufox_display_available"`
-	MediaOutput               string               `json:"media_output"`
-	MediaBaseURL              string               `json:"media_base_url"`
-	BuildChatModels           bool                 `json:"build_chat_models"`
-	BuildChatProtocol         string               `json:"build_chat_protocol"`
-	HideModels                string               `json:"hide_models"`
-	GenerateContentAccounts   string               `json:"generate_content_accounts"`
-	BuildChatAccounts         string               `json:"build_chat_accounts"`
-	SillyTavernAPIKeys        string               `json:"sillytavern_api_keys"`
-	Environment               []string             `json:"environment"`
-	Invalid                   []InvalidConfigValue `json:"invalid"`
+	MediaOutput                 string               `json:"media_output"`
+	MediaBaseURL                string               `json:"media_base_url"`
+	BuildChatModels             bool                 `json:"build_chat_models"`
+	BuildChatProtocol           string               `json:"build_chat_protocol"`
+	HideModels                  string               `json:"hide_models"`
+	GenerateContentAccounts     string               `json:"generate_content_accounts"`
+	BuildChatAccounts           string               `json:"build_chat_accounts"`
+	SillyTavernAPIKeys          string               `json:"sillytavern_api_keys"`
+	Environment                 []string             `json:"environment"`
+	Invalid                     []InvalidConfigValue `json:"invalid"`
 }
 
 type AdminCooldown struct {

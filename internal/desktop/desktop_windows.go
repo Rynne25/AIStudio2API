@@ -1358,8 +1358,8 @@ type winUpdaterHost struct {
 	app *App
 }
 
-func (winUpdaterHost) Emit(string, ...any) bool                     { return false }
-func (winUpdaterHost) OnEvent(string, func(any)) func()             { return func() {} }
+func (winUpdaterHost) Emit(string, ...any) bool                              { return false }
+func (winUpdaterHost) OnEvent(string, func(any)) func()                      { return func() {} }
 func (winUpdaterHost) OpenWindow(updater.WindowOptions) updater.WindowHandle { return nil }
 func (h winUpdaterHost) Quit() {
 	if h.app != nil {

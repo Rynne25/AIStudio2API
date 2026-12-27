@@ -791,7 +791,7 @@ func assistantDuration(d time.Duration) []any {
 		d = 0
 	}
 	secs := int64(d / time.Second)
-	nanos := int64((d % time.Second) / time.Millisecond) * int64(time.Millisecond)
+	nanos := int64((d%time.Second)/time.Millisecond) * int64(time.Millisecond)
 	return []any{secs, nanos}
 }
 

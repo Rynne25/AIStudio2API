@@ -238,8 +238,8 @@ function selectModel(id: string): void {
   disconnect()
   state.model = id
   state.settings = defaultSettings(currentModel.value)
-  state.turns = []
   clearTranscripts()
+  state.turns = []
   state.error = ''
 }
 
@@ -299,6 +299,18 @@ function closeOutput(): void {
 }
 
 function clearTranscripts(): void {
+  for (const turn of state.turns) {
+    for (const part of turn.parts) {
+      if (part.type === 'audio' && part.url) {
+        try {
+          URL.revokeObjectURL(part.url)
+        } catch {
+          // ignore revoke failure
+        }
+        part.url = ''
+      }
+    }
+  }
   state.input = []
   state.output = []
   state.inputStarts = [0]
@@ -626,8 +638,8 @@ function disconnect(): void {
 
 function newSession(): void {
   disconnect()
-  state.turns = []
   clearTranscripts()
+  state.turns = []
   state.interim = ''
   state.error = ''
   state.status = 'idle'

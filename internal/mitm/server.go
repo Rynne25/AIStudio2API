@@ -12,9 +12,11 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"golang.org/x/net/http2"
@@ -87,7 +89,7 @@ func NewGateway(cfg Config, geminiHandler GeminiHandler, tokenSaver TokenSaverHo
 	resolver.SetHideNativeModels(cfg.HideNativeModels)
 	dns := NewUpstreamDNS(cfg.UpstreamDNS)
 	upstream := &http.Client{
-		Transport: dns.NewUpstreamTransport(cfg.InsecureUpstream),
+		Transport: NewUpstreamRoundTripper(dns, cfg.InsecureUpstream),
 		// Do not automatically follow redirects across Google hosts.
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 			return http.ErrUseLastResponse
@@ -119,8 +121,12 @@ func (g *Gateway) Start(ctx context.Context) error {
 
 	if cfg.HostsAutoManage {
 		if _, err := hosts.Apply(false); err != nil {
-			g.setLastError(err)
-			return fmt.Errorf("mitm: apply hosts: %w", err)
+			wrapped := fmt.Errorf("mitm: apply hosts: %w", err)
+			if isPermissionError(err) {
+				wrapped = fmt.Errorf("mitm: apply hosts requires administrator/elevated privileges (run as Administrator or grant hosts file write access): %w", err)
+			}
+			g.setLastError(wrapped)
+			return wrapped
 		}
 	}
 
@@ -132,8 +138,12 @@ func (g *Gateway) Start(ctx context.Context) error {
 	var lc net.ListenConfig
 	rawLn, err := lc.Listen(ctx, "tcp", cfg.ListenAddr)
 	if err != nil {
-		g.setLastError(err)
-		return fmt.Errorf("mitm: listen %s: %w", cfg.ListenAddr, err)
+		wrapped := fmt.Errorf("mitm: listen %s: %w", cfg.ListenAddr, err)
+		if isPermissionError(err) {
+			wrapped = fmt.Errorf("mitm: listen %s requires administrator/elevated privileges (run as Administrator or use a non-privileged port): %w", cfg.ListenAddr, err)
+		}
+		g.setLastError(wrapped)
+		return wrapped
 	}
 	srv := &http.Server{
 		Handler:           g,
@@ -269,7 +279,7 @@ func (g *Gateway) UpdateConfig(cfg Config) error {
 	if old.InsecureUpstream != cfg.InsecureUpstream || !slicesEqual(old.UpstreamDNS, cfg.UpstreamDNS) {
 		dns := NewUpstreamDNS(cfg.UpstreamDNS)
 		upstream := &http.Client{
-			Transport: dns.NewUpstreamTransport(cfg.InsecureUpstream),
+			Transport: NewUpstreamRoundTripper(dns, cfg.InsecureUpstream),
 			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 				return http.ErrUseLastResponse
 			},
@@ -315,6 +325,16 @@ func (g *Gateway) Import9Router(overwrite bool) (ImportSummary, error) {
 	}
 	if err := resolver.Reload(); err != nil {
 		return summary, err
+	}
+	if fsCfg, ok, fsErr := ReadLegacyFailsafeConfig(dstDir); fsErr == nil && ok {
+		g.mu.Lock()
+		if !g.cfg.FailsafeEnabled && fsCfg.Enabled {
+			g.cfg.FailsafeEnabled = true
+		}
+		if !g.cfg.FailsafeOn429 && fsCfg.FallbackOn429 {
+			g.cfg.FailsafeOn429 = true
+		}
+		g.mu.Unlock()
 	}
 	return summary, nil
 }
@@ -382,7 +402,7 @@ func (g *Gateway) handleFetchAvailableModels(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	resp, err := g.doUpstream(r, r.Host, rawBody, true)
+	resp, err := g.doUpstream(r, r.Host, rawBody, true, false)
 	if err != nil {
 		g.writeError(w, http.StatusBadGateway, err)
 		return
@@ -486,73 +506,169 @@ func (g *Gateway) handleModelEndpoint(w http.ResponseWriter, r *http.Request, re
 		eventID = evID
 	}
 
-	localReq := r.Clone(r.Context())
-	localReq.Body = io.NopCloser(bytes.NewReader(innerBody))
-	localReq.ContentLength = int64(len(innerBody))
-	localReq.Header = r.Header.Clone()
-	localReq.Header.Del("Content-Encoding")
-	localReq.Header.Set("Content-Type", "application/json")
-	localReq.Header.Set("Content-Length", fmt.Sprintf("%d", len(innerBody)))
-
 	isSSE := stream && strings.EqualFold(r.URL.Query().Get("alt"), "sse")
-	failsafe := resolver.Failsafe()
-	fsEnabled := cfg.FailsafeEnabled || failsafe.Enabled
-	fsOn429 := cfg.FailsafeOn429 || failsafe.FallbackOn429
+	fsEnabled := cfg.FailsafeEnabled
+	fsOn429 := cfg.FailsafeOn429
+	holdMax := resolveHoldDuration(cfg.HoldOnRestartMs)
 
-	// Buffer status when failsafe fallback might swap to upstream passthrough.
-	if fsEnabled && !isSSE {
+	g.invokeLocalHandler(w, r, res, method, innerBody, decoded, eventID, isSSE, fsEnabled, fsOn429, holdMax)
+}
+
+func (g *Gateway) invokeLocalHandler(
+	w http.ResponseWriter,
+	r *http.Request,
+	res Resolution,
+	method string,
+	innerBody []byte,
+	decoded []byte,
+	eventID string,
+	isSSE bool,
+	fsEnabled bool,
+	fsOn429 bool,
+	holdMax time.Duration,
+) {
+	pollInterval := defaultHoldPollMs * time.Millisecond
+	var fellBack bool
+	var lastEW *EnvelopeWriter
+
+	status, commitFn := runWithHold(r.Context(), holdMax, pollInterval, func() (int, func(), bool) {
+		fellBack = false
+		localReq := cloneLocalRequest(r, innerBody)
+		if fsEnabled {
+			return g.attemptLocalWithFailsafe(w, localReq, res, method, isSSE, fsOn429, holdMax > 0, &fellBack, &lastEW)
+		}
+		return g.attemptLocalDirect(w, localReq, res, method, isSSE, holdMax > 0, &lastEW)
+	})
+
+	if fellBack {
+		if lastEW != nil {
+			_ = lastEW.Finish()
+		}
+		g.handlePassthrough(w, r, decoded, res.OriginalModel)
+		return
+	}
+	if isHoldRetryableStatus(status) && fsEnabled {
+		if lastEW != nil {
+			_ = lastEW.Finish()
+		}
+		g.handlePassthrough(w, r, decoded, res.OriginalModel)
+		return
+	}
+	if lastEW != nil {
+		if err := lastEW.Finish(); err != nil {
+			if commitFn != nil {
+				g.writeError(w, http.StatusInternalServerError, err)
+				return
+			}
+			g.setLastError(err)
+		}
+		if g.tokenSaver != nil && eventID != "" && lastEW.CompletionTokens() > 0 {
+			g.tokenSaver.RecordUsage(eventID, lastEW.CompletionTokens())
+		}
+	}
+	if commitFn != nil {
+		commitFn()
+	}
+}
+
+func (g *Gateway) attemptLocalWithFailsafe(
+	w http.ResponseWriter,
+	localReq *http.Request,
+	res Resolution,
+	method string,
+	isSSE bool,
+	fsOn429 bool,
+	holdEnabled bool,
+	fellBack *bool,
+	lastEW **EnvelopeWriter,
+) (int, func(), bool) {
+	if !isSSE {
 		buf := newBufferedWriter()
 		ew := NewEnvelopeWriter(buf, false, false)
 		g.geminiHandler(ew, localReq, res.Model, method)
+		*lastEW = ew
 		code := ew.StatusCode()
+		if holdEnabled && isHoldRetryableStatus(code) {
+			return code, func() { buf.copyTo(w) }, true
+		}
 		if code == http.StatusNotFound || (fsOn429 && code == http.StatusTooManyRequests) {
-			g.handlePassthrough(w, r, decoded, res.OriginalModel)
-			return
+			*fellBack = true
+			return code, nil, false
 		}
-		if err := ew.Finish(); err != nil {
-			g.writeError(w, http.StatusInternalServerError, err)
-			return
-		}
-		if g.tokenSaver != nil && eventID != "" && ew.CompletionTokens() > 0 {
-			g.tokenSaver.RecordUsage(eventID, ew.CompletionTokens())
-		}
-		buf.copyTo(w)
-		return
+		return code, func() { buf.copyTo(w) }, false
 	}
 
-	if fsEnabled && isSSE {
-		gate := newSSEFailsafeWriter(w, fsOn429)
-		// Disable pre-commit keepalive so a delayed 404/429 does not commit HTTP 200 before fallback.
-		ew := NewEnvelopeWriter(gate, true, false)
-		g.geminiHandler(ew, localReq, res.Model, method)
-		if gate.triggeredFallback() {
-			_ = ew.Finish()
-			g.handlePassthrough(w, r, decoded, res.OriginalModel)
-			return
-		}
-		if err := ew.Finish(); err != nil {
-			g.setLastError(err)
-		}
-		if g.tokenSaver != nil && eventID != "" && ew.CompletionTokens() > 0 {
-			g.tokenSaver.RecordUsage(eventID, ew.CompletionTokens())
-		}
-		return
-	}
-
-	ew := NewEnvelopeWriter(w, isSSE, isSSE)
+	gate := newSSEFailsafeWriter(w, fsOn429, holdEnabled)
+	ew := NewEnvelopeWriter(gate, true, false)
 	g.geminiHandler(ew, localReq, res.Model, method)
-	if err := ew.Finish(); err != nil {
-		g.setLastError(err)
+	*lastEW = ew
+	if holdEnabled && (gate.held || isHoldRetryableStatus(ew.StatusCode())) {
+		_ = ew.Finish()
+		*lastEW = nil
+		code := gate.statusCode
+		if !gate.held {
+			code = ew.StatusCode()
+			return code, func() {
+				copyHeaderMap(w.Header(), gate.header)
+				w.WriteHeader(code)
+			}, true
+		}
+		return code, func() { gate.commitHeld(w) }, true
 	}
-	if g.tokenSaver != nil && eventID != "" && ew.CompletionTokens() > 0 {
-		g.tokenSaver.RecordUsage(eventID, ew.CompletionTokens())
+	if gate.triggeredFallback() {
+		*fellBack = true
+		return http.StatusNotFound, nil, false
 	}
+	return http.StatusOK, nil, false
+}
+
+func (g *Gateway) attemptLocalDirect(
+	w http.ResponseWriter,
+	localReq *http.Request,
+	res Resolution,
+	method string,
+	isSSE bool,
+	holdEnabled bool,
+	lastEW **EnvelopeWriter,
+) (int, func(), bool) {
+	if !holdEnabled {
+		ew := NewEnvelopeWriter(w, isSSE, isSSE)
+		g.geminiHandler(ew, localReq, res.Model, method)
+		*lastEW = ew
+		return ew.StatusCode(), nil, false
+	}
+	if !isSSE {
+		buf := newBufferedWriter()
+		ew := NewEnvelopeWriter(buf, false, false)
+		g.geminiHandler(ew, localReq, res.Model, method)
+		*lastEW = ew
+		code := ew.StatusCode()
+		return code, func() { buf.copyTo(w) }, isHoldRetryableStatus(code)
+	}
+	gate := newHoldGate(w, true)
+	ew := NewEnvelopeWriter(gate, true, true)
+	g.geminiHandler(ew, localReq, res.Model, method)
+	*lastEW = ew
+	if gate.held || isHoldRetryableStatus(ew.StatusCode()) {
+		_ = ew.Finish()
+		*lastEW = nil
+		if !gate.held {
+			code := ew.StatusCode()
+			return code, func() {
+				copyHeaderMap(w.Header(), gate.header)
+				w.WriteHeader(code)
+			}, true
+		}
+		return gate.status, func() { gate.commitBuffered(w) }, true
+	}
+	return gate.status, nil, false
 }
 
 func (g *Gateway) handlePassthrough(w http.ResponseWriter, r *http.Request, preReadBody []byte, model string) {
 	g.passthroughReqs.Add(1)
 
 	body := preReadBody
+	preserveContentEncoding := false
 	if body == nil && r.Body != nil {
 		raw, err := readLimitedBody(r.Body, maxRequestBodyBytes)
 		if err != nil {
@@ -562,17 +678,32 @@ func (g *Gateway) handlePassthrough(w http.ResponseWriter, r *http.Request, preR
 		if decoded, decErr := DecodeBody(raw, r.Header.Get("Content-Encoding"), maxRequestBodyBytes); decErr == nil {
 			body = decoded
 		} else {
+			if strings.Contains(decErr.Error(), "exceeds") {
+				g.writeError(w, http.StatusRequestEntityTooLarge, decErr)
+				return
+			}
+			// Forward unmodified raw bytes with original Content-Encoding preserved.
 			body = raw
+			preserveContentEncoding = true
 		}
 	}
+
+	g.mu.RLock()
+	overrideIDE := g.cfg.OverrideIDEVersion
+	g.mu.RUnlock()
 
 	targetHost := r.Host
 	if strings.Contains(r.URL.Path, ":generateContent") || strings.Contains(r.URL.Path, ":streamGenerateContent") {
 		targetHost = RewritePassthroughHost(r.Host)
-		body = RewritePassthroughBody(body, model)
+		if !preserveContentEncoding {
+			body = RewritePassthroughBody(body, model)
+			if overrideIDE {
+				body, _ = ApplyAntigravityIDEVersionOverride(body, nil, r.URL.Path, true, DefaultAntigravityIDEVersion)
+			}
+		}
 	}
 
-	resp, err := g.doUpstream(r, targetHost, body, false)
+	resp, err := g.doUpstream(r, targetHost, body, false, preserveContentEncoding)
 	if err != nil {
 		g.writeError(w, http.StatusBadGateway, err)
 		return
@@ -600,10 +731,11 @@ func (g *Gateway) handlePassthrough(w http.ResponseWriter, r *http.Request, preR
 	}
 }
 
-func (g *Gateway) doUpstream(orig *http.Request, targetHost string, body []byte, isCatalog bool) (*http.Response, error) {
+func (g *Gateway) doUpstream(orig *http.Request, targetHost string, body []byte, isCatalog bool, preserveContentEncoding bool) (*http.Response, error) {
 	g.mu.RLock()
 	client := g.upstream
 	override := g.upstreamOverride
+	overrideIDE := g.cfg.OverrideIDEVersion
 	g.mu.RUnlock()
 
 	var targetURL *url.URL
@@ -639,10 +771,20 @@ func (g *Gateway) doUpstream(orig *http.Request, targetHost string, body []byte,
 	if err != nil {
 		return nil, err
 	}
-	RewritePassthroughHeaders(req.Header, orig.Header, false)
+	if !isCatalog && overrideIDE && isGenerationEndpoint(orig.URL.Path) {
+		RewritePassthroughHeaders(req.Header, orig.Header, false)
+	} else {
+		copyPassthroughHeaders(req.Header, orig.Header)
+	}
 	if len(body) > 0 {
 		req.ContentLength = int64(len(body))
-		req.Header.Del("Content-Encoding")
+		if preserveContentEncoding {
+			if ce := orig.Header.Get("Content-Encoding"); ce != "" {
+				req.Header.Set("Content-Encoding", ce)
+			}
+		} else {
+			req.Header.Del("Content-Encoding")
+		}
 		req.Header.Set("Content-Length", fmt.Sprintf("%d", len(body)))
 	}
 	if isCatalog {
@@ -708,6 +850,10 @@ func copyResponseHeaders(dst, src http.Header) {
 	}
 }
 
+func copyPassthroughHeaders(dst, src http.Header) {
+	copyResponseHeaders(dst, src)
+}
+
 func slicesEqual(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
@@ -733,8 +879,24 @@ func newBufferedWriter() *bufferedWriter {
 func (b *bufferedWriter) Header() http.Header         { return b.header }
 func (b *bufferedWriter) WriteHeader(code int)        { b.status = code }
 func (b *bufferedWriter) Write(p []byte) (int, error) { return b.buf.Write(p) }
+func isPermissionError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.EACCES) || errors.Is(err, syscall.EPERM) {
+		return true
+	}
+	var errno syscall.Errno
+	if errors.As(err, &errno) && (errno == 5 || errno == 10013) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "permission denied") || strings.Contains(msg, "access is denied")
+}
+
 func (b *bufferedWriter) copyTo(w http.ResponseWriter) {
 	for k, vals := range b.header {
+		w.Header().Del(k)
 		for _, v := range vals {
 			w.Header().Add(k, v)
 		}
@@ -746,39 +908,46 @@ func (b *bufferedWriter) copyTo(w http.ResponseWriter) {
 // sseFailsafeWriter intercepts pre-commit status codes for SSE streams so 404 (or 429 when enabled)
 // can cleanly fall back to upstream passthrough while HTTP 200 streams immediately with zero buffering.
 type sseFailsafeWriter struct {
-	w         http.ResponseWriter
-	flusher   http.Flusher
+	w           http.ResponseWriter
+	flusher     http.Flusher
 	fallback429 bool
-	header    http.Header
-	committed bool
-	fallback  bool
+	holdEnabled bool
+	header      http.Header
+	statusCode  int
+	buf         bytes.Buffer
+	committed   bool
+	fallback    bool
+	held        bool
 }
 
-func newSSEFailsafeWriter(w http.ResponseWriter, fallback429 bool) *sseFailsafeWriter {
+func newSSEFailsafeWriter(w http.ResponseWriter, fallback429, holdEnabled bool) *sseFailsafeWriter {
 	flusher, _ := w.(http.Flusher)
 	return &sseFailsafeWriter{
 		w:           w,
 		flusher:     flusher,
 		fallback429: fallback429,
+		holdEnabled: holdEnabled,
 		header:      make(http.Header),
+		statusCode:  http.StatusOK,
 	}
 }
 
 func (s *sseFailsafeWriter) Header() http.Header { return s.header }
 
 func (s *sseFailsafeWriter) WriteHeader(code int) {
-	if s.committed || s.fallback {
+	if s.committed || s.fallback || s.held {
+		return
+	}
+	s.statusCode = code
+	if s.holdEnabled && isHoldRetryableStatus(code) {
+		s.held = true
 		return
 	}
 	if code == http.StatusNotFound || (s.fallback429 && code == http.StatusTooManyRequests) {
 		s.fallback = true
 		return
 	}
-	for k, vals := range s.header {
-		for _, v := range vals {
-			s.w.Header().Add(k, v)
-		}
-	}
+	copyHeaderMap(s.w.Header(), s.header)
 	s.w.WriteHeader(code)
 	s.committed = true
 }
@@ -787,14 +956,29 @@ func (s *sseFailsafeWriter) Write(p []byte) (int, error) {
 	if s.fallback {
 		return len(p), nil
 	}
+	if s.held {
+		return s.buf.Write(p)
+	}
 	if !s.committed {
 		s.WriteHeader(http.StatusOK)
 	}
 	return s.w.Write(p)
 }
 
+func (s *sseFailsafeWriter) commitHeld(dst http.ResponseWriter) {
+	if s.committed || s.fallback {
+		return
+	}
+	copyHeaderMap(dst.Header(), s.header)
+	dst.WriteHeader(s.statusCode)
+	if s.buf.Len() > 0 {
+		_, _ = dst.Write(s.buf.Bytes())
+	}
+	s.committed = true
+}
+
 func (s *sseFailsafeWriter) Flush() {
-	if s.fallback {
+	if s.fallback || s.held || !s.committed {
 		return
 	}
 	if s.flusher != nil {

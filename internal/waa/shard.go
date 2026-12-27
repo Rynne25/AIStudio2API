@@ -132,7 +132,6 @@ func (h *readyVMHeap) Pop() any {
 //   - wake（容量 1）用于跨 goroutine 或后台异步任务非阻塞唤醒分片循环
 //   - inited 在 initOnThread 完成后关闭，此后 initErr 对其他 goroutine 只读可见
 //   - done 在空载摘除分片或初始化失败时关闭；exited 在分片 OS 线程退出时关闭；busy 标记非宿主任务执行中供无锁判空
-//
 type waaShard struct {
 	pool        *shardPool
 	id          int
@@ -745,7 +744,16 @@ func statelessHostNatives() map[string]hostNative {
 			return nil
 		}},
 		"randomBytes": {1, func(call *mozjs.Call) error {
-			data := make([]byte, max(0, int(call.ArgNumber(0))))
+			const maxRandomBytesLen = 1 << 20
+			n := 0
+			if raw := call.ArgNumber(0); !math.IsNaN(raw) && raw > 0 {
+				if raw >= maxRandomBytesLen {
+					n = maxRandomBytesLen
+				} else {
+					n = int(raw)
+				}
+			}
+			data := make([]byte, n)
 			_, _ = cryptorand.Read(data)
 			call.ReturnBytes(data)
 			return nil

@@ -60,6 +60,16 @@ const orb = computed<OrbState>(() => {
     : 'connecting'
 })
 
+function revokeBlob(url?: string): void {
+  if (url) {
+    try {
+      URL.revokeObjectURL(url)
+    } catch {
+      // ignore revoke failure
+    }
+  }
+}
+
 let disposed = false
 onUnmounted(() => {
   disposed = true
@@ -67,6 +77,8 @@ onUnmounted(() => {
   controller?.abort()
   void recorder?.stop().catch(() => undefined)
   stopSample()
+  revokeBlob(sample.value?.url)
+  revokeBlob(consent.value?.url)
 })
 
 function clock(seconds: number): string {
@@ -119,8 +131,13 @@ async function record(kind: 'sample' | 'consent'): Promise<void> {
 
 function remove(kind: 'sample' | 'consent'): void {
   stopSample()
-  if (kind === 'sample') sample.value = undefined
-  else consent.value = undefined
+  if (kind === 'sample') {
+    revokeBlob(sample.value?.url)
+    sample.value = undefined
+  } else {
+    revokeBlob(consent.value?.url)
+    consent.value = undefined
+  }
   voice.value = undefined
 }
 
@@ -148,6 +165,8 @@ async function replicate(): Promise<void> {
 
 function startOver(): void {
   stopSample()
+  revokeBlob(sample.value?.url)
+  revokeBlob(consent.value?.url)
   sample.value = undefined
   consent.value = undefined
   voice.value = undefined

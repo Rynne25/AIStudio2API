@@ -1,6 +1,7 @@
 package mitm
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -10,13 +11,23 @@ import (
 	"time"
 )
 
-// AntigravityAuthBypassStatus describes whether mock OAuth tokens exist to bypass login.
+// AuthBypassLayers reports which Antigravity auth bypass layers are currently active.
+type AuthBypassLayers struct {
+	GoogleAccounts bool `json:"googleAccounts"`
+	StateDB        bool `json:"stateDb"`
+	Keyring        bool `json:"keyring"`
+}
+
+// AntigravityAuthBypassStatus describes whether a local antigravity-oauth-token file
+// and companion bypass layers exist. Note: injected mock tokens only satisfy local
+// format checks and do not grant real Google OAuth credentials.
 type AntigravityAuthBypassStatus struct {
-	Bypassed   bool   `json:"bypassed"`
-	TokenPath  string `json:"tokenPath"`
-	Email      string `json:"email,omitempty"`
-	Method     string `json:"method,omitempty"`
-	UserScoped bool   `json:"userScoped"`
+	Bypassed   bool             `json:"bypassed"`
+	TokenPath  string           `json:"tokenPath"`
+	Email      string           `json:"email,omitempty"`
+	Method     string           `json:"method,omitempty"`
+	UserScoped bool             `json:"userScoped"`
+	Layers     AuthBypassLayers `json:"layers"`
 }
 
 // DefaultAntigravityDir resolves ~/.gemini/antigravity or %USERPROFILE%/.gemini/antigravity.
@@ -81,16 +92,42 @@ func CheckAuthBypass(tokenPath string) AntigravityAuthBypassStatus {
 		st.Email = payload.IDTokenEmail
 		st.Method = payload.AuthMethod
 	}
-	// Also check if credential-user-scope exists in AppData Roaming when inspecting default location.
-	if runtime.GOOS == "windows" && isDefaultTokenPath(tokenPath) {
-		if appData := os.Getenv("APPDATA"); appData != "" {
-			scopeFile := filepath.Join(appData, "Antigravity", "credential-user-scope")
-			if _, err := os.Stat(scopeFile); err == nil {
-				st.UserScoped = true
+	// Also inspect companion layers when checking the real default location.
+	if isDefaultTokenPath(tokenPath) {
+		geminiDir := filepath.Dir(filepath.Dir(tokenPath))
+		st.Layers.GoogleAccounts = hasGoogleAccountsEntry(filepath.Join(geminiDir, "google_accounts.json"))
+		for _, dbPath := range DefaultAntigravityStateDBPaths() {
+			if CheckStateDB(dbPath) {
+				st.Layers.StateDB = true
+				break
+			}
+		}
+		if kr, krErr := ReadSystemKeyring(); krErr == nil && kr != nil && (kr.Token.RefreshToken != "" || kr.Token.AccessToken != "") {
+			st.Layers.Keyring = true
+		}
+		if runtime.GOOS == "windows" {
+			if appData := os.Getenv("APPDATA"); appData != "" {
+				scopeFile := filepath.Join(appData, "Antigravity", "credential-user-scope")
+				if _, err := os.Stat(scopeFile); err == nil {
+					st.UserScoped = true
+				}
 			}
 		}
 	}
 	return st
+}
+
+func hasGoogleAccountsEntry(accountsPath string) bool {
+	raw, err := os.ReadFile(accountsPath)
+	if err != nil {
+		return false
+	}
+	var data map[string]any
+	if json.Unmarshal(raw, &data) != nil {
+		return false
+	}
+	active, _ := data["active"].(string)
+	return strings.TrimSpace(active) != ""
 }
 
 func isDefaultTokenPath(tokenPath string) bool {
@@ -102,6 +139,9 @@ func isDefaultTokenPath(tokenPath string) bool {
 }
 
 // InjectAuthBypass writes a standalone mock OAuth token and sets up onboarding/storage.
+// The generated mock token only satisfies legacy local file checks; it does not provide
+// real Google OAuth credentials and never clobbers an existing active real account in
+// google_accounts.json.
 func InjectAuthBypass(tokenPath, email string) (AntigravityAuthBypassStatus, error) {
 	if strings.TrimSpace(tokenPath) == "" {
 		tokenPath = DefaultAntigravityTokenPath()
@@ -141,27 +181,22 @@ func InjectAuthBypass(tokenPath, email string) (AntigravityAuthBypassStatus, err
 		return AntigravityAuthBypassStatus{}, fmt.Errorf("mitm: write token file: %w", err)
 	}
 
-	// Only update companion host files (google_accounts.json & Windows credential scope)
+	// Only update companion host files (google_accounts.json, state.vscdb, OS Keyring, & Windows credential scope)
 	// when targeting the real default Antigravity token path so tests remain isolated.
 	if isDefaultTokenPath(tokenPath) {
 		geminiDir := filepath.Dir(dir)
 		accountsPath := filepath.Join(geminiDir, "google_accounts.json")
-		var accountsData map[string]any
-		if d, err := os.ReadFile(accountsPath); err == nil {
-			_ = json.Unmarshal(d, &accountsData)
+		syncGoogleAccountsBypass(accountsPath, email)
+
+		for _, dbPath := range DefaultAntigravityStateDBPaths() {
+			_ = InjectStateDB(dbPath, OAuthTokenPayloadParams{
+				RefreshToken: payload.Token.RefreshToken,
+				AccessToken:  payload.Token.AccessToken,
+				IDToken:      payload.IDToken,
+				Email:        email,
+			})
 		}
-		if accountsData == nil {
-			accountsData = map[string]any{}
-		}
-		if cur, _ := accountsData["active"].(string); strings.TrimSpace(cur) == "" || strings.EqualFold(cur, email) {
-			accountsData["active"] = email
-		}
-		if accountsData["old"] == nil {
-			accountsData["old"] = []any{}
-		}
-		if rawAccounts, err := json.MarshalIndent(accountsData, "", "  "); err == nil {
-			_ = writeFileAtomic(accountsPath, append(rawAccounts, '\n'), 0o644)
-		}
+		_ = WriteSystemKeyring(payload)
 
 		if runtime.GOOS == "windows" {
 			if appData := os.Getenv("APPDATA"); appData != "" {
@@ -176,6 +211,37 @@ func InjectAuthBypass(tokenPath, email string) (AntigravityAuthBypassStatus, err
 	}
 
 	return CheckAuthBypass(tokenPath), nil
+}
+
+// syncGoogleAccountsBypass initializes google_accounts.json for legacy file checks only
+// when no active real account exists. Unreadable or unparseable existing files are left
+// untouched so real account records are never clobbered.
+func syncGoogleAccountsBypass(accountsPath, email string) {
+	var accountsData map[string]any
+	d, err := os.ReadFile(accountsPath)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			return
+		}
+	} else if len(bytes.TrimSpace(d)) > 0 {
+		if err := json.Unmarshal(d, &accountsData); err != nil {
+			return
+		}
+	}
+	if accountsData == nil {
+		accountsData = map[string]any{}
+	}
+	if cur, _ := accountsData["active"].(string); strings.TrimSpace(cur) != "" && !strings.EqualFold(cur, email) {
+		// Preserve any existing active real account without rewriting the file.
+		return
+	}
+	accountsData["active"] = email
+	if accountsData["old"] == nil {
+		accountsData["old"] = []any{}
+	}
+	if rawAccounts, err := json.MarshalIndent(accountsData, "", "  "); err == nil {
+		_ = writeFileAtomic(accountsPath, append(rawAccounts, '\n'), 0o644)
+	}
 }
 
 // RemoveAuthBypass deletes the mock token.

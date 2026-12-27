@@ -48,28 +48,28 @@ type bidiClientMessage struct {
 }
 
 type bidiClientSetup struct {
-	Type              string                            `json:"type"`
-	Model             string                            `json:"model"`
-	InputModalities   []string                          `json:"input_modalities"`
-	OutputModalities  []string                          `json:"output_modalities"`
-	Tools             []aistudio.FunctionDeclaration    `json:"tools"`
-	SessionToken      string                            `json:"session_token,omitempty"`
-	Translation       *aistudio.BidiTranslationConfig   `json:"translation,omitempty"`
-	Transcription     *aistudio.BidiTranscriptionConfig `json:"transcription,omitempty"`
-	SystemInstruction string                            `json:"system_instruction,omitempty"`
-	Voice             string                            `json:"voice,omitempty"`
-	LanguageCode      string                            `json:"language_code,omitempty"`
-	MediaResolution   string                            `json:"media_resolution,omitempty"`
-	ThinkingLevel     string                            `json:"thinking_level,omitempty"`
+	Type                              string                                   `json:"type"`
+	Model                             string                                   `json:"model"`
+	InputModalities                   []string                                 `json:"input_modalities"`
+	OutputModalities                  []string                                 `json:"output_modalities"`
+	Tools                             []aistudio.FunctionDeclaration           `json:"tools"`
+	SessionToken                      string                                   `json:"session_token,omitempty"`
+	Translation                       *aistudio.BidiTranslationConfig          `json:"translation,omitempty"`
+	Transcription                     *aistudio.BidiTranscriptionConfig        `json:"transcription,omitempty"`
+	SystemInstruction                 string                                   `json:"system_instruction,omitempty"`
+	Voice                             string                                   `json:"voice,omitempty"`
+	LanguageCode                      string                                   `json:"language_code,omitempty"`
+	MediaResolution                   string                                   `json:"media_resolution,omitempty"`
+	ThinkingLevel                     string                                   `json:"thinking_level,omitempty"`
 	ContextWindow                     *aistudio.BidiContextWindow              `json:"context_window_compression,omitempty"`
 	AutomaticActivityDetection        *aistudio.BidiAutomaticActivityDetection `json:"automatic_activity_detection,omitempty"`
 	ActivityHandling                  string                                   `json:"activity_handling,omitempty"`
 	InterimTranscriptTimestampEnabled bool                                     `json:"interim_transcript_timestamp_enabled,omitempty"`
 	SessionResumption                 bool                                     `json:"session_resumption,omitempty"`
 	GoogleSearch                      bool                                     `json:"google_search,omitempty"`
-	ProactiveAudio    bool                              `json:"proactive_audio,omitempty"`
-	ProactiveVideo    bool                              `json:"proactive_video,omitempty"`
-	AffectiveDialog   bool                              `json:"enable_affective_dialog,omitempty"`
+	ProactiveAudio                    bool                                     `json:"proactive_audio,omitempty"`
+	ProactiveVideo                    bool                                     `json:"proactive_video,omitempty"`
+	AffectiveDialog                   bool                                     `json:"enable_affective_dialog,omitempty"`
 	// TurnCoverage 为 only_activity、all_input 或 audio_activity_and_all_video
 	TurnCoverage string `json:"turn_coverage,omitempty"`
 }

@@ -20,8 +20,19 @@ const { catalogModels } = useConsole()
 const snapshot = shallowRef<AntigravityModelsSnapshot>({ customModels: [], aliasCount: 0 })
 const availableIds = shallowRef<string[]>([])
 const loading = ref(false)
-const busyId = ref('')
+const busyIds = ref<Set<string>>(new Set())
 const adding = ref(false)
+
+function isBusy(id: string): boolean {
+  return busyIds.value.has(id)
+}
+
+function setBusy(id: string, busy: boolean): void {
+  const next = new Set(busyIds.value)
+  if (busy) next.add(id)
+  else next.delete(id)
+  busyIds.value = next
+}
 const showForm = ref(false)
 const showBanana = ref(false)
 const bananaPrompt = ref('minimal cyan glass cube on obsidian desk')
@@ -179,7 +190,8 @@ async function submitModel(): Promise<void> {
 }
 
 async function toggleEnabled(item: AntigravityCustomModel, enabled: boolean): Promise<void> {
-  busyId.value = item.id
+  if (isBusy(item.id)) return
+  setBusy(item.id, true)
   try {
     snapshot.value = await api.upsertAntigravityModel({ ...item, enabled })
     emit(
@@ -190,19 +202,20 @@ async function toggleEnabled(item: AntigravityCustomModel, enabled: boolean): Pr
   } catch (reason) {
     emit('notice', errorText(reason), 'error')
   } finally {
-    busyId.value = ''
+    setBusy(item.id, false)
   }
 }
 
 async function removeModel(item: AntigravityCustomModel): Promise<void> {
-  busyId.value = item.id
+  if (isBusy(item.id)) return
+  setBusy(item.id, true)
   try {
     snapshot.value = await api.deleteAntigravityModel(item.id)
     emit('notice', `Đã gỡ ${item.displayName} khỏi Antigravity.`, 'success')
   } catch (reason) {
     emit('notice', errorText(reason), 'error')
   } finally {
-    busyId.value = ''
+    setBusy(item.id, false)
   }
 }
 
@@ -531,17 +544,17 @@ defineExpose({ reload: load })
           <UiSwitch
             :id="`ag-model-${item.id}`"
             :model-value="item.enabled"
-            :disabled="busyId === item.id"
+            :disabled="isBusy(item.id)"
             @update:model-value="toggleEnabled(item, $event)"
           />
           <button
             type="button"
             class="flex h-7 w-7 items-center justify-center rounded-lg border border-transparent text-gray-400 transition hover:border-rose-400/35 hover:bg-rose-500/15 hover:text-rose-200 disabled:opacity-45"
             :aria-label="`Gỡ ${item.displayName}`"
-            :disabled="busyId === item.id"
+            :disabled="isBusy(item.id)"
             @click="removeModel(item)"
           >
-            <UiIcon :name="busyId === item.id ? 'spinner' : 'trash'" :size="13" />
+            <UiIcon :name="isBusy(item.id) ? 'spinner' : 'trash'" :size="13" />
           </button>
         </div>
       </div>

@@ -20,11 +20,12 @@ const (
 )
 
 var (
-	fileReadToolRe = regexp.MustCompile(`(?i)^(?:read_file|view_file|read_slices|view_file_outline|view_code_item|read|cat|file_read|open_file|get_file_contents|read_resource)$`)
-	filePathKeys   = []string{"AbsolutePath", "path", "Path", "file_path", "filePath", "target_file", "TargetFile", "filename", "Uri"}
-	startLineKeys  = []string{"StartLine", "start_line", "startLine", "offset"}
-	endLineKeys    = []string{"EndLine", "end_line", "endLine"}
-	limitKeys      = []string{"limit"}
+	fileReadToolRe  = regexp.MustCompile(`(?i)^(?:read_file|view_file|read_slices|view_file_outline|view_code_item|read|cat|file_read|open_file|get_file_contents|read_resource)$`)
+	fileWriteToolRe = regexp.MustCompile(`(?i)^(?:write_file|write_to_file|edit_file|edit|replace_file_content|multi_replace_file_content|apply_patch|patch|create_file|str_replace_editor|str_replace|insert_file|update_file|append_file|delete_file|remove_file)$`)
+	filePathKeys    = []string{"AbsolutePath", "path", "Path", "file_path", "filePath", "target_file", "TargetFile", "filename", "Uri"}
+	startLineKeys   = []string{"StartLine", "start_line", "startLine", "offset"}
+	endLineKeys     = []string{"EndLine", "end_line", "endLine"}
+	limitKeys       = []string{"limit"}
 )
 
 type lineRange struct {
@@ -93,7 +94,8 @@ func applyDedupRefs(contents []any, refs []toolTextRef, mode string, fileDedupEn
 
 	var fileByID map[string]fileCallMeta
 	var fileByName map[string][]fileCallMeta
-	if fileDedupEnabled {
+	writes := collectFileWriteCalls(contents)
+	if fileDedupEnabled || len(writes) > 0 {
 		fileByID, fileByName = collectFileReadCalls(contents)
 	}
 
@@ -103,7 +105,10 @@ func applyDedupRefs(contents []any, refs []toolTextRef, mode string, fileDedupEn
 		if len(orig) < dedupMinChars || hasDedupMarker(orig) {
 			continue
 		}
-		prefix, body := splitWrapperPrefix(orig)
+		prefix, body, _ := stripAntigravityToolEnvelope(orig)
+		if hasDedupMarker(body) {
+			continue
+		}
 		norm := body
 		if strings.IndexByte(norm, '\r') >= 0 {
 			norm = strings.ReplaceAll(norm, "\r\n", "\n")
@@ -121,7 +126,7 @@ func applyDedupRefs(contents []any, refs []toolTextRef, mode string, fileDedupEn
 			hash:   sha8(norm),
 			lines:  countLines(norm),
 		}
-		if fileDedupEnabled {
+		if fileDedupEnabled || len(writes) > 0 {
 			item.file = matchFileCall(ref, fileByID, fileByName)
 		}
 		items = append(items, item)
@@ -218,6 +223,12 @@ func applyDedupRefs(contents []any, refs []toolTextRef, mode string, fileDedupEn
 					if it.replaced {
 						continue
 					}
+					if hasInterveningWrite(anchor, it, writes) {
+						// Invalidate pre-edit anchor so post-edit reads are never replaced by a stale stub.
+						anchor = it
+						ensureSimhash(anchor)
+						continue
+					}
 					ensureSimhash(it)
 					dist := bits.OnesCount64(anchor.simhash ^ it.simhash)
 					if dist > fileDedupMaxHamming {
@@ -244,6 +255,9 @@ func applyDedupRefs(contents []any, refs []toolTextRef, mode string, fileDedupEn
 		bestIdx := -1
 		bestDist := simhashMaxHamming + 1
 		for i, anchor := range anchors {
+			if (anchor.file != nil || it.file != nil) && hasInterveningWrite(anchor, it, writes) {
+				continue
+			}
 			if !simhashLengthCompatible(len(anchor.norm), len(it.norm)) {
 				continue
 			}
@@ -272,6 +286,73 @@ func applyDedupRefs(contents []any, refs []toolTextRef, mode string, fileDedupEn
 func hasDedupMarker(s string) bool {
 	trimmed := strings.TrimLeft(s, " \t\r\n")
 	return strings.HasPrefix(trimmed, "[9router-") || strings.HasPrefix(trimmed, "[aistudio2api-")
+}
+
+type fileWriteEvent struct {
+	turnIdx int
+	partIdx int
+	path    string
+}
+
+func collectFileWriteCalls(contents []any) []fileWriteEvent {
+	var writes []fileWriteEvent
+	for turnIdx, rawTurn := range contents {
+		turn, ok := rawTurn.(map[string]any)
+		if !ok || turn == nil {
+			continue
+		}
+		parts, ok := turn["parts"].([]any)
+		if !ok {
+			continue
+		}
+		for partIdx, rawPart := range parts {
+			part, ok := rawPart.(map[string]any)
+			if !ok || part == nil {
+				continue
+			}
+			fc, ok := part["functionCall"].(map[string]any)
+			if !ok || fc == nil {
+				continue
+			}
+			name, _ := fc["name"].(string)
+			if !fileWriteToolRe.MatchString(name) {
+				continue
+			}
+			var path string
+			if args, ok := fc["args"].(map[string]any); ok && args != nil {
+				path = extractNormalizedPath(args)
+			}
+			writes = append(writes, fileWriteEvent{
+				turnIdx: turnIdx,
+				partIdx: partIdx,
+				path:    path,
+			})
+		}
+	}
+	return writes
+}
+
+func hasInterveningWrite(earlier, later *dedupItem, writes []fileWriteEvent) bool {
+	if len(writes) == 0 || earlier == nil || later == nil {
+		return false
+	}
+	for _, w := range writes {
+		afterEarlier := w.turnIdx > earlier.ref.turnIdx || (w.turnIdx == earlier.ref.turnIdx && w.partIdx > earlier.ref.partIdx)
+		beforeLater := w.turnIdx < later.ref.turnIdx || (w.turnIdx == later.ref.turnIdx && w.partIdx < later.ref.partIdx)
+		if !afterEarlier || !beforeLater {
+			continue
+		}
+		if w.path == "" {
+			return true
+		}
+		if earlier.file != nil && strings.EqualFold(w.path, earlier.file.path) {
+			return true
+		}
+		if later.file != nil && strings.EqualFold(w.path, later.file.path) {
+			return true
+		}
+	}
+	return false
 }
 
 func collectFileReadCalls(contents []any) (map[string]fileCallMeta, map[string][]fileCallMeta) {

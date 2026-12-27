@@ -103,7 +103,7 @@ func TestDecodeAndValidateHighBitAndUTF8Wraparound(t *testing.T) {
 	}
 	// 纯 UTF-8 中文（每字 3 字节均 >= 0x80），长度取 4 的倍数且覆盖 64/128+ 字节
 	zh64 := []byte(strings.Repeat("中文测试", 5) + "汉字") // 66 字节，补齐到 64 / 128
-	zh64 = []byte(strings.Repeat("中文字测试啦", 4))[:64]   // 切到 64 字节（全 >= 0x80）
+	zh64 = []byte(strings.Repeat("中文字测试啦", 4))[:64]  // 切到 64 字节（全 >= 0x80）
 	zh128 := []byte(strings.Repeat("中文测验", 12))      // 144 字节（36 字 × 4，全 >= 0x80，且为 4 的倍数）
 	zhExact64 := append([]byte(strings.Repeat("中文测试", 5)), 0xe4, 0xb8, 0xad, 0x80)
 	zhExact128 := append([]byte(strings.Repeat("中文测试", 10)), 0xe4, 0xb8, 0xad, 0xe6, 0x96, 0x87, 0x80, 0x80)

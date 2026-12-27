@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -19,6 +20,8 @@ type slotProcess struct {
 	done chan struct{}
 }
 
+const defaultMaxDrainWait = 45 * time.Second
+
 type autoDeployer struct {
 	sw           *switcher
 	runtimeDir   string
@@ -26,25 +29,30 @@ type autoDeployer struct {
 	slotExes     map[slotID]string
 	slotPreviews map[slotID]string
 
-	mu            sync.Mutex
-	procs         map[slotID]*slotProcess
-	stopHook      func(slotID)
-	drainInterval time.Duration
-	disabled      atomic.Bool
-	deploying     bool
-	lastSig       string
-	pendingSig    string
-	pendingStable int
-	failedSig     string
-	lastError     string
-	lastDeployAt  time.Time
+	mu             sync.Mutex
+	procs          map[slotID]*slotProcess
+	stopHook       func(slotID)
+	drainInterval  time.Duration
+	maxDrainWait   time.Duration
+	disabled       atomic.Bool
+	deploying      bool
+	drainingSlot   slotID
+	drainStartedAt time.Time
+	drainStuck     bool
+	lastSig        string
+	pendingSig     string
+	pendingStable  int
+	failedSig      string
+	lastError      string
+	lastDeployAt   time.Time
 }
 
 func newAutoDeployer(sw *switcher, runtimeDir, watchBinary string) *autoDeployer {
 	return &autoDeployer{
-		sw:          sw,
-		runtimeDir:  runtimeDir,
-		watchBinary: watchBinary,
+		sw:           sw,
+		runtimeDir:   runtimeDir,
+		watchBinary:  watchBinary,
+		maxDrainWait: defaultMaxDrainWait,
 		slotExes: map[slotID]string{
 			slotA: filepath.Join(runtimeDir, "aistudio2api-a.exe"),
 			slotB: filepath.Join(runtimeDir, "aistudio2api-b.exe"),
@@ -77,23 +85,31 @@ func (d *autoDeployer) seedBaseline() {
 }
 
 type autoDeploySnapshot struct {
-	Enabled      bool   `json:"enabled"`
-	WatchBinary  string `json:"watchBinary,omitempty"`
-	Deploying    bool   `json:"deploying"`
-	LastError    string `json:"lastError,omitempty"`
-	LastDeployAt string `json:"lastDeployAt,omitempty"`
-	LastSig      string `json:"lastSig,omitempty"`
+	Enabled        bool   `json:"enabled"`
+	WatchBinary    string `json:"watchBinary,omitempty"`
+	Deploying      bool   `json:"deploying"`
+	DrainingSlot   string `json:"drainingSlot,omitempty"`
+	DrainStartedAt string `json:"drainStartedAt,omitempty"`
+	DrainStuck     bool   `json:"drainStuck,omitempty"`
+	LastError      string `json:"lastError,omitempty"`
+	LastDeployAt   string `json:"lastDeployAt,omitempty"`
+	LastSig        string `json:"lastSig,omitempty"`
 }
 
 func (d *autoDeployer) snapshot() autoDeploySnapshot {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	s := autoDeploySnapshot{
-		Enabled:     !d.disabled.Load(),
-		WatchBinary: d.watchBinary,
-		Deploying:   d.deploying,
-		LastError:   d.lastError,
-		LastSig:     d.lastSig,
+		Enabled:      !d.disabled.Load(),
+		WatchBinary:  d.watchBinary,
+		Deploying:    d.deploying,
+		DrainingSlot: string(d.drainingSlot),
+		DrainStuck:   d.drainStuck,
+		LastError:    d.lastError,
+		LastSig:      d.lastSig,
+	}
+	if !d.drainStartedAt.IsZero() {
+		s.DrainStartedAt = d.drainStartedAt.UTC().Format(time.RFC3339)
 	}
 	if !d.lastDeployAt.IsZero() {
 		s.LastDeployAt = d.lastDeployAt.UTC().Format(time.RFC3339)
@@ -219,7 +235,7 @@ func (d *autoDeployer) Deploy(ctx context.Context, sourceExe, sig string) error 
 	d.mu.Unlock()
 
 	// Drain old slot asynchronously without dropping active chats or aborting when an HTTP /deploy request finishes.
-	go d.drainAndStop(context.WithoutCancel(ctx), active, 120*time.Second)
+	go d.drainAndStop(context.WithoutCancel(ctx), active, 15*time.Second)
 	slog.Info("zero-downtime deploy switched", "from", string(active), "to", string(target))
 	return nil
 }
@@ -286,6 +302,18 @@ func (d *autoDeployer) waitReady(ctx context.Context, st *slotState, timeout tim
 	return fmt.Errorf("timed out after %s waiting for %s / %s", timeout, st.httpAddr, st.tlsAddr)
 }
 
+func (d *autoDeployer) effectiveMaxDrainWait() time.Duration {
+	if d.maxDrainWait > 0 {
+		return d.maxDrainWait
+	}
+	if raw := strings.TrimSpace(os.Getenv("AISTUDIO_SWITCH_MAX_DRAIN_WAIT")); raw != "" {
+		if val, err := time.ParseDuration(raw); err == nil && val > 0 {
+			return val
+		}
+	}
+	return defaultMaxDrainWait
+}
+
 func (d *autoDeployer) drainAndStop(ctx context.Context, slot slotID, timeout time.Duration) {
 	st := d.sw.slots[slot]
 	if st == nil {
@@ -295,20 +323,52 @@ func (d *autoDeployer) drainAndStop(ctx context.Context, slot slotID, timeout ti
 	if interval <= 0 {
 		interval = 2 * time.Second
 	}
-	deadline := time.Now().Add(timeout)
+	startedAt := time.Now()
+	d.mu.Lock()
+	d.drainingSlot = slot
+	d.drainStartedAt = startedAt
+	d.drainStuck = false
+	d.mu.Unlock()
+	defer func() {
+		d.mu.Lock()
+		if d.drainingSlot == slot {
+			d.drainingSlot = ""
+			d.drainStartedAt = time.Time{}
+			d.drainStuck = false
+		}
+		d.mu.Unlock()
+	}()
+
+	softDeadline := startedAt.Add(timeout)
+	hardDeadline := startedAt.Add(d.effectiveMaxDrainWait())
+	if hardDeadline.Before(softDeadline) {
+		hardDeadline = softDeadline
+	}
 	warned := false
 	for {
 		if ctx.Err() != nil {
 			return
 		}
-		if st.httpActive.Load()+st.tlsActive.Load() == 0 {
+		activeConns := st.httpActive.Load() + st.tlsActive.Load()
+		if activeConns == 0 {
 			d.stopSlotProcess(slot)
 			slog.Info("drained and stopped old slot", "slot", string(slot))
 			return
 		}
-		if !warned && time.Now().After(deadline) {
+		now := time.Now()
+		if now.After(hardDeadline) {
+			d.stopSlotProcess(slot)
+			slog.Warn("old slot exceeded max drain wait; forced stop", "slot", string(slot), "activeConns", activeConns)
+			return
+		}
+		if !warned && now.After(softDeadline) {
 			warned = true
-			slog.Warn("old slot still has active connections after drain timeout; waiting until idle to stop", "slot", string(slot))
+			d.mu.Lock()
+			if d.drainingSlot == slot {
+				d.drainStuck = true
+			}
+			d.mu.Unlock()
+			slog.Warn("old slot still has active connections after drain timeout; waiting until idle or max drain wait", "slot", string(slot), "activeConns", activeConns)
 		}
 		select {
 		case <-ctx.Done():

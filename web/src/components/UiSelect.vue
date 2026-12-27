@@ -1,6 +1,13 @@
 <script lang="ts">
 import { computed, useSlots, type Ref, type VNode } from 'vue'
 
+export interface SelectOptionItem {
+  value: string | number
+  label?: string | number
+  disabled?: boolean
+  title?: string
+}
+
 interface SelectOption {
   value: string | number
   label: string
@@ -36,9 +43,32 @@ function collectOptions(nodes: VNode[], result: SelectOption[]): SelectOption[] 
 }
 
 // useSelectOptions 解析插槽选项并以索引映射字符串与数字选中值；选中值不在选项中时显示选中值本身
-export function useSelectOptions(model: Ref<string | number | undefined>) {
+export function useSelectOptions(
+  model: Ref<string | number | undefined>,
+  propOptions?: Ref<Array<SelectOptionItem | string | number> | undefined>,
+) {
   const slots = useSlots()
-  const options = computed(() => collectOptions(slots.default?.() ?? [], []))
+  const options = computed(() => {
+    if (propOptions?.value && propOptions.value.length > 0) {
+      return propOptions.value.map((item) => {
+        if (typeof item === 'object' && item !== null) {
+          return {
+            value: item.value,
+            label: item.label !== undefined ? String(item.label) : String(item.value),
+            disabled: Boolean(item.disabled),
+            title: String(item.title ?? ''),
+          }
+        }
+        return {
+          value: item,
+          label: String(item),
+          disabled: false,
+          title: '',
+        }
+      })
+    }
+    return collectOptions(slots.default?.() ?? [], [])
+  })
   const selectedIndex = computed(() =>
     options.value.findIndex((option) => option.value === model.value),
   )
@@ -88,8 +118,14 @@ import UiIcon from './UiIcon.vue'
 defineOptions({ inheritAttrs: false })
 
 const model = defineModel<string | number>()
-defineProps<{ disabled?: boolean }>()
-const { options, selectedLabel, selectedKey } = useSelectOptions(model)
+const props = defineProps<{
+  disabled?: boolean
+  options?: Array<SelectOptionItem | string | number>
+}>()
+const { options, selectedLabel, selectedKey } = useSelectOptions(
+  model,
+  computed(() => props.options),
+)
 // primed 在触发器首次获得焦点或首次打开后为真，此前不挂载选项列表
 const primed = ref(false)
 </script>

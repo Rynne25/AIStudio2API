@@ -119,18 +119,18 @@ type BidiRequest struct {
 	TurnCoverage                      int64
 	SessionResumption                 bool
 	AccountID                         string
-	AllowedAccountIDs        []string
-	SessionToken             string
-	ModelAccessScope         string
-	RecoverWAARuntime        func(context.Context, string, error) (bool, error)
-	ObserveWAARuntime        func(string, uint64)
-	ObserveModelAccessChange func()
-	ObserveAccountFailure    func(string, error)
-	generationDefaults       GenerationDefaults
-	defaultVoice             string
-	capabilities             map[string]bool
-	variant                  bidiVariant
-	method                   string
+	AllowedAccountIDs                 []string
+	SessionToken                      string
+	ModelAccessScope                  string
+	RecoverWAARuntime                 func(context.Context, string, error) (bool, error)
+	ObserveWAARuntime                 func(string, uint64)
+	ObserveModelAccessChange          func()
+	ObserveAccountFailure             func(string, error)
+	generationDefaults                GenerationDefaults
+	defaultVoice                      string
+	capabilities                      map[string]bool
+	variant                           bidiVariant
+	method                            string
 	// interaction 表示模型的 Live 会话走 createInteractionBidiStream，duplex 表示全双工模型（目录能力码 99）
 	interaction bool
 	duplex      bool

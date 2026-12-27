@@ -31,18 +31,20 @@ func Default9RouterDir() string {
 
 // Config configures the native Antigravity MITM gateway.
 type Config struct {
-	Enabled          bool     `json:"enabled"`
-	ListenAddr       string   `json:"listenAddr"`
-	Dir              string   `json:"dir"`
-	HostsAutoManage  bool     `json:"hostsAutoManage"`
-	UpstreamDNS      []string `json:"upstreamDns"`
-	InsecureUpstream bool     `json:"insecureUpstream"`
-	FailsafeEnabled  bool     `json:"failsafeEnabled"`
-	FailsafeOn429    bool     `json:"failsafeOn429"`
-	BypassMode       bool     `json:"bypassMode"`
-	HideNativeModels bool     `json:"hideNativeModels"`
-	Import9RouterDir string   `json:"import9RouterDir"`
-	HostsPath        string   `json:"hostsPath,omitempty"`
+	Enabled            bool     `json:"enabled"`
+	ListenAddr         string   `json:"listenAddr"`
+	Dir                string   `json:"dir"`
+	HostsAutoManage    bool     `json:"hostsAutoManage"`
+	UpstreamDNS        []string `json:"upstreamDns"`
+	InsecureUpstream   bool     `json:"insecureUpstream"`
+	FailsafeEnabled    bool     `json:"failsafeEnabled"`
+	FailsafeOn429      bool     `json:"failsafeOn429"`
+	HoldOnRestartMs    int      `json:"holdOnRestartMs"`
+	OverrideIDEVersion bool     `json:"overrideIdeVersion"`
+	BypassMode         bool     `json:"bypassMode"`
+	HideNativeModels   bool     `json:"hideNativeModels"`
+	Import9RouterDir   string   `json:"import9RouterDir"`
+	HostsPath          string   `json:"hostsPath,omitempty"`
 }
 
 // DefaultConfig returns safe defaults (disabled listener, hosts auto-manage off).
@@ -52,6 +54,7 @@ func DefaultConfig() Config {
 		Dir:              DefaultDir,
 		HostsAutoManage:  false,
 		UpstreamDNS:      DefaultUpstreamDNS(),
+		HoldOnRestartMs:  DefaultHoldOnRestartMs,
 		Import9RouterDir: Default9RouterDir(),
 	}
 }
@@ -74,6 +77,9 @@ func (c Config) WithDefaults() Config {
 	}
 	if strings.TrimSpace(c.HostsPath) == "" {
 		c.HostsPath = DefaultHostsPath()
+	}
+	if c.HoldOnRestartMs == 0 {
+		c.HoldOnRestartMs = DefaultHoldOnRestartMs
 	}
 	return c
 }
@@ -105,10 +111,20 @@ type HiddenModels map[string][]string
 // PlaceholderMap matches 9router placeholder-map.json: {"MODEL_PLACEHOLDER_M900": "id"}.
 type PlaceholderMap map[string]string
 
-// FailsafeConfig matches 9router failsafe-config.json.
+// FailsafeConfig matches legacy 9router failsafe-config.json for optional import migration.
 type FailsafeConfig struct {
 	Enabled       bool `json:"enabled"`
 	FallbackOn429 bool `json:"fallbackOn429"`
+}
+
+// ReadLegacyFailsafeConfig reads failsafe-config.json from dir solely for one-time 9Router migration.
+func ReadLegacyFailsafeConfig(dir string) (FailsafeConfig, bool, error) {
+	if strings.TrimSpace(dir) == "" {
+		return FailsafeConfig{}, false, nil
+	}
+	var cfg FailsafeConfig
+	ok, err := loadJSONOptional(filepath.Join(dir, "failsafe-config.json"), &cfg)
+	return cfg, ok, err
 }
 
 var importFileList = []struct {

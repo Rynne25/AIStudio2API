@@ -118,10 +118,10 @@ func TestModelResolver(t *testing.T) {
 	}
 	r.SetData(
 		map[string]string{
-			"gemini-4-argon-extra":  "aistudio2api/gemini-4-neon(extra)",
-			"gemini-4-hydrogen-med": "ag/gemini-4-hydrogen-medium",
+			"gemini-4-argon-extra":     "aistudio2api/gemini-4-neon(extra)",
+			"gemini-4-hydrogen-med":    "ag/gemini-4-hydrogen-medium",
 			"gemini-4-hydrogen-medium": "aistudio2api/gemini-4-hydrogen(medium)",
-			"claude-opus-5-5":       "ag/claude-opus-5-5",
+			"claude-opus-5-5":          "ag/claude-opus-5-5",
 		},
 		[]CustomModel{
 			{
@@ -795,10 +795,10 @@ func TestCatalogMutationHideNativeFallbackAndToggle(t *testing.T) {
 	custom := CustomModelsStore{
 		"antigravity": {
 			{
-				ID:             "disabled-model",
-				DisplayName:    "Disabled",
-				TargetModel:    "gemini-2.5-flash",
-				Enabled:        false,
+				ID:          "disabled-model",
+				DisplayName: "Disabled",
+				TargetModel: "gemini-2.5-flash",
+				Enabled:     false,
 			},
 			{
 				ID:             "invalid-levels",
@@ -1080,5 +1080,88 @@ func TestMutateCatalogWithQuotasUsesLiveFractionAndResetTime(t *testing.T) {
 	q := parsed.Models["9r-neon-medium"].QuotaInfo
 	if q.RemainingFraction != 0.5 || q.ResetTime != reset {
 		t.Fatalf("expected quota (0.5, %q), got (%v, %q)", reset, q.RemainingFraction, q.ResetTime)
+	}
+}
+
+func TestMutateCatalogOmitsQuotaInfoWhenUnavailable(t *testing.T) {
+	r, err := NewModelResolver("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.SetData(nil, []CustomModel{
+		{
+			ID:          "9r-neon",
+			DisplayName: "Gemini 4 Neon",
+			TargetModel: "aistudio2api/gemini-4-neon",
+			Enabled:     true,
+		},
+	}, nil, nil)
+
+	for _, quotas := range []map[string]ModelQuota{
+		nil,
+		{},
+		{"other-model": {RemainingFraction: 0.25, ResetTime: "2026-12-27T08:00:00Z"}},
+	} {
+		out, err := r.MutateCatalogWithQuotas([]byte(`{"models":{}}`), quotas)
+		if err != nil {
+			t.Fatalf("MutateCatalogWithQuotas(%v): %v", quotas, err)
+		}
+		var parsed map[string]any
+		if err := json.Unmarshal(out, &parsed); err != nil {
+			t.Fatal(err)
+		}
+		models := parsed["models"].(map[string]any)
+		entry := models["9r-neon"].(map[string]any)
+		if _, hasQuota := entry["quotaInfo"]; hasQuota {
+			t.Fatalf("expected quotaInfo omitted when live quota unavailable (%v), got %v", quotas, entry["quotaInfo"])
+		}
+	}
+}
+
+func TestPassthroughPreservesContentEncodingOnDecodeFallback(t *testing.T) {
+	var gotEncoding string
+	var gotBody []byte
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotEncoding = r.Header.Get("Content-Encoding")
+		gotBody, _ = io.ReadAll(r.Body)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer upstream.Close()
+
+	gw, err := NewGateway(Config{Dir: t.TempDir(), InsecureUpstream: true}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gw.upstreamOverride = upstream.URL
+	gw.upstream = upstream.Client()
+
+	rawPayload := []byte("opaque-custom-encoded-bytes")
+	req := httptest.NewRequest(http.MethodPost, "https://daily-cloudcode-pa.googleapis.com/v1internal:customEndpoint", bytes.NewReader(rawPayload))
+	req.Host = "daily-cloudcode-pa.googleapis.com"
+	req.Header.Set("Content-Encoding", "x-custom-enc")
+	rec := httptest.NewRecorder()
+	gw.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if gotEncoding != "x-custom-enc" {
+		t.Fatalf("expected Content-Encoding preserved as x-custom-enc, got %q", gotEncoding)
+	}
+	if !bytes.Equal(gotBody, rawPayload) {
+		t.Fatalf("expected unmodified raw body forwarded, got %q", gotBody)
+	}
+}
+
+func TestSSEFailsafeWriterReplacesExistingHeaders(t *testing.T) {
+	rec := httptest.NewRecorder()
+	rec.Header().Set("Content-Type", "application/json")
+	gate := newSSEFailsafeWriter(rec, true, false)
+	gate.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	gate.WriteHeader(http.StatusOK)
+
+	vals := rec.Header().Values("Content-Type")
+	if len(vals) != 1 || vals[0] != "text/event-stream; charset=utf-8" {
+		t.Fatalf("expected single replaced Content-Type header, got %v", vals)
 	}
 }

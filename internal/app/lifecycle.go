@@ -149,6 +149,8 @@ type runtimeManager struct {
 	states         api.StateStore
 	logs           *logOutput
 	onAccountSaved atomic.Pointer[func(string)]
+	antigravity    *antigravityController
+	watchdog       watchdogCache
 }
 
 func newRuntimeManager(

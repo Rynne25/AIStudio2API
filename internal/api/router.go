@@ -51,6 +51,8 @@ type Config struct {
 	VoicesDir string
 	// Antigravity exposes native Antigravity MITM and Token Saver controls under /api/antigravity/.
 	Antigravity AntigravityAdmin
+	// TokenSaverPublic optionally compresses public API JSON requests when enabled.
+	TokenSaverPublic PublicTokenSaver
 	// Sync exposes E2EE remote account sync controls under /api/sync/.
 	Sync SyncAdmin
 }
@@ -187,6 +189,7 @@ func NewHandlerWithInternal(service aistudio.Service, config Config) (http.Handl
 	control.HandleFunc("GET /api/models", s.handleAdminModels)
 	s.registerAdmin(control)
 	s.registerAntigravity(control)
+	s.registerWatchdog(control)
 	s.registerSync(control)
 	s.registerLedger(control)
 	s.registerPrompts(control)
@@ -220,7 +223,7 @@ func NewHandlerWithInternal(service aistudio.Service, config Config) (http.Handl
 	// 8. requestEncodingMiddleware：解压 gzip/zstd 并对解压后正文再次限体，位于 requestBodyMiddleware 之前以记录明文请求体
 	// 9. requestBodyMiddleware：为已鉴权 POST 记录截断后的明文请求与响应正文
 	// 10. waitLaunchMiddleware：阻塞至生成服务启动完成（已发布目录可答复的模型查询除外），最后进入 public 路由
-	publicHandler := bodyLimitMiddleware(browserOriginMiddleware(keys, liveTokenMiddleware(s.liveInteractions, authMiddleware(keyState, accountContextMiddleware(requestEncodingMiddleware(requestBodyMiddleware(config.Ledger, waitLaunchMiddleware(config.WaitLaunch, s.catalogRead, public))))))))
+	publicHandler := bodyLimitMiddleware(browserOriginMiddleware(keys, liveTokenMiddleware(s.liveInteractions, authMiddleware(keyState, accountContextMiddleware(requestEncodingMiddleware(requestBodyMiddleware(config.Ledger, waitLaunchMiddleware(config.WaitLaunch, s.catalogRead, tokenSaverMiddleware(config.TokenSaverPublic, public)))))))))
 	internalHandler := requestLoggingMiddleware(config.Admin, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		markAccessLogAuthorized(r.Context(), "mitm")
 		accountContextMiddleware(requestBodyMiddleware(config.Ledger, waitLaunchMiddleware(config.WaitLaunch, s.catalogRead, public))).ServeHTTP(w, r)

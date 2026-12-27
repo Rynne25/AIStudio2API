@@ -130,9 +130,6 @@ func NewEngine(configPath string, backend Backend) (*Engine, error) {
 		processedSet:  make(map[string]struct{}),
 		inFlightEmail: make(map[string]struct{}),
 	}
-	if _, statErr := os.Stat(configPath); os.IsNotExist(statErr) {
-		_ = SaveConfig(configPath, cfg)
-	}
 	return e, nil
 }
 
@@ -246,6 +243,9 @@ func (e *Engine) UpdateConfig(update ConfigUpdate) (Status, error) {
 	}
 	if update.ClearPassphrase {
 		next.Passphrase = ""
+		if update.Enabled == nil {
+			next.Enabled = false
+		}
 	} else if update.Passphrase != nil {
 		trimmed := strings.TrimSpace(*update.Passphrase)
 		if trimmed != "" {
@@ -565,6 +565,13 @@ func (e *Engine) consumeSSE(ctx context.Context, gen uint64, ntfyURL, topic stri
 		}
 		e.processNtfyMessage(ctx, msg, key, machineID, nil)
 	}
+	if err := scanner.Err(); err != nil && ctx.Err() == nil {
+		e.setSSEConnected(gen, false, err.Error())
+		if e.backend != nil {
+			e.backend.Log("WARN", "SSE stream read error", "error", err)
+		}
+		return false
+	}
 	e.setSSEConnected(gen, false, "")
 	return true
 }
@@ -610,6 +617,13 @@ func (e *Engine) pollOnce(ctx context.Context, client *http.Client, ntfyURL, top
 		}
 		e.processNtfyMessage(ctx, msg, key, machineID, &res)
 	}
+	if err := scanner.Err(); err != nil {
+		e.setLastError(err.Error())
+		if e.backend != nil {
+			e.backend.Log("WARN", "Sync poll scan error", "error", err)
+		}
+		return res, err
+	}
 	return res, nil
 }
 
@@ -617,12 +631,12 @@ func (e *Engine) processNtfyMessage(ctx context.Context, msg ntfyMessage, key []
 	if msg.Event != "message" || strings.TrimSpace(msg.Message) == "" {
 		return
 	}
-	if !e.rememberMessageID(msg.ID) {
-		return
-	}
 
 	var env Envelope
 	if err := DecryptPayload(msg.Message, key, &env); err != nil {
+		return
+	}
+	if !e.rememberMessageID(msg.ID) {
 		return
 	}
 	if env.SenderMachineID == "" || env.SenderMachineID == ownMachineID {

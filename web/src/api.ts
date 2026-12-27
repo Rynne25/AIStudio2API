@@ -27,6 +27,7 @@ import type {
   CookieImportInput,
   FirstEventLatency,
   ChromeImportProfile,
+  MitmDoctorReport,
   PairingToken,
   PathListing,
   Model,
@@ -47,9 +48,13 @@ import type {
   RemoteSyncStatus,
   TokenSaverConfig,
   TokenSaverEvent,
+  TokenSaverPreset,
+  TokenSaverSimulateRequest,
+  TokenSaverSimulateResult,
   UsagePair,
   UsageRecordPage,
   UsageReport,
+  WatchdogReport,
 } from '@/types'
 
 interface AccountsResponse {
@@ -433,6 +438,24 @@ export const api = {
       method: 'PUT',
       body: jsonBody(cfg),
     }),
+  tokenSaverPresets: async () =>
+    (await requestJSON<{ presets: TokenSaverPreset[] }>('/api/antigravity/tokensaver/presets'))
+      .presets,
+  simulateTokenSaver: (req: TokenSaverSimulateRequest) =>
+    requestJSON<TokenSaverSimulateResult>('/api/antigravity/tokensaver/simulate', {
+      method: 'POST',
+      body: jsonBody(req),
+    }),
+  setTokenSaverPublicApi: (enabled: boolean) =>
+    requestJSON<{ tokenSaverPublicApi: boolean }>('/api/antigravity/tokensaver/public-api', {
+      method: 'PUT',
+      body: jsonBody({ enabled }),
+    }),
+  antigravityMitmDoctor: () => requestJSON<MitmDoctorReport>('/api/antigravity/mitm/doctor'),
+  watchdogDiagnose: (refresh = false) =>
+    requestJSON<WatchdogReport>(
+      refresh ? '/api/watchdog/diagnose?refresh=1' : '/api/watchdog/diagnose',
+    ),
   tokenSaverEvents: async (limit = 50) =>
     (
       await requestJSON<{ events: TokenSaverEvent[] }>(

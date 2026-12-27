@@ -20,6 +20,8 @@ const (
 type Config struct {
 	Enabled                  bool   `json:"enabled"`
 	RTKEnabled               bool   `json:"rtkEnabled"`
+	JSONPruneEnabled         bool   `json:"jsonPruneEnabled"`
+	ToonEnabled              bool   `json:"toonEnabled"`
 	ToolSchemaCompactEnabled bool   `json:"toolSchemaCompactEnabled"`
 	CompactEnabled           bool   `json:"compactEnabled"`
 	ToolDedupEnabled         bool   `json:"toolDedupEnabled"`
@@ -43,6 +45,8 @@ func DefaultConfig() Config {
 	return Config{
 		Enabled:                  true,
 		RTKEnabled:               true,
+		JSONPruneEnabled:         true,
+		ToonEnabled:              true,
 		ToolSchemaCompactEnabled: true,
 		CompactEnabled:           true,
 		ToolDedupEnabled:         true,

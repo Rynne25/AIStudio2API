@@ -1,7 +1,9 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -266,5 +268,25 @@ func TestAdminAuthHotReload(t *testing.T) {
 	}
 	if got := remoteGet("/api/auth/session"); got.Code != http.StatusForbidden {
 		t.Fatalf("disabled again remote=%d want 403", got.Code)
+	}
+}
+
+func TestAdminPromptPutBodyLimit(t *testing.T) {
+	auth := newAdminAuth(Config{AdminAuthEnabled: false})
+	handler := auth.handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := io.ReadAll(r.Body); err != nil {
+			http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	oversized := bytes.Repeat([]byte("a"), int(maxPromptBodyBytes)+1)
+	req := httptest.NewRequest(http.MethodPut, "http://localhost/api/prompts/p1", bytes.NewReader(oversized))
+	req.RemoteAddr = "127.0.0.1:5000"
+	req.Header.Set("Origin", "http://localhost")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized PUT /api/prompts/p1 status=%d, want 413", rec.Code)
 	}
 }

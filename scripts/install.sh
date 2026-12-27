@@ -125,6 +125,10 @@ chmod +x "$NEW_BIN"
 mv -f "$NEW_BIN" "$TARGET_BIN"
 ln -sf "$TARGET_BIN" "${BIN_DIR}/aistudio2api"
 
+# Seed complete default .env on first install if absent (never overwrite user config).
+# Installer .env explicitly enables FIRST_EVENT_HEDGE=auto, FIRST_EVENT_TIMEOUT=75,
+# and ANTIGRAVITY_MITM_* for the out-of-the-box desktop/Antigravity MITM workflow,
+# overriding the Go binary's conservative standalone API-only defaults.
 if [[ ! -f "${INSTALL_DIR}/.env" ]]; then
   cat > "${INSTALL_DIR}/.env" <<'EOF'
 AISTUDIO_AUTH_STATES=auth
@@ -145,109 +149,7 @@ TOKEN_SAVER_CONFIG=runtime/token-saver/config.json
 EOF
 fi
 
-MITM_DIR="${INSTALL_DIR}/runtime/mitm"
-CUSTOM_MODELS_PATH="${MITM_DIR}/custom-models.json"
-if [[ ! -f "$CUSTOM_MODELS_PATH" ]]; then
-  mkdir -p "$MITM_DIR"
-  cat > "$CUSTOM_MODELS_PATH" <<'EOF'
-{
-  "antigravity": [
-    {
-      "id": "9r-aistudio2api-gemini-3.8-flash",
-      "displayName": "Gemini 3.8 Flash",
-      "targetModel": "aistudio2api/gemini-3.8-flash",
-      "tagTitle": "AIStudio",
-      "supportsImages": true,
-      "supportsThinking": true,
-      "thinkingLevels": ["low", "medium", "high"],
-      "thinkingBudget": 24576,
-      "maxTokens": 1048576,
-      "maxOutputTokens": 65535,
-      "enabled": true
-    },
-    {
-      "id": "9r-gemini-4-neon",
-      "displayName": "Gemini 4 Neon",
-      "targetModel": "aistudio2api/gemini-4-neon",
-      "tagTitle": "AIStudio",
-      "supportsImages": true,
-      "supportsThinking": true,
-      "thinkingLevels": ["low", "medium", "high", "xhigh"],
-      "thinkingBudget": 24576,
-      "maxTokens": 1048576,
-      "maxOutputTokens": 65535,
-      "enabled": true
-    },
-    {
-      "id": "9r-gemini-4-hydrogen",
-      "displayName": "Gemini 4 Hydrogen",
-      "targetModel": "aistudio2api/gemini-4-hydrogen",
-      "tagTitle": "AIStudio",
-      "supportsImages": true,
-      "supportsThinking": true,
-      "thinkingLevels": ["low", "medium", "high", "xhigh"],
-      "thinkingBudget": 24576,
-      "maxTokens": 1048576,
-      "maxOutputTokens": 65535,
-      "enabled": true
-    },
-    {
-      "id": "9r-aistudio2api-gemini-3.1-pro-preview",
-      "displayName": "Gemini 3.1 Pro Preview",
-      "targetModel": "aistudio2api/gemini-3.1-pro-preview",
-      "tagTitle": "AIStudio",
-      "supportsImages": true,
-      "supportsThinking": true,
-      "thinkingLevels": ["low", "medium", "high", "xhigh"],
-      "thinkingBudget": 24576,
-      "maxTokens": 1048576,
-      "maxOutputTokens": 65535,
-      "enabled": true
-    },
-    {
-      "id": "9r-gemini-helium",
-      "displayName": "Gemini Helium",
-      "targetModel": "aistudio2api/gemini-helium",
-      "tagTitle": "AIStudio",
-      "supportsImages": true,
-      "supportsThinking": true,
-      "thinkingLevels": ["low", "medium", "high", "xhigh"],
-      "thinkingBudget": 24576,
-      "maxTokens": 1048576,
-      "maxOutputTokens": 65535,
-      "enabled": true
-    },
-    {
-      "id": "9r-gemini-4-carbon",
-      "displayName": "Gemini 4 Carbon",
-      "targetModel": "aistudio2api/gemini-4-carbon",
-      "tagTitle": "AIStudio",
-      "supportsImages": true,
-      "supportsThinking": true,
-      "thinkingLevels": ["low", "medium", "high"],
-      "thinkingBudget": 24576,
-      "maxTokens": 1048576,
-      "maxOutputTokens": 65535,
-      "enabled": false
-    },
-    {
-      "id": "9r-gemini-4-argon",
-      "displayName": "Gemini 4 Argon",
-      "targetModel": "aistudio2api/gemini-4-argon",
-      "tagTitle": "AIStudio",
-      "supportsImages": true,
-      "supportsThinking": true,
-      "thinkingLevels": ["low", "medium", "high", "xhigh"],
-      "thinkingBudget": 24576,
-      "maxTokens": 1048576,
-      "maxOutputTokens": 65535,
-      "enabled": false
-    }
-  ]
-}
-EOF
-  log "Seeded default Antigravity models: ${CUSTOM_MODELS_PATH}"
-fi
+# v0.4.4+ auto-seeds runtime/mitm/custom-models.json from DefaultCustomModels() in Go on startup.
 
 if [[ "$OS" == "linux" && "$INSTALL_DEPS" == "1" ]] && command -v apt-get >/dev/null 2>&1; then
   log "Checking Debian/Ubuntu runtime libraries for Camoufox..."

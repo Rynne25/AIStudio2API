@@ -15,9 +15,8 @@ import (
 const maxToolWalkDepth = 8
 
 var (
-	wrapperPrefixRe = regexp.MustCompile(`^[ \t]*Created At:[ \t]*\S[^\r\n]*\r?\n[ \t]*Completed At:[ \t]*\S[^\r\n]*(?:(?:\r?\n)+|$)`)
-	classifierRe    = regexp.MustCompile(`(?i)\b(title|headline|classify|classifier|categorize|isNewTopic|summarize|summary|intent|sentiment|warmup)\b`)
-	agCompactRe     = regexp.MustCompile(`(?i)(Write a continuation summary|Wrap your response in <summary></summary> tags|<summary></summary>)`)
+	classifierRe = regexp.MustCompile(`(?i)\b(title|headline|classify|classifier|categorize|isNewTopic|summarize|summary|intent|sentiment|warmup)\b`)
+	agCompactRe  = regexp.MustCompile(`(?i)(Write a continuation summary|Wrap your response in <summary></summary> tags|<summary></summary>)`)
 
 	preferredToolKeys = []string{"result", "output", "content", "text"}
 	metadataToolKeys  = map[string]struct{}{
@@ -210,18 +209,16 @@ func walkToolValue(refs *[]toolTextRef, turnIdx, partIdx int, callID, fnName str
 }
 
 func splitWrapperPrefix(s string) (prefix, body string) {
-	loc := wrapperPrefixRe.FindStringIndex(s)
-	if loc == nil {
-		return "", s
-	}
-	return s[:loc[1]], s[loc[1]:]
+	prefix, body, _ = stripAntigravityToolEnvelope(s)
+	return prefix, body
 }
 
 func hasMarkerPrefix(s string) bool {
 	trimmed := strings.TrimLeft(s, " \t\r\n")
 	return strings.HasPrefix(trimmed, "[9router-") ||
 		strings.HasPrefix(trimmed, "[aistudio2api-") ||
-		strings.HasPrefix(trimmed, "[TOON]")
+		strings.HasPrefix(trimmed, "[TOON]") ||
+		strings.HasPrefix(trimmed, "[JSON-SAMPLE")
 }
 
 func appendSystemText(body map[string]any, text string) bool {

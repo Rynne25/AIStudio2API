@@ -16,7 +16,6 @@ const (
 	customModelsFileName = "custom-models.json"
 	hiddenModelsFileName = "hidden-models.json"
 	placeholderFileName  = "placeholder-map.json"
-	failsafeFileName     = "failsafe-config.json"
 	toolKeyAntigravity   = "antigravity"
 	localPrefix          = "aistudio2api/"
 )
@@ -96,7 +95,6 @@ type ModelResolver struct {
 	customModels  []CustomModel
 	hiddenModels  []string
 	hideNative    bool
-	failsafe      FailsafeConfig
 	prefixKeys    []string
 }
 
@@ -133,7 +131,6 @@ func (r *ModelResolver) Reload() error {
 		customStore  CustomModelsStore
 		hiddenStore  HiddenModels
 		placeholders PlaceholderMap
-		failsafe     FailsafeConfig
 	)
 	if _, err := loadJSONOptional(filepath.Join(r.dir, aliasesFileName), &aliasStore); err != nil {
 		return err
@@ -145,9 +142,6 @@ func (r *ModelResolver) Reload() error {
 		return err
 	}
 	if _, err := loadJSONOptional(filepath.Join(r.dir, placeholderFileName), &placeholders); err != nil {
-		return err
-	}
-	if _, err := loadJSONOptional(filepath.Join(r.dir, failsafeFileName), &failsafe); err != nil {
 		return err
 	}
 
@@ -166,7 +160,6 @@ func (r *ModelResolver) Reload() error {
 	r.hiddenModels = hiddenModels
 	r.placeholders = placeholders
 	r.customTargets = customTargets
-	r.failsafe = failsafe
 	r.prefixKeys = prefixKeys
 	r.mu.Unlock()
 	return nil
@@ -189,13 +182,6 @@ func (r *ModelResolver) SetData(aliases map[string]string, custom []CustomModel,
 	r.customTargets = ct
 	r.prefixKeys = pk
 	r.mu.Unlock()
-}
-
-// Failsafe returns the loaded failsafe configuration.
-func (r *ModelResolver) Failsafe() FailsafeConfig {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	return r.failsafe
 }
 
 func isNoMapModel(m string) bool {

@@ -1,8 +1,10 @@
 package api
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/Mag1cFall/AIStudio2API/internal/aistudio"
@@ -197,5 +199,38 @@ func TestRequestOrigin(t *testing.T) {
 		if got := requestOrigin(request); got != item[2] {
 			t.Errorf("X-Forwarded-Proto %q、X-Forwarded-Prefix %q 得到 %s，应为 %s", item[0], item[1], got, item[2])
 		}
+	}
+}
+
+func TestCORSMiddlewareAllowlist(t *testing.T) {
+	handler := corsMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	req := httptest.NewRequest(http.MethodOptions, "/v1/chat/completions", nil)
+	req.Header.Set("Access-Control-Request-Headers", "X-Arbitrary-Evil, X-Custom-Probe")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204", rec.Code)
+	}
+	allow := rec.Header().Get("Access-Control-Allow-Headers")
+	if strings.Contains(allow, "X-Arbitrary-Evil") || strings.Contains(allow, "X-Custom-Probe") {
+		t.Fatalf("reflected arbitrary Access-Control-Request-Headers: %q", allow)
+	}
+	if allow != corsAllowedHeaders {
+		t.Fatalf("Access-Control-Allow-Headers = %q, want %q", allow, corsAllowedHeaders)
+	}
+}
+
+func TestRequestEncodingMiddlewareMaxLayers(t *testing.T) {
+	handler := requestEncodingMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewReader([]byte("{}")))
+	req.Header.Set("Content-Encoding", "zstd, zstd, zstd")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("3-layer encoding status = %d, want 400", rec.Code)
 	}
 }

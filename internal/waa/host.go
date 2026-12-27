@@ -189,13 +189,13 @@ func (table *shapeTable) splitInterfaces(value json.RawMessage) (string, error) 
 type Profile struct {
 	PageURL string
 	// BaseURI 是顶层页面首个带 href 属性的 base 元素解析后的地址，没有 base 元素时为空
-	BaseURI      string
-	Locale       string
-	TimeZone     string
-	Window       map[string]any
-	Navigator    map[string]any
-	Screen       map[string]any
-	Document     map[string]any
+	BaseURI        string
+	Locale         string
+	TimeZone       string
+	Window         map[string]any
+	Navigator      map[string]any
+	Screen         map[string]any
+	Document       map[string]any
 	Globals        map[string]any
 	LocalStorage   map[string]string
 	SessionStorage map[string]string

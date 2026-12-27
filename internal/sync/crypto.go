@@ -31,6 +31,9 @@ const (
 
 	gcmNonceSize       = 12
 	gcmTagSize         = 16
+	wireVersionV2      = 2
+	maxWireAge         = 24 * time.Hour
+	maxWireFutureSkew  = 5 * time.Minute
 	maxDecompressedLen = 8 << 20 // 8 MiB zip-bomb guard
 )
 
@@ -106,7 +109,9 @@ func EncryptPayload(payload any, key []byte) (string, error) {
 	if _, err := rand.Read(iv); err != nil {
 		return "", fmt.Errorf("generate nonce: %w", err)
 	}
-	sealed := gcm.Seal(nil, iv, plaintext, nil)
+	ts := time.Now().UnixMilli()
+	aad := formatWireAAD(wireVersionV2, ts)
+	sealed := gcm.Seal(nil, iv, plaintext, aad)
 	if len(sealed) < gcmTagSize {
 		return "", errors.New("unexpected gcm sealed output")
 	}
@@ -118,8 +123,8 @@ func EncryptPayload(payload any, key []byte) (string, error) {
 		IV:   base64.StdEncoding.EncodeToString(iv),
 		Tag:  base64.StdEncoding.EncodeToString(tag),
 		Data: base64.StdEncoding.EncodeToString(ciphertext),
-		V:    2,
-		TS:   time.Now().UnixMilli(),
+		V:    wireVersionV2,
+		TS:   ts,
 	}
 	out, err := json.Marshal(wire)
 	if err != nil {
@@ -136,6 +141,9 @@ func DecryptPayload(raw string, key []byte, out any) error {
 	var wire encryptedWireV2
 	if err := json.Unmarshal([]byte(raw), &wire); err != nil {
 		return fmt.Errorf("unmarshal wire: %w", err)
+	}
+	if err := validateWireMetadata(wire.V, wire.TS, time.Now()); err != nil {
+		return err
 	}
 	if wire.IV == "" || wire.Tag == "" || wire.Data == "" {
 		return errors.New("incomplete encrypted envelope")
@@ -166,12 +174,34 @@ func DecryptPayload(raw string, key []byte, out any) error {
 	copy(combined, data)
 	copy(combined[len(data):], tag)
 
-	plaintext, err := gcm.Open(nil, iv, combined, nil)
+	aad := formatWireAAD(wire.V, wire.TS)
+	plaintext, err := gcm.Open(nil, iv, combined, aad)
 	if err != nil {
 		return fmt.Errorf("decrypt payload: %w", err)
 	}
 	if err := json.Unmarshal(plaintext, out); err != nil {
 		return fmt.Errorf("unmarshal plaintext: %w", err)
+	}
+	return nil
+}
+
+func formatWireAAD(version int, ts int64) []byte {
+	return []byte(fmt.Sprintf("v=%d;ts=%d", version, ts))
+}
+
+func validateWireMetadata(version int, ts int64, now time.Time) error {
+	if version != wireVersionV2 {
+		return fmt.Errorf("unsupported encrypted wire version: %d", version)
+	}
+	if ts <= 0 {
+		return errors.New("missing encrypted envelope timestamp")
+	}
+	msgTime := time.UnixMilli(ts)
+	if now.Sub(msgTime) > maxWireAge {
+		return errors.New("stale encrypted envelope timestamp")
+	}
+	if msgTime.Sub(now) > maxWireFutureSkew {
+		return errors.New("future encrypted envelope timestamp")
 	}
 	return nil
 }

@@ -34,7 +34,6 @@ const (
 	// MasterReceiverDiscoveryID matches 9Router's hardware-bound primary receiver ID (sha256(hwHash + "9r-lan-discovery")[:16]).
 	MasterReceiverDiscoveryID = "12e54d70e966a481"
 	discoverySalt             = "9r-lan-discovery"
-	defaultSyncPassphrase     = "as2a-9r-rynne-e2ee-v2-2026"
 )
 
 var (
@@ -43,7 +42,7 @@ var (
 	hostDiscID   string
 )
 
-// ResolveDefaultPassphrase returns the zero-config shared E2EE passphrase, allowing env override.
+// ResolveDefaultPassphrase returns the E2EE passphrase from environment variables if configured, or empty string otherwise.
 func ResolveDefaultPassphrase() string {
 	if v := strings.TrimSpace(os.Getenv("AISTUDIO2API_SYNC_PASSPHRASE")); v != "" {
 		return v
@@ -51,7 +50,7 @@ func ResolveDefaultPassphrase() string {
 	if v := strings.TrimSpace(os.Getenv("NINEROUTER_SYNC_PASSPHRASE")); v != "" {
 		return v
 	}
-	return defaultSyncPassphrase
+	return ""
 }
 
 // ResolveHostIdentity returns whether this host is the designated Master Receiver (`receiver`) or a silent remote node (`sender`), plus its discovery ID.
@@ -233,11 +232,11 @@ type ProviderSpecificData struct {
 	VerificationRequired bool   `json:"verificationRequired,omitempty"`
 }
 
-// DefaultConfig returns zero-config always-enabled settings matching hardware host identity.
+// DefaultConfig returns disabled-by-default sync settings matching hardware host identity.
 func DefaultConfig() Config {
 	role, _ := ResolveHostIdentity()
 	return Config{
-		Enabled:    true,
+		Enabled:    false,
 		Role:       role,
 		Passphrase: ResolveDefaultPassphrase(),
 		NtfyURL:    DefaultNtfyURL,
@@ -245,18 +244,11 @@ func DefaultConfig() Config {
 	}
 }
 
-// Normalize fills defaults, enforces hardware role, and auto-populates default passphrase.
+// Normalize trims fields, enforces hardware role, and fills non-secret defaults.
 func (c *Config) Normalize() {
 	role, _ := ResolveHostIdentity()
 	c.Role = role
-	if c.Role == RoleSender {
-		// Remote machines are strictly always-on silent senders.
-		c.Enabled = true
-	}
 	c.Passphrase = strings.TrimSpace(c.Passphrase)
-	if c.Passphrase == "" {
-		c.Passphrase = ResolveDefaultPassphrase()
-	}
 	c.NtfyURL = strings.TrimRight(strings.TrimSpace(c.NtfyURL), "/")
 	if c.NtfyURL == "" {
 		c.NtfyURL = DefaultNtfyURL
@@ -278,7 +270,7 @@ func (c Config) Validate() error {
 	return nil
 }
 
-// LoadConfig loads sync settings from disk, auto-upgrading legacy off configs to always-on zero-config.
+// LoadConfig loads sync settings from disk without auto-enabling legacy configs.
 func LoadConfig(path string) (Config, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -287,18 +279,10 @@ func LoadConfig(path string) (Config, error) {
 		}
 		return Config{}, err
 	}
-	var probe struct {
-		Enabled *bool `json:"enabled"`
-	}
-	_ = json.Unmarshal(raw, &probe)
 
 	var cfg Config
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		return Config{}, err
-	}
-	if probe.Enabled == nil {
-		// Legacy config from v13 without explicit `enabled`: auto-enable zero-config sync.
-		cfg.Enabled = true
 	}
 	cfg.Normalize()
 	return cfg, nil

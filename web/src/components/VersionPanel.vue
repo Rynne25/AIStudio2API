@@ -31,12 +31,39 @@ const error = ref('')
 const progress = ref<UpdateProgress | null>(null)
 
 const latest = computed(() => props.status?.latest ?? '')
-// notes 是 GitHub 渲染好的更新说明 HTML，其中的链接在新窗口打开
+// notes 是 GitHub 渲染好的更新说明 HTML，其中的链接在新窗口打开，并清洗潜在不安全标签与脚本
+function normalizeUrlScheme(raw: string): string {
+  let out = ''
+  for (let i = 0; i < raw.length; i++) {
+    if (raw.charCodeAt(i) > 0x20) out += raw[i]
+  }
+  return out
+}
+
+const unsafeScheme = /^(javascript|vbscript|data):/i
+const urlAttrs = new Set(['href', 'src', 'xlink:href', 'action', 'formaction'])
 const notes = computed(() => {
   const document = new DOMParser().parseFromString(props.status?.notes ?? '', 'text/html')
+  for (const unsafe of document.querySelectorAll(
+    'script, iframe, object, embed, form, base, meta, link',
+  )) {
+    unsafe.remove()
+  }
+  for (const el of document.querySelectorAll('*')) {
+    for (const attr of Array.from(el.attributes)) {
+      const name = attr.name.toLowerCase()
+      if (name.startsWith('on') || name === 'srcdoc') {
+        el.removeAttribute(attr.name)
+        continue
+      }
+      if (urlAttrs.has(name) && unsafeScheme.test(normalizeUrlScheme(attr.value))) {
+        el.removeAttribute(attr.name)
+      }
+    }
+  }
   for (const link of document.querySelectorAll('a')) {
     link.target = '_blank'
-    link.rel = 'noreferrer'
+    link.rel = 'noreferrer noopener'
   }
   return document.body.innerHTML
 })

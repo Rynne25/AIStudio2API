@@ -120,3 +120,30 @@ func TestLinkedContentsDeduplicatesRepeatedCallIDs(t *testing.T) {
 		t.Fatalf("expected results paired (%q,%q), got (%q,%q)", call1, call2, res1, res2)
 	}
 }
+
+// TestEncodeFunctionDeclarationHandlesDegenerateTypeSchemas verifies empty/null/non-string type schemas encode without 400 errors.
+func TestEncodeFunctionDeclarationHandlesDegenerateTypeSchemas(t *testing.T) {
+	decl := FunctionDeclaration{
+		Name:        "compact_test_tool",
+		Description: "test schema sanitization",
+		Parameters: []byte(`{
+			"type": "object",
+			"properties": {
+				"empty_arr": {"type": []},
+				"null_only_arr": {"type": ["null"]},
+				"null_str": {"type": "null"},
+				"empty_str": {"type": ""},
+				"union_variant": {"anyOf": [{"type": ["null"]}, {"type": ["string", "null"]}]},
+				"numeric_type": {"type": 123}
+			},
+			"required": ["empty_arr"]
+		}`),
+	}
+	wire, err := encodeFunctionDeclaration(decl)
+	if err != nil {
+		t.Fatalf("encodeFunctionDeclaration failed on degenerate schema.type: %v", err)
+	}
+	if len(wire) < 3 {
+		t.Fatalf("expected encoded declaration wire length >= 3, got %d", len(wire))
+	}
+}

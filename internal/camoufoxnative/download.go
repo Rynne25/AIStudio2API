@@ -266,6 +266,7 @@ type installSpec struct {
 	checksum        string
 	checksumURL     string
 	requireChecksum bool
+	allowUnverified bool
 	proxy           string
 	isZip           bool
 	builtinExact    bool
@@ -335,8 +336,13 @@ func installCamoufoxSpec(ctx context.Context, spec installSpec) (string, error) 
 			os.Remove(archivePath)
 		}
 		return "", fmt.Errorf("校验 Camoufox 压缩包: 缺少 %s 校验值", target)
+	case spec.allowUnverified:
+		slog.Warn("该 Camoufox Release 未提供校验文件，已显式允许跳过 SHA-256 校验", "version", spec.version, "asset", spec.assetName)
 	default:
-		slog.Warn("该 Camoufox Release 未提供校验文件，跳过 SHA-256 校验照常使用", "version", spec.version, "asset", spec.assetName)
+		if ctx.Err() == nil {
+			os.Remove(archivePath)
+		}
+		return "", fmt.Errorf("校验 Camoufox 压缩包: 缺少 %s 校验文件或校验值，拒绝未校验下载", spec.assetName)
 	}
 	staging, err := os.MkdirTemp(parentDir, ".camoufox-stage-*")
 	if err != nil {

@@ -330,9 +330,20 @@ func TestCamoufoxVersionsAndCustomDownload(t *testing.T) {
 		t.Fatalf("159 old installed at %q, expected camoufox-versions dir", got159)
 	}
 
-	// 下载无校验文件的 158 .zip 版本（不拒绝，写入独立目录）
+	// 默认禁止无校验文件的 158 .zip 版本下载（fail closed），显式允许后可写入独立目录
+	ConfigureSource("", ver158)
+	if _, err := FindExecutable(context.Background(), ""); err == nil || !strings.Contains(err.Error(), "校验 Camoufox 压缩包") {
+		t.Fatalf("missing checksum should fail closed, got: %v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(work, "runtime", camoufoxVersionsDirName, asset158+".part")); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("missing checksum left .part file: %v", statErr)
+	}
+
+	allowUnverifiedCustomDownloads = true
+	t.Cleanup(func() { allowUnverifiedCustomDownloads = false })
 	ConfigureSource("", ver158)
 	got158, err := FindExecutable(context.Background(), "")
+	allowUnverifiedCustomDownloads = false
 	if err != nil {
 		t.Fatal(err)
 	}

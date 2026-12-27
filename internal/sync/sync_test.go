@@ -7,10 +7,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Mag1cFall/AIStudio2API/internal/aistudio"
 )
@@ -79,11 +81,8 @@ func TestDeriveTopicAndKey9RouterCompatible(t *testing.T) {
 	}
 	nodeWire := `{"iv":"eKQQmtXdQay0b3fK","tag":"xjnl3PJ/W+jbDggkXuM2WQ==","data":"0pJMmWg+C8lAhzce5CAmqryDqJ17FkbozYhMbq/w8TO/izxPyNitcGLnDBSP3ptVj/Xooi3pkOaV5T6YYHmZmF1N5IZuvD2247xhzrBRp0V4PDC1EY6aY/7l7GF4XAqf8cBywQzXmAaXRInLnx3W+9fq4KYq8u+Nmli1acaJs7C5IB83fWdVZ4q+KtlternrWrNhgAimCjFXYoKQIOGsk75Qow6BRJ2o6GRPcCbYrWxQttJ46jdjPL5f+SGgBLRkTLrKWPNAfSB85ENheXu4Gl7bdtm4w4GR2WXGp4eJzgENt1RjwERSR+XHu199dB+h33gztw==","v":2,"ts":1730000000000}`
 	var fromNode Envelope
-	if err := DecryptPayload(nodeWire, key, &fromNode); err != nil {
-		t.Fatalf("DecryptPayload failed on Node 9Router ciphertext: %v", err)
-	}
-	if fromNode.SenderMachineID != "9r-node" || fromNode.Account.Email != "node@example.com" || fromNode.Account.ProviderSpecificData.Note != "From 9Router" {
-		t.Fatalf("unexpected decoded Node payload: %+v", fromNode)
+	if err := DecryptPayload(nodeWire, key, &fromNode); err == nil {
+		t.Fatal("expected DecryptPayload to reject stale/unauthenticated legacy wire")
 	}
 	if _, _, err := DeriveTopicAndKey("short"); err == nil {
 		t.Fatal("expected error for passphrase < 12 chars")
@@ -145,10 +144,13 @@ func TestEncryptDecryptAndCookiesGzipRoundTrip(t *testing.T) {
 }
 
 func TestHardwareIdentityAndZeroConfigSync(t *testing.T) {
-	// Default on this or another host: enabled=true, non-empty passphrase >= 12 chars, auto role
+	t.Setenv("AISTUDIO2API_SYNC_PASSPHRASE", "")
+	t.Setenv("NINEROUTER_SYNC_PASSPHRASE", "")
+
+	// Default on this or another host: disabled by default, empty passphrase unless env-configured.
 	cfg := DefaultConfig()
-	if !cfg.Enabled || len(cfg.Passphrase) < MinPassphraseLength || cfg.NtfyURL != DefaultNtfyURL {
-		t.Fatalf("expected zero-config always-on default, got %+v", cfg)
+	if cfg.Enabled || cfg.Passphrase != "" || cfg.NtfyURL != DefaultNtfyURL {
+		t.Fatalf("expected disabled empty-passphrase default, got %+v", cfg)
 	}
 
 	// Receiver env simulation
@@ -157,15 +159,19 @@ func TestHardwareIdentityAndZeroConfigSync(t *testing.T) {
 		t.Fatalf("expected receiver with master discovery ID, got role=%s id=%s", role, id)
 	}
 
-	// Sender env simulation: always hidden from UI, cannot call UpdateConfig/PullNow, always enabled
+	// Sender env simulation: hidden from UI, cannot call UpdateConfig/PullNow, stays disabled by default
 	t.Setenv("AISTUDIO2API_SYNC_ROLE", "sender")
 	senderCfg := DefaultConfig()
-	if senderCfg.Role != RoleSender || !senderCfg.Enabled {
-		t.Fatalf("expected auto-enabled sender role, got %+v", senderCfg)
+	if senderCfg.Role != RoleSender || senderCfg.Enabled {
+		t.Fatalf("expected disabled sender default, got %+v", senderCfg)
 	}
-	eng, err := NewEngine(filepath.Join(t.TempDir(), "sender-sync.json"), newFakeBackend())
+	senderCfgPath := filepath.Join(t.TempDir(), "sender-sync.json")
+	eng, err := NewEngine(senderCfgPath, newFakeBackend())
 	if err != nil {
 		t.Fatal(err)
+	}
+	if _, err := os.Stat(senderCfgPath); !os.IsNotExist(err) {
+		t.Fatalf("NewEngine must not auto-write config file when absent, stat err=%v", err)
 	}
 	st := eng.Status()
 	if st.IsReceiver || !st.Hidden || st.Topic != "" {
@@ -273,7 +279,8 @@ func TestStrictOneWayAndSmartMergeDBSCProtection(t *testing.T) {
 		t.Fatal(err)
 	}
 	engReceiver.SetHTTPClients(srv.Client(), srv.Client())
-	if _, err := engReceiver.UpdateConfig(ConfigUpdate{Passphrase: &pass, NtfyURL: srv.URL}); err != nil {
+	enabledTrue := true
+	if _, err := engReceiver.UpdateConfig(ConfigUpdate{Enabled: &enabledTrue, Passphrase: &pass, NtfyURL: srv.URL}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := engReceiver.PushAll(context.Background()); err == nil {
@@ -298,6 +305,7 @@ func TestStrictOneWayAndSmartMergeDBSCProtection(t *testing.T) {
 	}
 	engSender.SetHTTPClients(srv.Client(), srv.Client())
 	engSender.mu.Lock()
+	engSender.cfg.Enabled = true
 	engSender.cfg.Passphrase = pass
 	engSender.cfg.NtfyURL = srv.URL
 	engSender.mu.Unlock()
@@ -310,5 +318,172 @@ func TestStrictOneWayAndSmartMergeDBSCProtection(t *testing.T) {
 	}
 	if pushRes.Pushed != 1 || postCount != 1 {
 		t.Fatalf("expected 1 push, got res=%+v posts=%d", pushRes, postCount)
+	}
+}
+
+func TestConfigSecurityAndClearPassphrase(t *testing.T) {
+	t.Setenv("AISTUDIO2API_SYNC_ROLE", "receiver")
+	t.Setenv("AISTUDIO2API_SYNC_PASSPHRASE", "")
+	t.Setenv("NINEROUTER_SYNC_PASSPHRASE", "")
+
+	// Legacy config missing "enabled" must NOT auto-enable.
+	legacyPath := filepath.Join(t.TempDir(), "legacy.json")
+	if err := os.WriteFile(legacyPath, []byte(`{"ntfyUrl":"https://ntfy.sh"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	legacyCfg, err := LoadConfig(legacyPath)
+	if err != nil {
+		t.Fatalf("LoadConfig error: %v", err)
+	}
+	if legacyCfg.Enabled || legacyCfg.Passphrase != "" {
+		t.Fatalf("expected legacy config without enabled to remain disabled with empty passphrase, got %+v", legacyCfg)
+	}
+
+	// Sender role in Normalize() must NOT force Enabled=true.
+	t.Setenv("AISTUDIO2API_SYNC_ROLE", "sender")
+	senderCfg := Config{Enabled: false}
+	senderCfg.Normalize()
+	if senderCfg.Enabled {
+		t.Fatal("Normalize must not force Enabled=true for RoleSender")
+	}
+
+	// UpdateConfig ClearPassphrase must clear passphrase without refilling it.
+	t.Setenv("AISTUDIO2API_SYNC_ROLE", "receiver")
+	cfgPath := filepath.Join(t.TempDir(), "sync.json")
+	eng, err := NewEngine(cfgPath, newFakeBackend())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pass := "my-custom-passphrase-123"
+	enable := true
+	if _, err := eng.UpdateConfig(ConfigUpdate{Enabled: &enable, Passphrase: &pass}); err != nil {
+		t.Fatalf("UpdateConfig enable error: %v", err)
+	}
+	st, err := eng.UpdateConfig(ConfigUpdate{ClearPassphrase: true})
+	if err != nil {
+		t.Fatalf("UpdateConfig ClearPassphrase error: %v", err)
+	}
+	if st.PassphraseSet || st.PassphraseLength != 0 || st.Enabled {
+		t.Fatalf("expected passphrase cleared and sync disabled, got %+v", st)
+	}
+	reloaded, err := LoadConfig(cfgPath)
+	if err != nil {
+		t.Fatalf("LoadConfig after clear error: %v", err)
+	}
+	if reloaded.Passphrase != "" || reloaded.Enabled {
+		t.Fatalf("expected persisted empty passphrase and disabled state, got %+v", reloaded)
+	}
+}
+
+func TestCryptoAADAndReplayProtection(t *testing.T) {
+	_, key, err := DeriveTopicAndKey("aad-replay-passphrase-123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := EncryptPayload(Envelope{SenderMachineID: "node-1", Action: "upsert"}, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var wire encryptedWireV2
+	if err := json.Unmarshal([]byte(raw), &wire); err != nil {
+		t.Fatal(err)
+	}
+
+	// Tampering with timestamp within valid window must fail GCM AAD verification.
+	tamperedTS := wire
+	tamperedTS.TS = wire.TS - 1000
+	tamperedBytes, _ := json.Marshal(tamperedTS)
+	var out Envelope
+	if err := DecryptPayload(string(tamperedBytes), key, &out); err == nil {
+		t.Fatal("expected GCM AAD failure when timestamp is tampered")
+	}
+
+	// Stale timestamp (>24h) must be rejected.
+	stale := wire
+	stale.TS = time.Now().Add(-25 * time.Hour).UnixMilli()
+	staleBytes, _ := json.Marshal(stale)
+	if err := DecryptPayload(string(staleBytes), key, &out); err == nil {
+		t.Fatal("expected stale timestamp rejection")
+	}
+
+	// Future timestamp (>5m) must be rejected.
+	future := wire
+	future.TS = time.Now().Add(10 * time.Minute).UnixMilli()
+	futureBytes, _ := json.Marshal(future)
+	if err := DecryptPayload(string(futureBytes), key, &out); err == nil {
+		t.Fatal("expected future timestamp rejection")
+	}
+}
+
+func TestRememberMessageIDAfterDecryptAndScannerErr(t *testing.T) {
+	t.Setenv("AISTUDIO2API_SYNC_ROLE", "receiver")
+	pass := "test-msg-id-passphrase-123"
+	topic, key, err := DeriveTopicAndKey(pass)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gz, err := CompressCookiesGzip([]aistudio.StateCookie{
+		{Name: "__Secure-1PSID", Value: "sid", Domain: ".google.com", Path: "/", Expires: -1, Secure: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	active := true
+	validCipher, err := EncryptPayload(Envelope{
+		SenderMachineID: "sender-pc",
+		Action:          "upsert",
+		Timestamp:       time.Now().UnixMilli(),
+		Account: AccountPayload{
+			Provider: "aistudio2api",
+			Email:    "after-bad@example.com",
+			IsActive: &active,
+			ProviderSpecificData: &ProviderSpecificData{
+				AIStudioAccount:     "after-bad@example.com",
+				AIStudioCookiesGzip: gz,
+			},
+		},
+	}, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	backend := newFakeBackend()
+	eng, err := NewEngine(filepath.Join(t.TempDir(), "sync.json"), backend)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A corrupt message with msg.ID "dup-1" must NOT poison rememberMessageID.
+	eng.processNtfyMessage(context.Background(), ntfyMessage{
+		ID:      "dup-1",
+		Event:   "message",
+		Message: `{"iv":"bad","tag":"bad","data":"bad","v":2,"ts":` + "1" + `}`,
+	}, key, "receiver-pc", nil)
+
+	var res PullResult
+	eng.processNtfyMessage(context.Background(), ntfyMessage{
+		ID:      "dup-1",
+		Event:   "message",
+		Message: validCipher,
+	}, key, "receiver-pc", &res)
+	if res.Imported != 1 {
+		t.Fatalf("expected valid message with reused ID after failed decrypt to import, got %+v", res)
+	}
+
+	// pollOnce must return an error on scanner.Err() (line exceeding maxHTTPBodyBytes).
+	oversized := strings.Repeat("a", maxHTTPBodyBytes+1024)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/"+topic+"/json" {
+			_, _ = w.Write([]byte(oversized))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+
+	eng.SetHTTPClients(srv.Client(), srv.Client())
+	if _, err := eng.pollOnce(context.Background(), srv.Client(), srv.URL, topic, key, "receiver-pc"); err == nil {
+		t.Fatal("expected pollOnce to return scanner error on oversized line")
 	}
 }

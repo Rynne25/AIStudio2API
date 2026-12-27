@@ -37,6 +37,9 @@ const (
 // camoufoxReleasesAPIURL 是读取可用 Camoufox Release 列表的 GitHub API 地址，供测试替换
 var camoufoxReleasesAPIURL = camoufoxDefaultReleasesAPIURL
 
+// allowUnverifiedCustomDownloads 仅供测试显式放行无校验文件的自定义版本下载
+var allowUnverifiedCustomDownloads bool
+
 // CamoufoxCapabilities 描述一个 Camoufox 构建具备的本产品自建改动能力
 type CamoufoxCapabilities struct {
 	SharedBrowser       bool `json:"shared_browser"`
@@ -1045,15 +1048,16 @@ func installCamoufoxVersion(ctx context.Context, executableName string, proxy st
 		address = fmt.Sprintf("%s/%s/%s", camoufoxDownloadBaseURL, matched.TagName, asset.Name)
 	}
 	spec := installSpec{
-		version:        version,
-		executableName: executableName,
-		root:           root,
-		assetName:      asset.Name,
-		address:        address,
-		proxy:          proxy,
-		isZip:          strings.HasSuffix(strings.ToLower(asset.Name), ".zip"),
+		version:         version,
+		executableName:  executableName,
+		root:            root,
+		assetName:       asset.Name,
+		address:         address,
+		proxy:           proxy,
+		isZip:           strings.HasSuffix(strings.ToLower(asset.Name), ".zip"),
+		allowUnverified: allowUnverifiedCustomDownloads,
 	}
-	// 内置版本优先使用代码内置校验值；其他版本使用 Release 自带校验文件，没有时记录提示并照常使用
+	// 内置版本优先使用代码内置校验值；其他版本使用 Release 自带校验文件，缺失时默认 fail closed
 	if version == camoufoxRelease && camoufoxAssetChecksums[target] != "" {
 		spec.checksum = camoufoxAssetChecksums[target]
 		spec.requireChecksum = true

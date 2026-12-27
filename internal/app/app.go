@@ -364,8 +364,11 @@ func runServer(ctx context.Context, cfg config.Config, manager *runtimeManager, 
 		manager.requests.log("service", "WARN", "初始化 Antigravity MITM 控制器失败", "error", agErr)
 	}
 	var agAdmin api.AntigravityAdmin
+	var tsPublic api.PublicTokenSaver
 	if agCtrl != nil {
 		agAdmin = agCtrl
+		tsPublic = agCtrl
+		manager.antigravity = agCtrl
 	}
 	syncCtrl, syncErr := newSyncController(manager)
 	if syncErr != nil {
@@ -385,8 +388,9 @@ func runServer(ctx context.Context, cfg config.Config, manager *runtimeManager, 
 		ResponseModes: manager.responseModes, WaitLaunch: manager.WaitLaunch,
 		SearchSettings: manager.searchSettings, FileSharing: manager.fileSharing, EgressProxy: manager.egressProxy, States: manager.states,
 		PickPath: manager.pickPath, VoicesDir: filepath.Join("runtime", "voices"),
-		Antigravity: agAdmin,
-		Sync:        syncAdmin,
+		Antigravity:      agAdmin,
+		TokenSaverPublic: tsPublic,
+		Sync:             syncAdmin,
 	})
 	if agCtrl != nil {
 		agCtrl.setInternalHandler(internalHandler)

@@ -261,6 +261,7 @@ func Reclaim(ctx context.Context, db *sql.DB) error {
 	if err != nil {
 		return fmt.Errorf("交还空闲页: %w", err)
 	}
+	defer rows.Close()
 	for rows.Next() {
 	}
 	if err := rows.Err(); err != nil {

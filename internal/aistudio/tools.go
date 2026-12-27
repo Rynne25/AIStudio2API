@@ -527,19 +527,55 @@ func toolSchemaShape(value any) map[string]any {
 			result["enum"] = values
 		}
 	}
-	if typeName, ok := result["type"].(string); ok && strings.EqualFold(typeName, "null") {
-		result["type"], result["nullable"] = "string", true
-		result["description"] = "The value must be JSON null"
-	}
-	if types, ok := result["type"].([]any); ok && len(types) > 0 {
-		nullOnly := true
-		for _, name := range types {
-			nullOnly = nullOnly && strings.EqualFold(fmt.Sprint(name), "null")
-		}
-		if nullOnly {
+	if typeName, ok := result["type"].(string); ok {
+		if strings.EqualFold(typeName, "null") {
 			result["type"], result["nullable"] = "string", true
 			result["description"] = "The value must be JSON null"
+		} else if strings.TrimSpace(typeName) == "" {
+			delete(result, "type")
 		}
+	} else if types, ok := result["type"].([]any); ok {
+		if len(types) == 0 {
+			delete(result, "type")
+		} else {
+			nonNull := make([]string, 0, len(types))
+			nullable := false
+			for _, item := range types {
+				name, _ := item.(string)
+				if strings.EqualFold(name, "null") {
+					nullable = true
+					continue
+				}
+				if strings.TrimSpace(name) != "" {
+					nonNull = append(nonNull, name)
+				}
+			}
+			switch {
+			case len(nonNull) == 0:
+				delete(result, "type")
+				if nullable {
+					result["type"], result["nullable"] = "string", true
+					result["description"] = "The value must be JSON null"
+				}
+			case len(nonNull) == 1:
+				result["type"] = nonNull[0]
+				if nullable {
+					result["nullable"] = true
+				}
+			default:
+				delete(result, "type")
+				variants := make([]any, 0, len(nonNull))
+				for _, name := range nonNull {
+					variants = append(variants, map[string]any{"type": name})
+				}
+				result["anyOf"] = variants
+				if nullable {
+					result["nullable"] = true
+				}
+			}
+		}
+	} else if _, exists := result["type"]; exists {
+		delete(result, "type")
 	}
 	if constant, exists := object["const"]; exists && constant == nil {
 		result["type"], result["nullable"] = "string", true

@@ -72,11 +72,21 @@ func (p *Pipeline) ApplyGemini(body []byte, opts ApplyOptions) (out []byte, ev E
 		}
 	}()
 
-	start := time.Now()
 	var doc map[string]any
 	if unmarshalErr := json.Unmarshal(body, &doc); unmarshalErr != nil || doc == nil {
 		return body, Event{}, nil
 	}
+	var ok bool
+	out, ev, ok = runGeminiDoc(body, doc, cfg, opts)
+	if !ok {
+		return body, Event{}, nil
+	}
+	p.telemetry.record(ev, cfg.EventsPath)
+	return out, ev, nil
+}
+
+func runGeminiDoc(body []byte, doc map[string]any, cfg Config, opts ApplyOptions) ([]byte, Event, bool) {
+	start := time.Now()
 	contents, hasContents := geminiContents(doc)
 	tokensBefore := estTokens(len(body))
 	skipReason := ""
@@ -90,7 +100,7 @@ func (p *Pipeline) ApplyGemini(body []byte, opts ApplyOptions) (out []byte, ev E
 	var layers []string
 	compactTriggered := false
 	var compactStats CompactStats
-	var rtkStats LayerStats
+	var rtkStats, jsonPruneStats, toonStats LayerStats
 	var schemaStats ToolSchemaStats
 	var dedupStats DedupStats
 	var ponytailStats PonytailStats
@@ -112,13 +122,23 @@ func (p *Pipeline) ApplyGemini(body []byte, opts ApplyOptions) (out []byte, ev E
 		}
 	}
 
-	// Share collected tool text refs across RTK and DEDUP (neither mutates turn["parts"] slices).
+	// 2. JSON_PRUNE (runs on functionResponse objects + JSON strings before TOON)
+	if hasContents && cfg.JSONPruneEnabled {
+		var changed bool
+		jsonPruneStats, changed = applyJSONPrune(contents, cfg)
+		if changed {
+			mutated = true
+			layers = append(layers, "JSON_PRUNE")
+		}
+	}
+
+	// Share collected tool text refs across RTK, TOON, and DEDUP.
 	var toolRefs []toolTextRef
-	if hasContents && (cfg.RTKEnabled || cfg.ToolDedupEnabled) {
+	if hasContents && (cfg.RTKEnabled || cfg.ToonEnabled || cfg.ToolDedupEnabled) {
 		toolRefs = collectToolTextRefs(contents)
 	}
 
-	// 2. RTK (runs even on short calls)
+	// 3. RTK (runs even on short calls)
 	if hasContents && cfg.RTKEnabled {
 		var changed bool
 		rtkStats, changed = applyRTKRefs(toolRefs)
@@ -128,7 +148,17 @@ func (p *Pipeline) ApplyGemini(body []byte, opts ApplyOptions) (out []byte, ev E
 		}
 	}
 
-	// 3. TOOL_SCHEMA (runs even on short calls)
+	// 4. TOON (encodes uniform JSON object arrays into tabular format)
+	if hasContents && cfg.ToonEnabled {
+		var changed bool
+		toonStats, changed = applyTOONRefs(toolRefs)
+		if changed {
+			mutated = true
+			layers = append(layers, "TOON")
+		}
+	}
+
+	// 5. TOOL_SCHEMA (runs even on short calls)
 	if cfg.ToolSchemaCompactEnabled {
 		var changed bool
 		schemaStats, changed = applyToolSchemaCompact(doc)
@@ -138,7 +168,7 @@ func (p *Pipeline) ApplyGemini(body []byte, opts ApplyOptions) (out []byte, ev E
 		}
 	}
 
-	// 4. DEDUP
+	// 6. DEDUP
 	if hasContents && cfg.ToolDedupEnabled {
 		var changed bool
 		fileDedup := cfg.CompactEnabled || cfg.ToolDedupEnabled
@@ -151,7 +181,7 @@ func (p *Pipeline) ApplyGemini(body []byte, opts ApplyOptions) (out []byte, ev E
 		dedupStats.Mode = cfg.ToolDedupMode
 	}
 
-	// 5. PONYTAIL (suppressed on agCompact and media payloads)
+	// 7. PONYTAIL (suppressed on agCompact and media payloads)
 	if gateFull && !agCompact && cfg.PonytailEnabled && cfg.PonytailLevel != "" && !bodyHasMedia(doc) {
 		if applyPonytail(doc, cfg.PonytailLevel) {
 			mutated = true
@@ -168,22 +198,22 @@ func (p *Pipeline) ApplyGemini(body []byte, opts ApplyOptions) (out []byte, ev E
 		}
 	}
 
-	out = body
+	out := body
 	if mutated {
 		encoded, marshalErr := marshalNoEscape(doc)
 		if marshalErr != nil {
-			return body, Event{}, nil
+			return nil, Event{}, false
 		}
 		out = encoded
 	}
 
 	bytesAfter := len(out)
-	bytesSaved := compactStats.BytesSaved + rtkStats.BytesSaved + schemaStats.BytesSaved + dedupStats.BytesSaved
+	bytesSaved := compactStats.BytesSaved + jsonPruneStats.BytesSaved + rtkStats.BytesSaved + toonStats.BytesSaved + schemaStats.BytesSaved + dedupStats.BytesSaved
 	bytesBefore := max(bytesAfter+bytesSaved, len(body))
 	if schemaStats.BytesBefore > bytesBefore {
 		bytesBefore = schemaStats.BytesBefore
 	}
-	tokensSaved := compactStats.TokensSaved + rtkStats.TokensSaved + schemaStats.TokensSaved + dedupStats.TokensSaved
+	tokensSaved := compactStats.TokensSaved + jsonPruneStats.TokensSaved + rtkStats.TokensSaved + toonStats.TokensSaved + schemaStats.TokensSaved + dedupStats.TokensSaved
 	tokensAfter := estTokens(bytesAfter)
 	tokensBeforeEst := max(tokensBefore, tokensAfter+tokensSaved)
 	savedPct := 0.0
@@ -191,7 +221,7 @@ func (p *Pipeline) ApplyGemini(body []byte, opts ApplyOptions) (out []byte, ev E
 		savedPct = math.Round(float64(tokensSaved)/float64(tokensBeforeEst)*1000) / 10
 	}
 
-	ev = Event{
+	ev := Event{
 		EventID:         newEventID(),
 		Provider:        opts.Provider,
 		Model:           opts.Model,
@@ -208,11 +238,12 @@ func (p *Pipeline) ApplyGemini(body []byte, opts ApplyOptions) (out []byte, ev E
 		Layers:          layers,
 		Compact:         compactStats,
 		RTK:             rtkStats,
+		JSONPrune:       jsonPruneStats,
+		Toon:            toonStats,
 		ToolSchema:      schemaStats,
 		Dedup:           dedupStats,
 		Ponytail:        ponytailStats,
 		Timestamp:       time.Now().UTC().Format(time.RFC3339),
 	}
-	p.telemetry.record(ev, cfg.EventsPath)
-	return out, ev, nil
+	return out, ev, true
 }

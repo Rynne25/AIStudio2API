@@ -348,7 +348,10 @@ func (s *server) compactResponses(ctx context.Context, request responsesRequest,
 			return nil, nil, nil, nil, err
 		}
 	}
-	payload, _ := json.Marshal(compactionPayload{Version: 1, Summary: summary, Items: work[cut:]})
+	payload, err := json.Marshal(compactionPayload{Version: 1, Summary: summary, Items: work[cut:]})
+	if err != nil {
+		return nil, nil, nil, nil, fmt.Errorf("marshal compaction payload: %w", err)
+	}
 	item := map[string]any{"id": "cmp_" + id, "type": "compaction", "encrypted_content": string(payload)}
 	compacted := slices.Concat(window.before, work[:cut])
 	instructions := slices.DeleteFunc(slices.Clone(compacted), func(item json.RawMessage) bool { return !instructionItem(item) })

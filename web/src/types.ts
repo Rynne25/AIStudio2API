@@ -833,6 +833,8 @@ export interface AntigravityMITMConfig {
   bypassMode: boolean
   hideNativeModels: boolean
   insecureUpstream: boolean
+  overrideIdeVersion: boolean
+  holdOnRestartMs: number
 }
 
 export interface AntigravityGatewayStats {
@@ -867,6 +869,8 @@ export interface AntigravityHostsStatus {
 export interface TokenSaverConfig {
   enabled: boolean
   rtkEnabled: boolean
+  jsonPruneEnabled: boolean
+  toonEnabled: boolean
   toolSchemaCompactEnabled: boolean
   compactEnabled: boolean
   toolDedupEnabled: boolean
@@ -963,12 +967,19 @@ export interface AntigravityModelsSnapshot {
   aliasCount: number
 }
 
+export interface AntigravityAuthBypassLayers {
+  googleAccounts: boolean
+  stateDb: boolean
+  keyring: boolean
+}
+
 export interface AntigravityAuthBypassStatus {
   bypassed: boolean
   tokenPath: string
   email?: string
   method?: string
   userScoped: boolean
+  layers?: AntigravityAuthBypassLayers
 }
 
 export interface AntigravityStatus {
@@ -976,10 +987,115 @@ export interface AntigravityStatus {
   gateway: AntigravityGatewayStats
   caExists: boolean
   tokenSaver: TokenSaverConfig
+  tokenSaverPublicApi?: boolean
   stats: TokenSaverStats
   events: TokenSaverEvent[]
   authBypass?: AntigravityAuthBypassStatus
   system?: AntigravitySystemStatus
+}
+
+export interface MitmDoctorCheck {
+  id: string
+  label: string
+  status: 'ok' | 'warn' | 'error'
+  detail: string
+  latencyMs?: number
+  autoFixable: boolean
+}
+
+export interface MitmDoctorReport {
+  ok: boolean
+  checkedAt: string
+  checks: MitmDoctorCheck[]
+  summary: {
+    ok: number
+    warn: number
+    error: number
+  }
+}
+
+export interface TokenSaverPreset {
+  id: string
+  name: string
+  badge: string
+  description: string
+  config: TokenSaverConfig
+}
+
+export interface TokenSaverLayerStats {
+  hits: number
+  tokensSaved: number
+  bytesSaved: number
+}
+
+export interface PonytailStats {
+  active: boolean
+  level?: string
+}
+
+export interface TokenSaverSimulateRequest {
+  body: unknown
+  config?: TokenSaverConfig
+  format?: 'gemini' | 'openai' | 'responses' | 'anthropic'
+  model?: string
+}
+
+export interface TokenSaverSimulateResult {
+  bytesBefore: number
+  bytesAfter: number
+  bytesSaved: number
+  tokensBeforeEst: number
+  tokensAfterEst: number
+  tokensSaved: number
+  savedPct: number
+  compressMs: number
+  shortSkipReason?: string
+  layers: string[]
+  compact: TokenSaverLayerStats
+  rtk: TokenSaverLayerStats
+  jsonPrune: TokenSaverLayerStats
+  toon: TokenSaverLayerStats
+  toolSchema: TokenSaverLayerStats
+  dedup: TokenSaverLayerStats
+  ponytail: PonytailStats
+  preview?: string
+}
+
+export interface WatchdogIssue {
+  severity: 'warning' | 'critical'
+  layer: 'logs' | 'requests' | 'accounts' | 'runtime'
+  title: string
+  rootCause: string
+  evidence: string[]
+  suggestedFix: string
+  route: string
+}
+
+export interface WatchdogMetrics {
+  logErrors: number
+  logWarnings: number
+  recentRequests: number
+  errorRatePct: number
+  rateLimitedCount: number
+  failedCount: number
+  p95LatencyMs: number
+  enabledAccounts: number
+  coolingAccounts: number
+  errorAccounts: number
+  expiredAccounts: number
+  mitmRunning: boolean
+  serviceRunning: boolean
+  camoufoxReady: boolean
+}
+
+export interface WatchdogReport {
+  severity: 'ok' | 'warning' | 'critical'
+  title: string
+  summary: string
+  issues: WatchdogIssue[]
+  metrics: WatchdogMetrics
+  generatedAt: string
+  cached: boolean
 }
 
 export type RemoteSyncRole = 'off' | 'receiver' | 'sender'

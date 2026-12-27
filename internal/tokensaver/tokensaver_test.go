@@ -375,9 +375,9 @@ func TestToolSchemaCompactAndUTCPHint(t *testing.T) {
 	cfg.PonytailEnabled = false
 	p := NewPipeline(cfg)
 
-	longUTCPDesc := "UTCP tool " + strings.Repeat("desc ", 110)   // > 480 chars
-	longNormalDesc := "Normal " + strings.Repeat("desc ", 80)    // > 240 chars
-	longParamDesc := "Param " + strings.Repeat("detail ", 40)    // > 120 chars
+	longUTCPDesc := "UTCP tool " + strings.Repeat("desc ", 110) // > 480 chars
+	longNormalDesc := "Normal " + strings.Repeat("desc ", 80)   // > 240 chars
+	longParamDesc := "Param " + strings.Repeat("detail ", 40)   // > 120 chars
 	body := makeWrappedBody(map[string]any{
 		"request": map[string]any{
 			"contents": []any{map[string]any{"role": "user", "parts": []any{map[string]any{"text": "use tools"}}}},
@@ -532,6 +532,51 @@ func TestDedupModesAndFileReadCorrelation(t *testing.T) {
 		}
 		if !strings.Contains(string(out), "[aistudio2api-dedup: near-duplicate") {
 			t.Fatalf("expected near-duplicate marker")
+		}
+	})
+
+	t.Run("file-read-anchor-invalidated-by-intervening-edit", func(t *testing.T) {
+		var lines []string
+		for i := range 60 {
+			lines = append(lines, fmt.Sprintf("func line_%d() int { return %d }", i, i))
+		}
+		preEdit := strings.Join(lines, "\n")
+		editedLines := append([]string(nil), lines...)
+		editedLines[30] = "func line_30() int { return 999999 } // edited"
+		postEdit := strings.Join(editedLines, "\n")
+
+		cfg := testConfig(t)
+		cfg.ToolDedupMode = DedupCacheSafe
+		cfg.RTKEnabled = false
+		cfg.PonytailEnabled = false
+		p := NewPipeline(cfg)
+
+		body := makeWrappedBody(map[string]any{
+			"contents": []any{
+				makeCallTurn("r1", "read_file", map[string]any{"Path": `D:\repo\app.go`}),
+				makeToolTurn("r1", "read_file", preEdit),
+				makeCallTurn("e1", "edit_file", map[string]any{"Path": `d:/repo/app.go`}),
+				makeToolTurn("e1", "edit_file", "ok"),
+				makeCallTurn("r2", "read_file", map[string]any{"Path": `D:\repo\app.go`}),
+				makeToolTurn("r2", "read_file", postEdit),
+				makeCallTurn("r3", "read_file", map[string]any{"Path": `D:\repo\app.go`}),
+				makeToolTurn("r3", "read_file", postEdit+"\n// minor"),
+			},
+		})
+		out, ev, err := p.ApplyGemini(body, ApplyOptions{})
+		if err != nil {
+			t.Fatalf("ApplyGemini err: %v", err)
+		}
+		var parsed map[string]any
+		_ = json.Unmarshal(out, &parsed)
+		contents := parsed["contents"].([]any)
+		r2Out := contents[5].(map[string]any)["parts"].([]any)[0].(map[string]any)["functionResponse"].(map[string]any)["response"].(map[string]any)["output"].(string)
+		r3Out := contents[7].(map[string]any)["parts"].([]any)[0].(map[string]any)["functionResponse"].(map[string]any)["response"].(map[string]any)["output"].(string)
+		if r2Out != postEdit {
+			t.Fatalf("post-edit read r2 must not be replaced by stale pre-edit stub, got %q", r2Out)
+		}
+		if !strings.Contains(r3Out, "[aistudio2api-file-dedup:") && !strings.Contains(r3Out, "[aistudio2api-dedup:") {
+			t.Fatalf("expected subsequent read r3 after post-edit anchor to dedup, got %q (stats=%+v)", r3Out, ev.Dedup)
 		}
 	})
 }

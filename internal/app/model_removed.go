@@ -88,7 +88,9 @@ func (service *trackedService) modelRemoved(ctx context.Context, accountID strin
 	results := make(chan bool, len(idle))
 	var reloads sync.WaitGroup
 	for _, id := range idle {
-		reloads.Go(func() { results <- service.reloadAccountCatalog(service.lifecycle, id) == nil && !service.pool.AccountListsModel(id, modelID) })
+		reloads.Go(func() {
+			results <- service.reloadAccountCatalog(service.lifecycle, id) == nil && !service.pool.AccountListsModel(id, modelID)
+		})
 	}
 	for _, id := range background {
 		reloads.Go(func() { _ = service.reloadAccountCatalog(service.lifecycle, id) })

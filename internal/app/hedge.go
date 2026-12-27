@@ -325,10 +325,13 @@ func (service *trackedService) supersede(requestCtx context.Context, requestID s
 	}()
 }
 
-// seedFirstEvents 从请求账本读取 firstEventSampleAge 内的全部记录补入首事件样本
+// firstEventSeedLimit 是启动时从请求账本回填首事件样本的最大记录数
+const firstEventSeedLimit = 5000
+
+// seedFirstEvents 从请求账本读取 firstEventSampleAge 内最近的记录补入首事件样本
 func (manager *runtimeManager) seedFirstEvents(ctx context.Context) error {
 	now := time.Now()
-	page, err := manager.ledger.Records(ctx, api.UsageRecordQuery{From: now.Add(-firstEventSampleAge), To: now, Limit: 1 << 20})
+	page, err := manager.ledger.Records(ctx, api.UsageRecordQuery{From: now.Add(-firstEventSampleAge), To: now, Limit: firstEventSeedLimit})
 	if err != nil {
 		return err
 	}

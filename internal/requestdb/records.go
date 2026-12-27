@@ -161,16 +161,16 @@ func (store *Store) ExportRecords(ctx context.Context, query api.UsageRecordQuer
 			attempts = "[]"
 		}
 		line[0] = time.UnixMilli(at).UTC().Format(time.RFC3339Nano)
-		line[1] = record.ID
-		line[2] = record.Protocol
+		line[1] = csvText(record.ID)
+		line[2] = csvText(record.Protocol)
 		line[3] = csvText(record.Path)
 		line[4] = csvText(record.Model)
 		line[5] = csvText(record.ModelGroup)
 		line[6] = csvText(record.Account)
-		line[7] = record.Channel
-		line[8] = record.APIKey
+		line[7] = csvText(record.Channel)
+		line[8] = csvText(record.APIKey)
 		line[9] = strconv.Itoa(record.Status)
-		line[10] = record.State
+		line[10] = csvText(record.State)
 		line[11] = strconv.FormatInt(record.DurationMS, 10)
 		line[12] = strconv.FormatInt(record.FirstEventMS, 10)
 		line[13] = strconv.FormatInt(record.QueueMS, 10)
@@ -184,7 +184,7 @@ func (store *Store) ExportRecords(ctx context.Context, query api.UsageRecordQuer
 		line[21] = strconv.Itoa(record.ReplyToolCalls)
 		line[22] = strconv.Itoa(record.ReplyToolContinuations)
 		line[23] = csvText(record.Error)
-		line[24] = attempts
+		line[24] = csvText(attempts)
 		line[25] = strconv.FormatInt(record.ProofMS, 10)
 		line[26] = milliseconds(record.ProofPhases.LockMS)
 		line[27] = milliseconds(record.ProofPhases.InteractionMS)

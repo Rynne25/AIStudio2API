@@ -1,14 +1,5 @@
 <script setup lang="ts">
-import {
-  computed,
-  onActivated,
-  onDeactivated,
-  onUnmounted,
-  reactive,
-  ref,
-  useTemplateRef,
-  watch,
-} from 'vue'
+import { computed, onActivated, onDeactivated, onUnmounted, reactive, ref, watch } from 'vue'
 import {
   DropdownMenuContent,
   DropdownMenuItem,
@@ -16,27 +7,17 @@ import {
   DropdownMenuRoot,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  FocusScope,
 } from 'reka-ui'
-import { serviceURL } from '@/base'
-import {
-  displayState,
-  stateKeys,
-  useTransitionText,
-  type DisplayAccountState,
-} from '@/accountState'
+import { displayState, stateKeys, type DisplayAccountState } from '@/accountState'
 import { api, ApiError } from '@/api'
 import { useDownloadProgress, waitsForCamoufox } from '@/camoufox'
-import { copyText } from '@/clipboard'
 import { useConsole } from '@/console'
 import { elapsedText, serverTime, useSecondClock } from '@/elapsed'
 import { clearSearchOnEscape } from '@/keyboard'
 import { useI18n, type TranslationKey } from '@/i18n'
-import { useImportCandidates } from '@/importCandidates'
 import { usePaged } from '@/paging'
 import { preference } from '@/preference'
 import { maskedProxy } from '@/proxy'
-import { tapTooltip } from '@/tooltip'
 import type {
   Account,
   AccountDraft,
@@ -44,38 +25,30 @@ import type {
   AccountTask,
   AccountTaskItem,
   PreparationStatus,
-  ChromeImportProfile,
   Cooldown,
-  CookieBrowser,
   Model,
-  PairingToken,
 } from '@/types'
 import type { IconName } from '@/icons'
-import AccountEnvironmentFields from './AccountEnvironmentFields.vue'
 import AccountModelsDialog from './AccountModelsDialog.vue'
 import AccountExits from './AccountExits.vue'
 import AccountRow, { reasonClass, type AccountReason } from './AccountRow.vue'
 import AutoDismissRow from './AutoDismissRow.vue'
 import CamoufoxProgressBar from './CamoufoxProgressBar.vue'
 import DetailDialog from './DetailDialog.vue'
-import DisclosureChevron from './DisclosureChevron.vue'
-import ImportFilterBar, {
-  isProTier,
-  tierBadgeClass,
-  type ImportFilterKind,
-} from './ImportFilterBar.vue'
 import LinkedText from './LinkedText.vue'
 import LoginViewer from './LoginViewer.vue'
 import PageHeader from './PageHeader.vue'
 import RemoteSyncModal from './RemoteSyncModal.vue'
 import StagedRefreshIcon from './StagedRefreshIcon.vue'
-import UiCollapse from './UiCollapse.vue'
 import UiIcon from './UiIcon.vue'
 import UiPager from './UiPager.vue'
 import UiSelect, { keepSelected } from './UiSelect.vue'
-
-// CookieCandidate 是 Cookie 中识别出的账户，source 为所在 Cookie 来源的序号
-type CookieCandidate = CookieBrowser & { source: number }
+import AccountEditorModal from './accounts/AccountEditorModal.vue'
+import BrowserImportModal from './accounts/BrowserImportModal.vue'
+import BrowserLoginModal from './accounts/BrowserLoginModal.vue'
+import ChromeImportModal from './accounts/ChromeImportModal.vue'
+import CookieImportModal from './accounts/CookieImportModal.vue'
+import PairingModal from './accounts/PairingModal.vue'
 
 const props = defineProps<{
   accounts: Account[]
@@ -99,43 +72,17 @@ const emit = defineEmits<{
 
 const { t, locale, errorText, logText } = useI18n()
 const { commitDelete } = useConsole()
-const { transitionStep, transitionElapsed } = useTransitionText()
 const defaultAccountLocale = navigator.language
 const showEditor = ref(false)
 const showBrowserLogin = ref(false)
 const showChromeImport = ref(false)
 const showCookieImport = ref(false)
-const cookieText = ref('')
-// cookieFiles 是粘贴 Cookie 对话框中选择的 Cookie 文件，选择后代替粘贴的文本，每个文件单独识别与导入
-const cookieFiles = ref<{ name: string; text: string }[]>([])
-const cookieFileInput = useTemplateRef<HTMLInputElement>('cookieFileInput')
-const cookieCandidates = ref<CookieCandidate[]>([])
-const selectedCookieUsers = ref<string[]>([])
-const discoveringCookies = ref(false)
-const cookieLookupStartedAt = ref(0)
-// cookieDiscoveryError 是最近一次识别失败的原因，来自文件时以文件名开头
-const cookieDiscoveryError = ref('')
-// cookieDiscovery 是识别的序号，Cookie 变化后较早开始的识别结果被丢弃
-let cookieDiscovery = 0
-let cookieDiscoveryTimer: number | undefined
 const showBrowserImport = ref(false)
-const moreSettingsOpen = ref(false)
-watch([showCookieImport, showBrowserImport], () => (moreSettingsOpen.value = false))
-const cookieBrowsers = ref<CookieBrowser[]>([])
-const scanningBrowsers = ref(false)
-const browserLookupStartedAt = ref(0)
-const selectedBrowsers = ref<string[]>([])
 const editingAccountID = ref('')
 const pendingAction = ref('')
-const loadingChromeProfiles = ref(false)
-const chromeLoadError = ref('')
-let chromeLoadSeq = 0
 const showPairingDialog = ref(false)
 const showRemoteSyncModal = ref(false)
 const isRemoteSyncReceiver = ref(false)
-const loadingPairing = ref(false)
-const pairingError = ref('')
-let pairingLoadSeq = 0
 // refreshingOne 是单独立即刷新中的账户
 const refreshingOne = reactive(new Set<string>())
 const refreshTasks = computed(() =>
@@ -163,147 +110,10 @@ const refreshAllProgress = computed(() =>
     .replace('{total}', String(refreshTotal.value)),
 )
 const toggling = reactive(new Set<string>())
-const chromeProfiles = ref<ChromeImportProfile[]>([])
-const pairing = ref<PairingToken | null>(null)
-// pairingLogin 表示远程添加在新窗口登录，否则导入那台电脑 Chrome 中的账户
-const pairingLogin = ref(false)
-const copiedPairing = ref(false)
-// pairingTimer 在远程添加打开期间于令牌到期时换新
-let pairingTimer: number | undefined
-function loopbackHost(host: string): boolean {
-  const name = host.replace(/^\[|\]$/g, '')
-  return name === 'localhost' || name === '::1' || /^127\.\d+\.\d+\.\d+$/.test(name)
-}
-// pairingSystem 是运行命令的电脑的系统，在手机上打开本页时默认 Windows
-const pairingSystem = ref<'windows' | 'unix'>(
-  /Windows|Android|iPhone|iPad/.test(navigator.userAgent) ? 'windows' : 'unix',
-)
-// pairingLoopback 表示本页经本机地址打开，命令中的地址只在这台设备上有效
-const pairingLoopback = loopbackHost(window.location.hostname)
-const pairingAddress = ref(serviceURL)
-const pairingCommand = computed(
-  () =>
-    `${pairingSystem.value === 'windows' ? 'cmd /c start /wait aistudio2api.exe' : './aistudio2api'} setup --remote ${pairingAddress.value.trim()} --token ${pairing.value?.token}${pairingLogin.value ? ' --login' : ''}`,
-)
-// pairingInsecure 表示命令中的地址不是本机地址却未使用 HTTPS，setup 会拒绝这样的地址
-const pairingInsecure = computed(() => {
-  const host = /^http:\/\/(\[[^\]]+\]|[^/:]+)/i.exec(pairingAddress.value.trim())?.[1]
-  return host !== undefined && !loopbackHost(host)
-})
 const addMenuOpen = ref(false)
-const selectedChromeProfiles = ref<string[]>([])
-const chromeTiers = reactive(
-  new Map<string, { tier?: string; restricted?: string; error?: string }>(),
-)
-const chromeCheckingIDs = reactive(new Set<string>())
-const probingChromeTiers = ref(false)
-const chromeTierDone = ref(0)
-const chromeTierTotal = ref(0)
-let chromeTierController: AbortController | undefined
-
-function chromeTierOf(profile: ChromeImportProfile): string {
-  return chromeTiers.get(profile.id)?.tier ?? profile.benefit_tier ?? ''
-}
-
-function chromeRestrictedOf(profile: ChromeImportProfile): string {
-  return profile.restricted || chromeTiers.get(profile.id)?.restricted || ''
-}
-
-function chromeProfileLabel(profile: ChromeImportProfile): string {
-  const parts = [profile.display_name.trim(), profile.profile.trim()].filter(Boolean)
-  return [...new Set(parts)].join(' · ')
-}
-
-const {
-  search: chromeSearch,
-  filter: chromeFilter,
-  counts: chromeFilterCounts,
-  filtered: filteredChromeProfiles,
-  visibleSelectable: visibleImportableChromeProfiles,
-  allSelected: allChromeProfilesSelected,
-  toggleAll: toggleAllChromeProfiles,
-  reset: resetChromeFilter,
-} = useImportCandidates(chromeProfiles, selectedChromeProfiles, {
-  key: (profile) => profile.id,
-  matches: (profile, needle) =>
-    profile.email.toLowerCase().includes(needle) ||
-    profile.display_name.toLowerCase().includes(needle) ||
-    profile.profile.toLowerCase().includes(needle),
-  imported: (profile) => Boolean(profile.imported),
-  pro: (profile) => isProTier(chromeTierOf(profile)),
-  selectable: (profile) => chromeRestrictedOf(profile) === '',
-})
-
-const hasUncheckedChromeTiers = computed(() =>
-  chromeProfiles.value.some(
-    (profile) =>
-      chromeRestrictedOf(profile) === '' &&
-      chromeTierOf(profile) === '' &&
-      !chromeTiers.get(profile.id)?.error,
-  ),
-)
-
-// probeChromeTiers 按需并发流式检测 Chrome 候选行的 AI Studio 权益，forceAll 为真时在全部已检时重新检测
-async function probeChromeTiers(forceAll = false): Promise<void> {
-  if (probingChromeTiers.value) return
-  let targets = chromeProfiles.value.filter(
-    (profile) =>
-      chromeRestrictedOf(profile) === '' &&
-      chromeTierOf(profile) === '' &&
-      !chromeTiers.get(profile.id)?.error,
-  )
-  if (targets.length === 0 && forceAll) {
-    targets = chromeProfiles.value.filter((profile) => chromeRestrictedOf(profile) === '')
-    for (const target of targets) chromeTiers.delete(target.id)
-  }
-  if (targets.length === 0) return
-  chromeTierController?.abort()
-  const controller = new AbortController()
-  chromeTierController = controller
-  probingChromeTiers.value = true
-  chromeTierDone.value = 0
-  chromeTierTotal.value = targets.length
-  chromeCheckingIDs.clear()
-  for (const target of targets) chromeCheckingIDs.add(target.id)
-  try {
-    await api.checkChromeImportTiers(
-      targets.map((target) => target.id),
-      accountEnvironment.proxy,
-      (item) => {
-        chromeCheckingIDs.delete(item.id)
-        chromeTierDone.value++
-        chromeTiers.set(item.id, {
-          ...(item.benefit_tier ? { tier: item.benefit_tier } : {}),
-          ...(item.restricted ? { restricted: item.restricted } : {}),
-          ...(item.error ? { error: item.error } : {}),
-        })
-        if (item.restricted) {
-          selectedChromeProfiles.value = selectedChromeProfiles.value.filter((id) => id !== item.id)
-        }
-      },
-      controller.signal,
-    )
-  } catch (error) {
-    if (!controller.signal.aborted) actionError(error)
-  } finally {
-    if (chromeTierController === controller) {
-      chromeTierController = undefined
-      probingChromeTiers.value = false
-      chromeCheckingIDs.clear()
-    }
-  }
-}
-
-function setChromeFilter(next: ImportFilterKind): void {
-  chromeFilter.value = next
-  if (next === 'pro' && hasUncheckedChromeTiers.value && !probingChromeTiers.value) {
-    void probeChromeTiers(false)
-  }
-}
 
 onUnmounted(() => {
   window.removeEventListener('keydown', closeDialogOnEscape)
-  chromeTierController?.abort()
 })
 // accountEnvironment 是添加账户时的代理、语言与时区，语言与时区留空时按出口位置填写
 const accountEnvironment = reactive({
@@ -322,10 +132,7 @@ const draft = reactive<AccountDraft>({
 
 const now = useSecondClock(
   () =>
-    pendingAction.value.startsWith('edit:') ||
-    props.tasks.some((task) => task.state === 'running') ||
-    discoveringCookies.value ||
-    scanningBrowsers.value,
+    pendingAction.value.startsWith('edit:') || props.tasks.some((task) => task.state === 'running'),
 )
 
 // elapsedSince 返回从 start 到现在的已用时间文字，start 为毫秒时间戳
@@ -618,19 +425,6 @@ function beginEdit(account: Account, event?: MouseEvent): void {
   showEditor.value = true
 }
 
-let overlayPressed: EventTarget | null = null
-
-function pressOverlay(event: PointerEvent): void {
-  overlayPressed = event.target === event.currentTarget ? event.currentTarget : null
-}
-
-// dismissOverlay 在按下与松开都直接落在遮罩上时执行 close，对话框内开始的拖选在遮罩上松开不关闭
-function dismissOverlay(event: MouseEvent, close: () => void): void {
-  if (overlayPressed === event.currentTarget && event.target === event.currentTarget) close()
-  overlayPressed = null
-}
-
-// closeDialogOnEscape 在按下 Esc 且事件未被页内控件处理时关闭打开的弹窗，进行中的操作由各关闭函数拦下
 function closeDialogOnEscape(event: KeyboardEvent): void {
   if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
   if (showEditor.value) closeEditor()
@@ -846,67 +640,13 @@ function beginBrowserLogin(): Promise<void> {
   })
 }
 
-function showPairing(token: PairingToken): void {
-  pairing.value = token
-  window.clearTimeout(pairingTimer)
-  pairingTimer = window.setTimeout(
-    () => void renewPairing(),
-    serverTime(token.expires_at) - Date.now(),
-  )
-}
-
-async function loadPairing(): Promise<void> {
-  const sequence = ++pairingLoadSeq
-  window.clearTimeout(pairingTimer)
-  pairing.value = null
-  pairingError.value = ''
-  loadingPairing.value = true
-  try {
-    await commitDelete()
-    const token = await api.activePairing().catch((error: unknown) => {
-      if (error instanceof ApiError && error.status === 404) return api.createPairing()
-      throw error
-    })
-    if (sequence !== pairingLoadSeq || !showPairingDialog.value) return
-    showPairing(token)
-  } catch (error) {
-    if (sequence === pairingLoadSeq && showPairingDialog.value)
-      pairingError.value = errorText(error)
-  } finally {
-    if (sequence === pairingLoadSeq) loadingPairing.value = false
-  }
-}
-
 function openPairing(): void {
   captureAddModalTrigger()
   showPairingDialog.value = true
-  void loadPairing()
-}
-
-// renewPairing 生成新的配对令牌，旧令牌随之失效
-function renewPairing(): Promise<void> {
-  return runAction('pairing-renew', async () => {
-    const token = await api.createPairing()
-    if (showPairingDialog.value) showPairing(token)
-  })
 }
 
 function closePairing(): void {
-  pairingLoadSeq++
-  window.clearTimeout(pairingTimer)
   showPairingDialog.value = false
-  loadingPairing.value = false
-  pairingError.value = ''
-  pairing.value = null
-}
-
-let copyPairingTimer: number | undefined
-
-async function copyPairing(): Promise<void> {
-  if (!(await copyText(pairingCommand.value))) return
-  copiedPairing.value = true
-  window.clearTimeout(copyPairingTimer)
-  copyPairingTimer = window.setTimeout(() => (copiedPairing.value = false), 1200)
 }
 
 function clearFilters(): void {
@@ -916,59 +656,14 @@ function clearFilters(): void {
   selectedEgress.value = '*'
 }
 
-async function loadChromeProfiles(): Promise<void> {
-  const sequence = ++chromeLoadSeq
-  chromeProfiles.value = []
-  selectedChromeProfiles.value = []
-  chromeLoadError.value = ''
-  loadingChromeProfiles.value = true
-  try {
-    await commitDelete()
-    const profiles = await api.chromeImportProfiles()
-    if (sequence !== chromeLoadSeq || !showChromeImport.value) return
-    chromeProfiles.value = profiles
-  } catch (error) {
-    if (sequence === chromeLoadSeq && showChromeImport.value)
-      chromeLoadError.value = errorText(error)
-  } finally {
-    if (sequence === chromeLoadSeq) loadingChromeProfiles.value = false
-  }
-}
-
 function openChromeImport(): void {
   captureAddModalTrigger()
   showChromeImport.value = true
-  void loadChromeProfiles()
 }
 
 function closeChromeImport(): void {
   if (pendingAction.value === 'chrome-import') return
-  chromeLoadSeq++
-  loadingChromeProfiles.value = false
-  chromeLoadError.value = ''
-  chromeTierController?.abort()
-  chromeTierController = undefined
-  probingChromeTiers.value = false
-  chromeCheckingIDs.clear()
-  chromeTiers.clear()
-  resetChromeFilter()
   showChromeImport.value = false
-  chromeProfiles.value = []
-  selectedChromeProfiles.value = []
-}
-
-function importChromeAccounts(): Promise<void> {
-  return runAction('chrome-import', async () => {
-    const chosen = new Set(selectedChromeProfiles.value)
-    await api.importChromeAccounts({
-      accounts: chromeProfiles.value
-        .filter((profile) => chosen.has(profile.id))
-        .map(({ id, email }) => ({ id, email })),
-      ...accountEnvironment,
-    })
-    pendingAction.value = ''
-    closeChromeImport()
-  })
 }
 
 async function openCookieImport(): Promise<void> {
@@ -979,211 +674,23 @@ async function openCookieImport(): Promise<void> {
 
 function closeCookieImport(): void {
   if (pendingAction.value === 'cookie-import') return
-  resetCookieDiscovery()
   showCookieImport.value = false
-  cookieText.value = ''
-  cookieFiles.value = []
 }
-
-function resetCookieDiscovery(): void {
-  cookieDiscovery++
-  window.clearTimeout(cookieDiscoveryTimer)
-  discoveringCookies.value = false
-  cookieDiscoveryError.value = ''
-  cookieCandidates.value = []
-  selectedCookieUsers.value = []
-  resetCookieFilter()
-}
-
-function scheduleCookieDiscovery(): void {
-  resetCookieDiscovery()
-  cookieDiscoveryTimer = window.setTimeout(() => void discoverCookieAccounts(), 400)
-}
-
-function cookieSources(): { name: string; text: string }[] {
-  return cookieFiles.value.length > 0 ? cookieFiles.value : [{ name: '', text: cookieText.value }]
-}
-
-async function readCookieFiles(event: Event): Promise<void> {
-  const input = event.target as HTMLInputElement
-  cookieFiles.value = await Promise.all(
-    [...input.files!].map(async (file) => ({ name: file.name, text: await file.text() })),
-  )
-  input.value = ''
-  void discoverCookieAccounts()
-}
-
-function clearCookieFiles(): void {
-  cookieFiles.value = []
-  scheduleCookieDiscovery()
-}
-
-async function discoverCookieAccounts(): Promise<void> {
-  resetCookieDiscovery()
-  const sequence = cookieDiscovery
-  const sources = cookieSources()
-  if (sources.every((source) => source.text.trim() === '')) return
-  cookieLookupStartedAt.value = Date.now()
-  discoveringCookies.value = true
-  let failed = ''
-  try {
-    const found: CookieCandidate[] = []
-    for (const [source, item] of sources.entries()) {
-      failed = item.name
-      const discovered = await api.discoverCookieAccounts({
-        cookies: item.text,
-        proxy: accountEnvironment.proxy,
-      })
-      found.push(...discovered.map((candidate) => ({ ...candidate, source })))
-    }
-    if (sequence !== cookieDiscovery) return
-    cookieCandidates.value = found
-    selectedCookieUsers.value = defaultCookieUsers.value
-  } catch (error) {
-    if (sequence === cookieDiscovery)
-      cookieDiscoveryError.value =
-        failed === '' ? errorText(error) : `${failed}: ${errorText(error)}`
-  } finally {
-    if (sequence === cookieDiscovery) discoveringCookies.value = false
-  }
-}
-
-function cookieKey(candidate: CookieCandidate): string {
-  return `${candidate.source}:${candidate.auth_user}`
-}
-
-const importableCookieCandidates = computed(() =>
-  cookieCandidates.value.filter((item) => item.restricted === ''),
-)
-
-// defaultCookieUsers 优先默认勾选未导入或需重新登录的账户，全部已导入时全选以便直接更新 Cookie
-const defaultCookieUsers = computed(() => {
-  const unimported = importableCookieCandidates.value
-    .filter((item) => !item.imported || item.sign_in_required)
-    .map(cookieKey)
-  return unimported.length > 0 ? unimported : importableCookieCandidates.value.map(cookieKey)
-})
-
-const {
-  search: cookieSearch,
-  filter: cookieFilter,
-  counts: cookieFilterCounts,
-  filtered: filteredCookieCandidates,
-  visibleSelectable: visibleImportableCookieCandidates,
-  allSelected: allCookieCandidatesSelected,
-  toggleAll: toggleAllCookieCandidates,
-  reset: resetCookieFilter,
-} = useImportCandidates(cookieCandidates, selectedCookieUsers, {
-  key: cookieKey,
-  matches: (item, needle) =>
-    item.email.toLowerCase().includes(needle) ||
-    (cookieFiles.value[item.source]?.name ?? '').toLowerCase().includes(needle),
-  imported: (item) => item.imported,
-  pro: (item) => isProTier(item.benefit_tier),
-  selectable: (item) => item.restricted === '',
-})
-
-const {
-  search: browserSearch,
-  filter: browserFilter,
-  counts: browserFilterCounts,
-  filtered: filteredCookieBrowsers,
-  visibleSelectable: visibleImportableBrowsers,
-  allSelected: allBrowsersSelected,
-  toggleAll: toggleAllBrowsers,
-  reset: resetBrowserFilter,
-} = useImportCandidates(cookieBrowsers, selectedBrowsers, {
-  key: browserKey,
-  matches: (item, needle) =>
-    item.email.toLowerCase().includes(needle) ||
-    item.browser.toLowerCase().includes(needle) ||
-    item.address.toLowerCase().includes(needle),
-  imported: (item) => item.imported,
-  pro: (item) => isProTier(item.benefit_tier),
-  selectable: (item) => item.email !== '' && item.error === '' && item.restricted === '',
-})
-
-const pasteSteps: TranslationKey[] = ['accounts.pasteStep1', 'accounts.pasteStep2']
 
 async function openBrowserImport(): Promise<void> {
   captureAddModalTrigger()
   await commitDelete()
   showBrowserImport.value = true
-  void scanBrowsers()
-}
-
-function browserKey(browser: CookieBrowser): string {
-  return `${browser.address}#${browser.auth_user}`
-}
-
-function browserSummary(browser: CookieBrowser): string {
-  if (browser.signed_out) return t('accounts.browserSignedOut')
-  return (
-    browser.error ||
-    [
-      browser.browser,
-      browser.address,
-      browser.email || browser.restricted ? `u/${browser.auth_user}` : '',
-    ]
-      .filter(Boolean)
-      .join(' · ')
-  )
-}
-
-async function scanBrowsers(): Promise<void> {
-  browserLookupStartedAt.value = Date.now()
-  scanningBrowsers.value = true
-  try {
-    cookieBrowsers.value = await api.cookieBrowsers(accountEnvironment.proxy)
-    selectedBrowsers.value = cookieBrowsers.value
-      .filter(
-        (browser) =>
-          browser.email !== '' &&
-          (!browser.imported || browser.sign_in_required) &&
-          browser.error === '' &&
-          browser.restricted === '',
-      )
-      .map((browser) => browserKey(browser))
-  } catch (error) {
-    actionError(error)
-  } finally {
-    scanningBrowsers.value = false
-  }
 }
 
 function closeBrowserImport(): void {
   if (pendingAction.value === 'browser-import') return
   showBrowserImport.value = false
-  cookieBrowsers.value = []
-  selectedBrowsers.value = []
-  resetBrowserFilter()
 }
 
 function switchToCookiePaste(): void {
   closeBrowserImport()
   void openCookieImport()
-}
-
-// importBrowserAccounts 仅传入代理，语言与时区留空按出口位置填写
-function importBrowserAccounts(): Promise<void> {
-  return runAction('browser-import', async () => {
-    const chosen = new Set(selectedBrowsers.value)
-    await api.importCookieAccounts({
-      items: cookieBrowsers.value
-        .filter((browser) => chosen.has(browserKey(browser)))
-        .map((browser) => ({
-          email: browser.email,
-          cookies: '',
-          cdp: browser.address,
-          auth_user: browser.auth_user,
-        })),
-      proxy: accountEnvironment.proxy,
-      locale: '',
-      timezone: '',
-    })
-    pendingAction.value = ''
-    closeBrowserImport()
-  })
 }
 
 // addMethods 按常用程度排列添加账户的导入方式
@@ -1229,42 +736,9 @@ const addMethods = computed<
   },
 ])
 
-// importCookieAccounts 在账户任务中按来源与会话序号导入勾选的账户并关闭对话框，尚未识别时先识别
-async function importCookieAccounts(): Promise<void> {
-  if (cookieCandidates.value.length === 0) {
-    await discoverCookieAccounts()
-    return
-  }
-  await runAction('cookie-import', async () => {
-    const sources = cookieSources()
-    const chosen = new Set(selectedCookieUsers.value)
-    await api.importCookieAccounts({
-      items: cookieCandidates.value
-        .filter((item) => chosen.has(cookieKey(item)))
-        .map((item) => ({
-          email: item.email,
-          cookies: sources[item.source]!.text,
-          cdp: '',
-          auth_user: item.auth_user,
-        })),
-      ...accountEnvironment,
-    })
-    pendingAction.value = ''
-    closeCookieImport()
-  })
-}
-
 const reasonCopy = computed(() =>
   [reason.value?.text, reason.value?.syncError].filter(Boolean).join('\n\n'),
 )
-
-// savingText 是编辑保存进行中时该账户后台操作的当前步骤与已用时间，保存在等账户的在途请求结束时显示在对话框中
-const savingText = computed(() => {
-  const account = props.accounts.find((item) => item.id === editingAccountID.value)
-  return account?.transition === 'saving' && pendingAction.value.startsWith('edit:')
-    ? [transitionStep(account), transitionElapsed(account, now.value)].filter(Boolean).join(' · ')
-    : ''
-})
 
 let saveController: AbortController | undefined
 
@@ -1972,1021 +1446,65 @@ watch(
       />
 
       <Teleport v-if="panelActive" to="body">
-        <div
-          v-if="showEditor"
-          class="glass-overlay modal-overlay"
-          @pointerdown="pressOverlay"
-          @click="dismissOverlay($event, closeEditor)"
-        >
-          <FocusScope trapped loop as-child @unmount-auto-focus="restoreModalFocus">
-            <form
-              class="glass-modal mx-4 w-full max-w-md rounded-xl p-6 focus:outline-none"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="account-editor-title"
-              tabindex="-1"
-              @submit.prevent="saveAccount"
-            >
-              <div class="mb-4 flex items-center justify-between">
-                <h3 id="account-editor-title" class="text-lg font-bold text-white">
-                  {{ t('accounts.editTitle') }}
-                </h3>
-                <button
-                  v-tooltip="t('common.close')"
-                  class="rounded p-1 text-gray-500 hover:bg-line hover:text-white"
-                  type="button"
-                  :aria-label="t('common.close')"
-                  @click="closeEditor"
-                >
-                  <UiIcon name="close" :size="15" />
-                </button>
-              </div>
-              <p v-tooltip.overflow="draft.label" class="mb-4 truncate text-sm text-gray-300">
-                {{ draft.label }}
-              </p>
-              <div class="space-y-4">
-                <label class="flex items-center justify-between">
-                  <span class="text-sm font-medium text-gray-400">{{ t('common.enable') }}</span>
-                  <input v-model="draft.enabled" class="h-4 w-4 accent-blue-600" type="checkbox" />
-                </label>
-                <label class="block">
-                  <span
-                    class="mb-1 flex items-center justify-between gap-2 text-sm font-medium text-gray-400"
-                  >
-                    <span>{{ t('accounts.note') }}</span>
-                    <span class="text-xs font-normal text-gray-500 tabular-nums"
-                      >{{ [...draft.note].length }}/120</span
-                    >
-                  </span>
-                  <input
-                    v-model="draft.note"
-                    maxlength="120"
-                    class="w-full rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-3 py-2 text-sm text-white transition focus:border-cyan-400/60 focus:outline-none"
-                    :placeholder="t('accounts.notePlaceholder')"
-                  />
-                  <span class="mt-1 block text-xs text-gray-500">{{ t('accounts.noteHelp') }}</span>
-                </label>
-                <AccountEnvironmentFields :model-value="draft" />
-              </div>
-              <p v-if="savingText" class="mt-4 text-xs text-gray-400" aria-live="polite">
-                {{ savingText }}
-              </p>
-              <div class="mt-6 flex gap-2">
-                <button
-                  class="glass-btn flex-1 rounded-lg py-2 text-sm text-gray-200 transition hover:text-white"
-                  type="button"
-                  @click="closeEditor"
-                >
-                  {{ t('common.cancel') }}
-                </button>
-                <button
-                  class="glass-btn-primary flex flex-1 items-center justify-center gap-2 rounded-lg py-2 text-sm font-medium text-white transition disabled:opacity-50"
-                  type="submit"
-                  :disabled="pendingAction !== ''"
-                  :aria-busy="pendingAction.startsWith('edit:')"
-                >
-                  <UiIcon v-if="pendingAction.startsWith('edit:')" name="spinner" :size="14" />
-                  {{ t('common.save') }}
-                </button>
-              </div>
-            </form>
-          </FocusScope>
-        </div>
-
-        <div
-          v-if="showBrowserLogin"
-          class="glass-overlay modal-overlay"
-          @pointerdown="pressOverlay"
-          @click="dismissOverlay($event, closeBrowserLogin)"
-        >
-          <FocusScope trapped loop as-child @unmount-auto-focus="restoreModalFocus">
-            <form
-              class="glass-modal mx-4 w-full max-w-md rounded-xl p-6 focus:outline-none"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="browser-login-title"
-              tabindex="-1"
-              @submit.prevent="beginBrowserLogin"
-            >
-              <div class="mb-4 flex items-center justify-between">
-                <h3 id="browser-login-title" class="text-lg font-bold text-white">
-                  {{ t('accounts.browserLogin') }}
-                </h3>
-                <button
-                  v-tooltip="t('common.close')"
-                  class="rounded p-1 text-gray-500 hover:bg-line hover:text-white disabled:opacity-50"
-                  type="button"
-                  :disabled="pendingAction === 'browser-login'"
-                  :aria-label="t('common.close')"
-                  @click="closeBrowserLogin"
-                >
-                  <UiIcon name="close" :size="15" />
-                </button>
-              </div>
-              <div class="space-y-4">
-                <AccountEnvironmentFields :model-value="accountEnvironment" />
-              </div>
-              <div class="mt-6 flex gap-2">
-                <button
-                  class="glass-btn flex-1 rounded-lg py-2 text-sm text-gray-200 transition hover:text-white disabled:opacity-50"
-                  type="button"
-                  :disabled="pendingAction === 'browser-login'"
-                  @click="closeBrowserLogin"
-                >
-                  {{ t('common.cancel') }}
-                </button>
-                <button
-                  class="glass-btn-primary flex-1 rounded-lg py-2 text-sm font-medium text-white transition disabled:opacity-50"
-                  type="submit"
-                  :disabled="pendingAction !== ''"
-                  :aria-busy="pendingAction === 'browser-login'"
-                >
-                  {{ t('accounts.browserLogin') }}
-                </button>
-              </div>
-            </form>
-          </FocusScope>
-        </div>
-
-        <div
-          v-if="showChromeImport"
-          class="glass-overlay modal-overlay"
-          @pointerdown="pressOverlay"
-          @click="dismissOverlay($event, closeChromeImport)"
-        >
-          <FocusScope trapped loop as-child @unmount-auto-focus="restoreModalFocus">
-            <form
-              class="glass-modal mx-4 flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col rounded-xl p-6 focus:outline-none"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="chrome-import-title"
-              tabindex="-1"
-              @submit.prevent="importChromeAccounts"
-            >
-              <div class="mb-4 flex items-center justify-between">
-                <h3 id="chrome-import-title" class="text-lg font-bold text-white">
-                  {{ t('accounts.chromeTitle') }}
-                </h3>
-                <button
-                  v-tooltip="t('common.close')"
-                  class="rounded p-1 text-gray-500 hover:bg-line hover:text-white disabled:opacity-50"
-                  type="button"
-                  :disabled="pendingAction === 'chrome-import'"
-                  :aria-label="t('common.close')"
-                  @click="closeChromeImport"
-                >
-                  <UiIcon name="close" :size="15" />
-                </button>
-              </div>
-              <div class="mb-4 space-y-4">
-                <AccountEnvironmentFields :model-value="accountEnvironment" />
-              </div>
-              <div
-                v-if="loadingChromeProfiles"
-                role="status"
-                class="flex items-center justify-center gap-2 py-8 text-sm text-gray-400"
-              >
-                <UiIcon name="spinner" :size="15" />
-                <span>{{ t('common.loading') }}</span>
-              </div>
-              <div
-                v-else-if="chromeLoadError"
-                role="alert"
-                class="flex items-center gap-3 rounded border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-300"
-              >
-                <UiIcon name="warning" :size="15" class="shrink-0" />
-                <span class="min-w-0 flex-1 break-words">{{ chromeLoadError }}</span>
-                <button
-                  type="button"
-                  class="shrink-0 rounded border border-red-500/40 px-2.5 py-1 text-xs hover:bg-red-500/10"
-                  @click="loadChromeProfiles"
-                >
-                  {{ t('usage.retry') }}
-                </button>
-              </div>
-              <div
-                v-else-if="chromeProfiles.length === 0"
-                class="py-8 text-center text-sm text-gray-500"
-              >
-                {{ t('accounts.chromeEmpty') }}
-              </div>
-              <template v-else>
-                <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-                  <span class="text-xs font-medium text-gray-400 tabular-nums">
-                    {{ t('accounts.chromeAccounts') }} ({{ chromeProfiles.length }})
-                  </span>
-                  <div class="flex items-center gap-2.5">
-                    <button
-                      class="glass-btn inline-flex items-center gap-1.5 rounded-lg px-2 py-0.5 text-xs text-gray-200 tabular-nums transition hover:text-white disabled:opacity-50"
-                      type="button"
-                      :disabled="probingChromeTiers || pendingAction === 'chrome-import'"
-                      :aria-busy="probingChromeTiers"
-                      @click="probeChromeTiers(true)"
-                    >
-                      <UiIcon
-                        :name="probingChromeTiers ? 'spinner' : 'refresh'"
-                        :size="12"
-                        class="shrink-0"
-                      />
-                      {{
-                        probingChromeTiers
-                          ? t('accounts.checkingTiers')
-                              .replace('{done}', String(chromeTierDone))
-                              .replace('{total}', String(chromeTierTotal))
-                          : t('accounts.checkTiers')
-                      }}
-                    </button>
-                    <button
-                      class="text-xs text-blue-400 transition hover:text-blue-300 disabled:opacity-50"
-                      type="button"
-                      :disabled="visibleImportableChromeProfiles.length === 0"
-                      @click="toggleAllChromeProfiles"
-                    >
-                      {{
-                        allChromeProfilesSelected
-                          ? t('accounts.deselectAll')
-                          : t('accounts.selectAll')
-                      }}
-                    </button>
-                  </div>
-                </div>
-                <ImportFilterBar
-                  v-model:search="chromeSearch"
-                  :filter="chromeFilter"
-                  :placeholder="t('accounts.importSearchChrome')"
-                  :counts="chromeFilterCounts"
-                  class="mb-2"
-                  @update:filter="setChromeFilter"
-                />
-                <div
-                  v-if="filteredChromeProfiles.length === 0"
-                  class="rounded-lg border border-line bg-[rgba(8,11,24,0.62)] py-6 text-center text-xs text-gray-500"
-                >
-                  {{
-                    chromeFilter === 'pro' && probingChromeTiers
-                      ? t('accounts.tierChecking')
-                      : t('accounts.importNoMatches')
-                  }}
-                </div>
-                <div v-else class="min-h-0 flex-1 space-y-2 overflow-auto">
-                  <label
-                    v-for="profile in filteredChromeProfiles"
-                    :key="profile.id"
-                    class="flex items-center gap-3 rounded-lg border border-line bg-[rgba(8,11,24,0.62)] p-3 transition"
-                    :class="
-                      chromeRestrictedOf(profile)
-                        ? 'opacity-70'
-                        : 'cursor-pointer hover:border-gray-600'
-                    "
-                  >
-                    <input
-                      v-model="selectedChromeProfiles"
-                      class="h-4 w-4 shrink-0 accent-blue-600"
-                      type="checkbox"
-                      :value="profile.id"
-                      :disabled="chromeRestrictedOf(profile) !== ''"
-                    />
-                    <span class="min-w-0 flex-1">
-                      <strong
-                        v-tooltip.overflow="profile.email"
-                        class="block truncate text-sm text-white"
-                        >{{ profile.email }}</strong
-                      >
-                      <span
-                        v-if="chromeProfileLabel(profile)"
-                        v-tooltip.overflow="chromeProfileLabel(profile)"
-                        class="block truncate text-xs text-gray-400"
-                        >{{ chromeProfileLabel(profile) }}</span
-                      >
-                      <span
-                        v-if="chromeRestrictedOf(profile)"
-                        class="mt-1 block text-xs leading-5 [overflow-wrap:anywhere] text-red-300"
-                        >{{ t('state.restricted') }} ·
-                        <LinkedText :text="logText(chromeRestrictedOf(profile))" compact
-                      /></span>
-                    </span>
-                    <span class="flex shrink-0 items-center gap-1.5">
-                      <span v-if="profile.imported" class="text-xs text-gray-400">{{
-                        t('accounts.alreadyImported')
-                      }}</span>
-                      <span
-                        v-if="chromeTierOf(profile)"
-                        class="rounded border px-1.5 text-xs font-medium"
-                        :class="tierBadgeClass(chromeTierOf(profile))"
-                        >{{ chromeTierOf(profile) }}</span
-                      >
-                      <span
-                        v-else-if="chromeCheckingIDs.has(profile.id)"
-                        class="text-xs text-gray-400"
-                        >{{ t('accounts.tierChecking') }}</span
-                      >
-                    </span>
-                  </label>
-                </div>
-              </template>
-              <div class="mt-6 flex gap-2">
-                <button
-                  class="glass-btn flex-1 rounded-lg py-2 text-sm text-gray-200 transition hover:text-white disabled:opacity-50"
-                  type="button"
-                  :disabled="pendingAction === 'chrome-import'"
-                  @click="closeChromeImport"
-                >
-                  {{ t('common.cancel') }}
-                </button>
-                <button
-                  class="glass-btn-primary flex-1 rounded-lg py-2 text-sm font-medium text-white tabular-nums transition disabled:opacity-50"
-                  type="submit"
-                  :disabled="pendingAction !== '' || selectedChromeProfiles.length === 0"
-                  :aria-busy="pendingAction === 'chrome-import'"
-                >
-                  {{
-                    selectedChromeProfiles.length > 0
-                      ? t('accounts.importSelectedCount').replace(
-                          '{count}',
-                          String(selectedChromeProfiles.length),
-                        )
-                      : t('accounts.importSelected')
-                  }}
-                </button>
-              </div>
-            </form>
-          </FocusScope>
-        </div>
-
-        <div
-          v-if="showCookieImport"
-          class="glass-overlay modal-overlay"
-          @pointerdown="pressOverlay"
-          @click="dismissOverlay($event, closeCookieImport)"
-        >
-          <FocusScope trapped loop as-child @unmount-auto-focus="restoreModalFocus">
-            <form
-              class="glass-modal mx-4 max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto rounded-xl p-6 focus:outline-none"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="cookie-import-title"
-              tabindex="-1"
-              @submit.prevent="importCookieAccounts"
-            >
-              <div class="mb-4 flex items-center justify-between">
-                <h3 id="cookie-import-title" class="text-lg font-bold text-white">
-                  {{ t('accounts.pasteCookie') }}
-                </h3>
-                <button
-                  v-tooltip="t('common.close')"
-                  class="rounded p-1 text-gray-500 hover:bg-line hover:text-white disabled:opacity-50"
-                  type="button"
-                  :disabled="pendingAction === 'cookie-import'"
-                  :aria-label="t('common.close')"
-                  @click="closeCookieImport"
-                >
-                  <UiIcon name="close" :size="15" />
-                </button>
-              </div>
-              <ol class="mb-5 list-decimal space-y-1 pl-5 text-sm leading-6 text-gray-300">
-                <li v-for="step in pasteSteps" :key="step">{{ t(step) }}</li>
-              </ol>
-              <div class="space-y-4">
-                <div>
-                  <div class="mb-1 flex items-center justify-between gap-3">
-                    <label for="cookie-text" class="text-sm font-medium text-gray-300">{{
-                      t('accounts.cookies')
-                    }}</label>
-                    <button
-                      class="inline-flex shrink-0 items-center gap-1.5 rounded px-2 py-1 text-sm text-blue-400 transition hover:bg-line hover:text-blue-300 disabled:opacity-50"
-                      type="button"
-                      :disabled="pendingAction !== ''"
-                      @click="
-                        cookieFiles.length > 0 ? clearCookieFiles() : cookieFileInput!.click()
-                      "
-                    >
-                      <UiIcon :name="cookieFiles.length > 0 ? 'edit' : 'chooseFiles'" :size="14" />
-                      {{
-                        cookieFiles.length > 0
-                          ? t('accounts.pasteCookieText')
-                          : t('accounts.chooseCookieFiles')
-                      }}
-                    </button>
-                    <input
-                      ref="cookieFileInput"
-                      class="hidden"
-                      type="file"
-                      multiple
-                      accept=".json,.txt,application/json,text/plain"
-                      @change="readCookieFiles"
-                    />
-                  </div>
-                  <ul
-                    v-if="cookieFiles.length > 0"
-                    class="max-h-36 space-y-1 overflow-auto rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-3 py-2"
-                  >
-                    <li
-                      v-for="(file, index) in cookieFiles"
-                      :key="index"
-                      v-tooltip.overflow="file.name"
-                      class="truncate font-mono text-xs text-white"
-                    >
-                      {{ file.name }}
-                    </li>
-                  </ul>
-                  <textarea
-                    v-else
-                    id="cookie-text"
-                    v-model="cookieText"
-                    class="h-36 w-full resize-y rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-3 py-2 font-mono text-xs text-white transition focus:border-cyan-400/60 focus:outline-none"
-                    spellcheck="false"
-                    autocomplete="off"
-                    :placeholder="t('accounts.cookiePlaceholder')"
-                    :readonly="pendingAction === 'cookie-import'"
-                    required
-                    @input="scheduleCookieDiscovery"
-                  />
-                  <p
-                    v-if="discoveringCookies"
-                    class="mt-2 flex items-center gap-2 text-xs text-gray-400"
-                    aria-live="polite"
-                  >
-                    <UiIcon name="spinner" :size="13" />
-                    {{ t('accounts.cookieDiscovering') }} ·
-                    {{ elapsedSince(cookieLookupStartedAt) }}
-                  </p>
-                  <p
-                    v-else-if="cookieDiscoveryError"
-                    class="mt-2 max-h-24 overflow-y-auto text-xs leading-5 whitespace-pre-wrap [overflow-wrap:anywhere] text-red-300"
-                    role="alert"
-                  >
-                    {{ cookieDiscoveryError }}
-                  </p>
-                </div>
-
-                <div v-if="cookieCandidates.length > 0" class="space-y-2">
-                  <div class="flex items-center justify-between">
-                    <span class="text-xs font-medium text-gray-400 tabular-nums">
-                      {{ t('accounts.cookieAccounts') }} ({{ cookieCandidates.length }})
-                    </span>
-                    <button
-                      class="text-xs text-blue-400 transition hover:text-blue-300 disabled:opacity-50"
-                      type="button"
-                      :disabled="visibleImportableCookieCandidates.length === 0"
-                      @click="toggleAllCookieCandidates"
-                    >
-                      {{
-                        allCookieCandidatesSelected
-                          ? t('accounts.deselectAll')
-                          : t('accounts.selectAll')
-                      }}
-                    </button>
-                  </div>
-                  <ImportFilterBar
-                    v-model:search="cookieSearch"
-                    v-model:filter="cookieFilter"
-                    :placeholder="t('accounts.search')"
-                    :counts="cookieFilterCounts"
-                  />
-                  <div
-                    v-if="filteredCookieCandidates.length === 0"
-                    class="rounded-lg border border-line bg-[rgba(8,11,24,0.62)] py-6 text-center text-xs text-gray-500"
-                  >
-                    {{ t('accounts.importNoMatches') }}
-                  </div>
-                  <div v-else class="max-h-[35vh] space-y-2 overflow-auto">
-                    <label
-                      v-for="candidate in filteredCookieCandidates"
-                      :key="cookieKey(candidate)"
-                      class="flex items-center gap-3 rounded-lg border border-line bg-[rgba(8,11,24,0.62)] p-3 transition"
-                      :class="
-                        candidate.restricted ? 'opacity-70' : 'cursor-pointer hover:border-gray-600'
-                      "
-                    >
-                      <input
-                        v-model="selectedCookieUsers"
-                        class="h-4 w-4 shrink-0 accent-blue-600"
-                        type="checkbox"
-                        :value="cookieKey(candidate)"
-                        :disabled="candidate.restricted !== ''"
-                      />
-                      <span class="min-w-0 flex-1">
-                        <strong
-                          v-tooltip.overflow="candidate.email"
-                          class="block truncate text-sm text-white"
-                        >
-                          {{ candidate.email || t('state.restricted') }}
-                        </strong>
-                        <span class="flex min-w-0 items-center gap-1.5">
-                          <span class="truncate font-mono text-xs text-gray-400">
-                            {{
-                              cookieFiles.length > 0
-                                ? `${cookieFiles[candidate.source]!.name} · `
-                                : ''
-                            }}u/{{ candidate.auth_user }}
-                          </span>
-                          <span
-                            v-if="candidate.device_bound"
-                            v-tooltip="t('accounts.deviceBound')"
-                            class="shrink-0 rounded border border-amber-500/35 bg-amber-500/10 px-1.5 text-xs text-amber-300"
-                            @click="tapTooltip"
-                            >{{ t('accounts.deviceBoundShort') }}</span
-                          >
-                        </span>
-                        <span
-                          v-if="candidate.sign_in_required"
-                          class="mt-1 block text-xs leading-5 text-gray-400"
-                          >{{ t('accounts.signInUpdates') }}</span
-                        >
-                        <span
-                          v-if="candidate.restricted"
-                          class="mt-1 block text-xs leading-5 [overflow-wrap:anywhere] text-red-300"
-                          ><template v-if="candidate.email">{{ t('state.restricted') }} · </template
-                          ><LinkedText :text="logText(candidate.restricted)" compact
-                        /></span>
-                      </span>
-                      <span class="flex shrink-0 items-center gap-1.5">
-                        <span v-if="candidate.imported" class="text-xs text-gray-400">{{
-                          t('accounts.alreadyImported')
-                        }}</span>
-                        <span
-                          v-if="candidate.benefit_tier"
-                          class="rounded border px-1.5 text-xs font-medium"
-                          :class="tierBadgeClass(candidate.benefit_tier)"
-                          >{{ candidate.benefit_tier }}</span
-                        >
-                      </span>
-                    </label>
-                  </div>
-                </div>
-
-                <div class="rounded border border-line">
-                  <button
-                    type="button"
-                    class="flex w-full items-center gap-2 px-3 py-2 text-sm text-gray-400 hover:text-gray-200"
-                    :aria-expanded="moreSettingsOpen"
-                    @click="moreSettingsOpen = !moreSettingsOpen"
-                  >
-                    <DisclosureChevron :open="moreSettingsOpen"
-                      ><UiIcon name="chevronRight" :size="14"
-                    /></DisclosureChevron>
-                    {{ t('accounts.moreSettings') }}
-                  </button>
-                  <UiCollapse :open="moreSettingsOpen">
-                    <div class="space-y-4 border-t border-line p-3">
-                      <AccountEnvironmentFields :model-value="accountEnvironment" />
-                    </div>
-                  </UiCollapse>
-                </div>
-              </div>
-              <div class="mt-6 flex gap-2">
-                <button
-                  class="glass-btn flex-1 rounded-lg py-2 text-sm text-gray-200 transition hover:text-white disabled:opacity-50"
-                  type="button"
-                  :disabled="pendingAction === 'cookie-import'"
-                  @click="closeCookieImport"
-                >
-                  {{ t('common.cancel') }}
-                </button>
-                <button
-                  class="glass-btn-primary flex-1 rounded-lg py-2 text-sm font-medium text-white tabular-nums transition disabled:opacity-50"
-                  type="submit"
-                  :disabled="
-                    pendingAction !== '' ||
-                    discoveringCookies ||
-                    (cookieCandidates.length > 0 && selectedCookieUsers.length === 0)
-                  "
-                  :aria-busy="pendingAction === 'cookie-import' || discoveringCookies"
-                >
-                  {{
-                    cookieCandidates.length > 0
-                      ? selectedCookieUsers.length > 0
-                        ? t('accounts.importSelectedCount').replace(
-                            '{count}',
-                            String(selectedCookieUsers.length),
-                          )
-                        : t('accounts.importSelected')
-                      : t('accounts.import')
-                  }}
-                </button>
-              </div>
-            </form>
-          </FocusScope>
-        </div>
-        <div
-          v-if="showBrowserImport"
-          class="glass-overlay modal-overlay"
-          @pointerdown="pressOverlay"
-          @click="dismissOverlay($event, closeBrowserImport)"
-        >
-          <FocusScope trapped loop as-child @unmount-auto-focus="restoreModalFocus">
-            <form
-              class="glass-modal mx-4 max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto rounded-xl p-6 focus:outline-none"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="browser-import-title"
-              tabindex="-1"
-              @submit.prevent="importBrowserAccounts"
-            >
-              <div class="mb-2 flex items-center justify-between">
-                <h3 id="browser-import-title" class="text-lg font-bold text-white">
-                  {{ t('accounts.readBrowser') }}
-                </h3>
-                <button
-                  v-tooltip="t('common.close')"
-                  class="rounded p-1 text-gray-500 hover:bg-line hover:text-white disabled:opacity-50"
-                  type="button"
-                  :disabled="pendingAction === 'browser-import'"
-                  :aria-label="t('common.close')"
-                  @click="closeBrowserImport"
-                >
-                  <UiIcon name="close" :size="15" />
-                </button>
-              </div>
-              <div class="mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                <p class="flex-1 basis-64 text-sm leading-6 text-gray-300">
-                  {{ t('accounts.browserHint') }}
-                </p>
-                <button
-                  class="inline-flex shrink-0 items-center gap-1.5 rounded px-2 py-1 text-sm text-blue-400 transition hover:bg-line hover:text-blue-300 disabled:opacity-50"
-                  type="button"
-                  :disabled="scanningBrowsers || pendingAction === 'browser-import'"
-                  @click="scanBrowsers"
-                >
-                  <UiIcon name="refresh" :size="14" :class="{ 'animate-spin': scanningBrowsers }" />
-                  <span class="tabular-nums">{{
-                    scanningBrowsers
-                      ? `${t('accounts.browserScanning')} ${elapsedSince(browserLookupStartedAt)}`
-                      : t('accounts.rescan')
-                  }}</span>
-                </button>
-              </div>
-              <p class="-mt-2 mb-4 text-xs leading-5 text-gray-400">
-                <template
-                  v-for="(part, position) in t('accounts.browserEverydayHint').split('{paste}')"
-                  :key="position"
-                >
-                  <button
-                    v-if="position > 0"
-                    type="button"
-                    class="text-blue-400 hover:underline disabled:opacity-50"
-                    :disabled="pendingAction === 'browser-import'"
-                    @click="switchToCookiePaste"
-                  >
-                    {{ t('accounts.pasteCookie') }}</button
-                  >{{ part }}
-                </template>
-              </p>
-              <div
-                v-if="scanningBrowsers && cookieBrowsers.length === 0"
-                class="py-8 text-center text-sm text-gray-400"
-              >
-                {{ t('accounts.browserScanning') }}
-              </div>
-              <div
-                v-else-if="cookieBrowsers.length === 0"
-                class="py-8 text-center text-sm text-gray-400"
-              >
-                {{ t('accounts.browserEmpty') }}
-              </div>
-              <div v-else class="space-y-2">
-                <div class="flex items-center justify-between">
-                  <span class="text-xs font-medium text-gray-400 tabular-nums">
-                    {{ t('accounts.browserAccounts') }} ({{ cookieBrowsers.length }})
-                  </span>
-                  <button
-                    class="text-xs text-blue-400 transition hover:text-blue-300 disabled:opacity-50"
-                    type="button"
-                    :disabled="visibleImportableBrowsers.length === 0"
-                    @click="toggleAllBrowsers"
-                  >
-                    {{ allBrowsersSelected ? t('accounts.deselectAll') : t('accounts.selectAll') }}
-                  </button>
-                </div>
-                <ImportFilterBar
-                  v-model:search="browserSearch"
-                  v-model:filter="browserFilter"
-                  :placeholder="t('accounts.importSearchBrowser')"
-                  :counts="browserFilterCounts"
-                />
-                <div
-                  v-if="filteredCookieBrowsers.length === 0"
-                  class="rounded-lg border border-line bg-[rgba(8,11,24,0.62)] py-6 text-center text-xs text-gray-500"
-                >
-                  {{ t('accounts.importNoMatches') }}
-                </div>
-                <div v-else class="max-h-[45vh] space-y-2 overflow-auto">
-                  <label
-                    v-for="browser in filteredCookieBrowsers"
-                    :key="browserKey(browser)"
-                    class="flex items-center gap-3 rounded-lg border border-line bg-[rgba(8,11,24,0.62)] p-3 transition"
-                    :class="
-                      browser.email && !browser.error && !browser.restricted
-                        ? 'cursor-pointer hover:border-gray-600'
-                        : 'opacity-70'
-                    "
-                  >
-                    <input
-                      v-model="selectedBrowsers"
-                      class="h-4 w-4 shrink-0 accent-blue-600"
-                      type="checkbox"
-                      :value="browserKey(browser)"
-                      :disabled="
-                        !browser.email || browser.error !== '' || browser.restricted !== ''
-                      "
-                    />
-                    <span class="min-w-0 flex-1">
-                      <span
-                        v-tooltip.overflow="browser.email || browser.browser || browser.address"
-                        class="block truncate text-sm font-medium text-white"
-                        >{{ browser.email || browser.browser || browser.address }}</span
-                      >
-                      <span class="flex min-w-0 items-center gap-1.5">
-                        <span
-                          v-tooltip.overflow="browserSummary(browser)"
-                          class="truncate text-xs text-gray-400"
-                          >{{ browserSummary(browser) }}</span
-                        >
-                        <span
-                          v-if="browser.device_bound"
-                          v-tooltip="t('accounts.deviceBound')"
-                          class="shrink-0 rounded border border-amber-500/35 bg-amber-500/10 px-1.5 text-xs text-amber-300"
-                          @click="tapTooltip"
-                          >{{ t('accounts.deviceBoundShort') }}</span
-                        >
-                      </span>
-                      <span
-                        v-if="browser.sign_in_required"
-                        class="mt-1 block text-xs leading-5 text-gray-400"
-                        >{{ t('accounts.signInUpdates') }}</span
-                      >
-                      <span
-                        v-if="browser.restricted"
-                        class="mt-1 block text-xs leading-5 [overflow-wrap:anywhere] text-red-300"
-                        >{{ t('state.restricted') }} ·
-                        <LinkedText :text="logText(browser.restricted)" compact
-                      /></span>
-                    </span>
-                    <span class="flex shrink-0 items-center gap-1.5">
-                      <span v-if="browser.imported" class="text-xs text-gray-400">{{
-                        t('accounts.alreadyImported')
-                      }}</span>
-                      <span
-                        v-if="browser.benefit_tier"
-                        class="rounded border px-1.5 text-xs font-medium"
-                        :class="tierBadgeClass(browser.benefit_tier)"
-                        >{{ browser.benefit_tier }}</span
-                      >
-                    </span>
-                  </label>
-                </div>
-              </div>
-              <div class="mt-4 rounded border border-line">
-                <button
-                  type="button"
-                  class="flex w-full items-center gap-2 px-3 py-2 text-sm text-gray-300 hover:text-white"
-                  :aria-expanded="moreSettingsOpen"
-                  @click="moreSettingsOpen = !moreSettingsOpen"
-                >
-                  <DisclosureChevron :open="moreSettingsOpen"
-                    ><UiIcon name="chevronRight" :size="14"
-                  /></DisclosureChevron>
-                  {{ t('accounts.moreSettings') }}
-                </button>
-                <UiCollapse :open="moreSettingsOpen">
-                  <div class="space-y-4 border-t border-line p-3">
-                    <label class="block">
-                      <span class="mb-1 block text-sm font-medium text-gray-300">{{
-                        t('accounts.proxy')
-                      }}</span>
-                      <input
-                        v-model.trim="accountEnvironment.proxy"
-                        class="w-full rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-3 py-2 text-white transition focus:border-cyan-400/60 focus:outline-none"
-                        placeholder="socks5://127.0.0.1:1080"
-                      />
-                    </label>
-                  </div>
-                </UiCollapse>
-              </div>
-              <div class="mt-6 flex gap-2">
-                <button
-                  class="glass-btn flex-1 rounded-lg py-2 text-sm text-gray-200 transition hover:text-white disabled:opacity-50"
-                  type="button"
-                  :disabled="pendingAction === 'browser-import'"
-                  @click="closeBrowserImport"
-                >
-                  {{ t('common.cancel') }}
-                </button>
-                <button
-                  class="glass-btn-primary flex-1 rounded-lg py-2 text-sm font-medium text-white tabular-nums transition disabled:opacity-50"
-                  type="submit"
-                  :disabled="selectedBrowsers.length === 0 || pendingAction !== ''"
-                  :aria-busy="pendingAction === 'browser-import'"
-                >
-                  {{
-                    selectedBrowsers.length > 0
-                      ? t('accounts.importSelectedCount').replace(
-                          '{count}',
-                          String(selectedBrowsers.length),
-                        )
-                      : t('accounts.importSelected')
-                  }}
-                </button>
-              </div>
-            </form>
-          </FocusScope>
-        </div>
-        <div
-          v-if="showPairingDialog"
-          class="glass-overlay modal-overlay"
-          @pointerdown="pressOverlay"
-          @click="dismissOverlay($event, closePairing)"
-        >
-          <FocusScope trapped loop as-child @unmount-auto-focus="restoreModalFocus">
-            <div
-              class="glass-modal mx-4 w-full max-w-lg rounded-xl p-6 focus:outline-none"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="pairing-title"
-              tabindex="-1"
-            >
-              <div class="mb-3 flex items-center justify-between">
-                <h3 id="pairing-title" class="text-lg font-bold text-white">
-                  {{ t('accounts.remoteAdd') }}
-                </h3>
-                <button
-                  v-tooltip="t('common.close')"
-                  class="rounded p-1 text-gray-500 hover:bg-line hover:text-white"
-                  type="button"
-                  :aria-label="t('common.close')"
-                  @click="closePairing"
-                >
-                  <UiIcon name="close" :size="15" />
-                </button>
-              </div>
-              <ol class="mb-4 list-decimal space-y-1 pl-5 text-sm leading-6 text-gray-400">
-                <li>
-                  <template
-                    v-for="(part, position) in t('accounts.remoteStep1').split('{download}')"
-                    :key="position"
-                  >
-                    <a
-                      v-if="position > 0"
-                      class="text-blue-400 hover:underline"
-                      href="https://github.com/Mag1cFall/AIStudio2API/releases/latest"
-                      target="_blank"
-                      rel="noreferrer"
-                      >{{ t('accounts.remoteDownload') }}</a
-                    >{{ part }}
-                  </template>
-                </li>
-                <li>{{ t('accounts.remoteStep2') }}</li>
-              </ol>
-              <label v-if="pairingLoopback" class="mb-4 block">
-                <span class="mb-1 block text-xs font-medium text-gray-400">{{
-                  t('accounts.remoteAddress')
-                }}</span>
-                <input
-                  v-model="pairingAddress"
-                  type="url"
-                  spellcheck="false"
-                  autocomplete="off"
-                  class="w-full rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-3 py-1.5 font-mono text-sm text-gray-200 transition focus:border-cyan-400/60 focus:outline-none"
-                />
-                <span class="mt-1 block text-xs leading-5 text-gray-500">{{
-                  t('accounts.remoteAddressHelp')
-                }}</span>
-              </label>
-              <p v-if="pairingInsecure" class="mb-4 flex gap-2 text-xs leading-5 text-amber-200">
-                <UiIcon name="warning" :size="14" class="mt-0.5 shrink-0" />
-                {{ t(pairingLoopback ? 'accounts.remoteHttpsAddress' : 'accounts.remoteHttps') }}
-              </p>
-              <div
-                class="mb-2 grid grid-cols-2 rounded-lg border border-line bg-[rgba(8,11,24,0.62)] p-0.5"
-                role="radiogroup"
-                :aria-label="t('accounts.remoteSource')"
-              >
-                <button
-                  v-for="login in [false, true]"
-                  :key="String(login)"
-                  type="button"
-                  role="radio"
-                  :aria-checked="pairingLogin === login"
-                  class="rounded px-2.5 py-1 text-xs leading-4 transition-colors"
-                  :class="
-                    pairingLogin === login
-                      ? 'bg-raised text-white'
-                      : 'text-gray-400 hover:text-gray-200'
-                  "
-                  @click="pairingLogin = login"
-                >
-                  {{ t(login ? 'accounts.remoteLogin' : 'accounts.remoteChrome') }}
-                </button>
-              </div>
-              <div
-                class="mb-2 grid grid-cols-2 rounded-lg border border-line bg-[rgba(8,11,24,0.62)] p-0.5"
-                role="radiogroup"
-                :aria-label="t('accounts.remoteSystem')"
-              >
-                <button
-                  v-for="system in ['windows', 'unix'] as const"
-                  :key="system"
-                  type="button"
-                  role="radio"
-                  :aria-checked="pairingSystem === system"
-                  class="rounded px-2.5 py-1 text-xs leading-4 transition-colors"
-                  :class="
-                    pairingSystem === system
-                      ? 'bg-raised text-white'
-                      : 'text-gray-400 hover:text-gray-200'
-                  "
-                  @click="pairingSystem = system"
-                >
-                  {{ t(system === 'windows' ? 'accounts.remoteWindows' : 'accounts.remoteUnix') }}
-                </button>
-              </div>
-              <div
-                v-if="loadingPairing"
-                role="status"
-                class="flex items-center justify-center gap-2 rounded-lg border border-line bg-[rgba(8,11,24,0.62)] py-6 text-sm text-gray-400"
-              >
-                <UiIcon name="spinner" :size="15" />
-                <span>{{ t('common.loading') }}</span>
-              </div>
-              <div
-                v-else-if="pairingError"
-                role="alert"
-                class="flex items-center gap-3 rounded border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-300"
-              >
-                <UiIcon name="warning" :size="15" class="shrink-0" />
-                <span class="min-w-0 flex-1 break-words">{{ pairingError }}</span>
-                <button
-                  type="button"
-                  class="shrink-0 rounded border border-red-500/40 px-2.5 py-1 text-xs hover:bg-red-500/10"
-                  @click="loadPairing"
-                >
-                  {{ t('usage.retry') }}
-                </button>
-              </div>
-              <template v-else-if="pairing">
-                <div
-                  class="mb-3 flex items-start gap-2 rounded-lg border border-line bg-[rgba(8,11,24,0.62)] py-1.5 pr-1.5 pl-3"
-                >
-                  <code class="min-w-0 flex-1 py-0.5 font-mono text-sm text-gray-200 select-all"
-                    ><template v-for="(part, index) in pairingCommand.split(' ')" :key="index"
-                      >{{ index === 0 ? '' : ' '
-                      }}<span class="inline-block max-w-full [overflow-wrap:anywhere]">{{
-                        part
-                      }}</span></template
-                    ></code
-                  >
-                  <button
-                    class="flex shrink-0 items-center gap-1 rounded px-2 py-1 text-xs text-gray-400 transition hover:bg-raised hover:text-white"
-                    type="button"
-                    @click="copyPairing"
-                  >
-                    <UiIcon :name="copiedPairing ? 'check' : 'copy'" :size="13" />
-                    <span class="grid text-left whitespace-nowrap">
-                      <span
-                        class="[grid-area:1/1]"
-                        :class="{ invisible: copiedPairing }"
-                        :aria-hidden="copiedPairing"
-                        >{{ t('common.copy') }}</span
-                      >
-                      <span
-                        class="[grid-area:1/1]"
-                        :class="{ invisible: !copiedPairing }"
-                        :aria-hidden="!copiedPairing"
-                        >{{ t('common.copied') }}</span
-                      >
-                    </span>
-                  </button>
-                </div>
-                <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                  <p class="text-xs text-gray-500">
-                    {{
-                      t('accounts.remoteExpires').replace(
-                        '{time}',
-                        new Date(pairing.expires_at).toLocaleTimeString(locale, {
-                          hour12: false,
-                        }),
-                      )
-                    }}
-                  </p>
-                  <button
-                    class="flex items-center gap-1 rounded px-2 py-1 text-xs text-gray-400 transition hover:bg-raised hover:text-white disabled:opacity-50"
-                    type="button"
-                    :disabled="pendingAction === 'pairing-renew'"
-                    :aria-busy="pendingAction === 'pairing-renew'"
-                    @click="renewPairing"
-                  >
-                    <UiIcon
-                      name="refresh"
-                      :size="13"
-                      :class="{ 'animate-spin': pendingAction === 'pairing-renew' }"
-                    />
-                    {{ t('accounts.remoteRenew') }}
-                  </button>
-                </div>
-              </template>
-            </div>
-          </FocusScope>
-        </div>
+        <AccountEditorModal
+          :open="showEditor"
+          :draft="draft"
+          :accounts="accounts"
+          :editing-account-i-d="editingAccountID"
+          :pending-action="pendingAction"
+          :now="now"
+          :restore-modal-focus="restoreModalFocus"
+          @close="closeEditor"
+          @save="saveAccount"
+          @update:enabled="draft.enabled = $event"
+          @update:note="draft.note = $event"
+        />
+        <BrowserLoginModal
+          :open="showBrowserLogin"
+          :account-environment="accountEnvironment"
+          :pending-action="pendingAction"
+          :restore-modal-focus="restoreModalFocus"
+          @close="closeBrowserLogin"
+          @submit="beginBrowserLogin"
+        />
+        <ChromeImportModal
+          :open="showChromeImport"
+          :account-environment="accountEnvironment"
+          :pending-action="pendingAction"
+          :run-action="runAction"
+          :clear-pending-action="() => (pendingAction = '')"
+          :on-action-error="actionError"
+          :restore-modal-focus="restoreModalFocus"
+          @close="closeChromeImport"
+        />
+        <CookieImportModal
+          :open="showCookieImport"
+          :account-environment="accountEnvironment"
+          :pending-action="pendingAction"
+          :run-action="runAction"
+          :clear-pending-action="() => (pendingAction = '')"
+          :restore-modal-focus="restoreModalFocus"
+          @close="closeCookieImport"
+        />
+        <BrowserImportModal
+          :open="showBrowserImport"
+          :account-environment="accountEnvironment"
+          :pending-action="pendingAction"
+          :run-action="runAction"
+          :clear-pending-action="() => (pendingAction = '')"
+          :on-action-error="actionError"
+          :restore-modal-focus="restoreModalFocus"
+          @close="closeBrowserImport"
+          @switch-to-cookie="switchToCookiePaste"
+          @update:proxy="accountEnvironment.proxy = $event"
+        />
+        <PairingModal
+          :open="showPairingDialog"
+          :pending-action="pendingAction"
+          :run-action="runAction"
+          :restore-modal-focus="restoreModalFocus"
+          @close="closePairing"
+        />
       </Teleport>
       <RemoteSyncModal
         v-if="isRemoteSyncReceiver"

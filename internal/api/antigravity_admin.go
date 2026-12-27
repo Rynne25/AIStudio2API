@@ -12,27 +12,30 @@ import (
 
 // AntigravityMITMConfig is the editable MITM gateway configuration returned and accepted by the admin API.
 type AntigravityMITMConfig struct {
-	Enabled          bool   `json:"enabled"`
-	ListenAddr       string `json:"listenAddr"`
-	Dir              string `json:"dir"`
-	HostsAutoManage  bool   `json:"hostsAutoManage"`
-	FailsafeEnabled  bool   `json:"failsafeEnabled"`
-	FailsafeOn429    bool   `json:"failsafeOn429"`
-	BypassMode       bool   `json:"bypassMode"`
-	HideNativeModels bool   `json:"hideNativeModels"`
-	InsecureUpstream bool   `json:"insecureUpstream"`
+	Enabled            bool   `json:"enabled"`
+	ListenAddr         string `json:"listenAddr"`
+	Dir                string `json:"dir"`
+	HostsAutoManage    bool   `json:"hostsAutoManage"`
+	FailsafeEnabled    bool   `json:"failsafeEnabled"`
+	FailsafeOn429      bool   `json:"failsafeOn429"`
+	BypassMode         bool   `json:"bypassMode"`
+	HideNativeModels   bool   `json:"hideNativeModels"`
+	InsecureUpstream   bool   `json:"insecureUpstream"`
+	OverrideIDEVersion bool   `json:"overrideIdeVersion"`
+	HoldOnRestartMs    int    `json:"holdOnRestartMs"`
 }
 
 // AntigravityStatus combines MITM gateway runtime status, hosts/CA metadata, and Token Saver telemetry.
 type AntigravityStatus struct {
-	MITM       AntigravityMITMConfig            `json:"mitm"`
-	Gateway    mitm.GatewayStats                `json:"gateway"`
-	CAExists   bool                             `json:"caExists"`
-	TokenSaver tokensaver.Config                `json:"tokenSaver"`
-	Stats      tokensaver.StatsSnapshot         `json:"stats"`
-	Events     []tokensaver.Event               `json:"events"`
-	AuthBypass mitm.AntigravityAuthBypassStatus `json:"authBypass"`
-	System     *AntigravitySystemStatus         `json:"system,omitempty"`
+	MITM                AntigravityMITMConfig            `json:"mitm"`
+	Gateway             mitm.GatewayStats                `json:"gateway"`
+	CAExists            bool                             `json:"caExists"`
+	TokenSaver          tokensaver.Config                `json:"tokenSaver"`
+	TokenSaverPublicAPI bool                             `json:"tokenSaverPublicApi"`
+	Stats               tokensaver.StatsSnapshot         `json:"stats"`
+	Events              []tokensaver.Event               `json:"events"`
+	AuthBypass          mitm.AntigravityAuthBypassStatus `json:"authBypass"`
+	System              *AntigravitySystemStatus         `json:"system,omitempty"`
 }
 
 // AntigravityAdmin exposes native Antigravity MITM and Token Saver controls to the admin API.
@@ -72,6 +75,7 @@ func (s *server) registerAntigravity(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/antigravity/auth-bypass/remove", s.handleAntigravityRemoveAuthBypass)
 	mux.HandleFunc("PUT /api/antigravity/tokensaver", s.handleAntigravityUpdateTokenSaver)
 	mux.HandleFunc("GET /api/antigravity/tokensaver/events", s.handleAntigravityTokenSaverEvents)
+	s.registerAntigravityDiagnostics(mux)
 	s.registerAntigravitySystem(mux)
 }
 

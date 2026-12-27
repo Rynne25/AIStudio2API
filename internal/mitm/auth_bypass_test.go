@@ -1,6 +1,8 @@
 package mitm
 
 import (
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -35,5 +37,39 @@ func TestAuthBypassInjectAndCheck(t *testing.T) {
 	}
 	if st.Bypassed {
 		t.Fatalf("expected bypassed=false after remove")
+	}
+}
+
+func TestSyncGoogleAccountsBypassPreservesRealAccount(t *testing.T) {
+	dir := t.TempDir()
+	accountsPath := filepath.Join(dir, "google_accounts.json")
+	orig := `{"active":"real-user@gmail.com","old":["older@gmail.com"]}` + "\n"
+	if err := os.WriteFile(accountsPath, []byte(orig), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	syncGoogleAccountsBypass(accountsPath, "antigravity-bypass@local.dev")
+
+	got, err := os.ReadFile(accountsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != orig {
+		t.Fatalf("expected existing real account preserved verbatim, got %q", string(got))
+	}
+
+	// Empty file initializes safely.
+	emptyAccountsPath := filepath.Join(dir, "empty_google_accounts.json")
+	syncGoogleAccountsBypass(emptyAccountsPath, "antigravity-bypass@local.dev")
+	raw, err := os.ReadFile(emptyAccountsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if parsed["active"] != "antigravity-bypass@local.dev" {
+		t.Fatalf("expected active bypass email when uninitialized, got %v", parsed["active"])
 	}
 }

@@ -2,14 +2,17 @@ package main
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"log/slog"
+	"mime"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -38,14 +41,21 @@ type slotState struct {
 }
 
 type switcher struct {
-	slots      map[slotID]*slotState
-	active     atomic.Pointer[slotState]
-	startedAt  time.Time
-	mu         sync.RWMutex
-	lastSwitch time.Time
-	httpClient *http.Client
-	deployer   *autoDeployer
+	slots       map[slotID]*slotState
+	active      atomic.Pointer[slotState]
+	startedAt   time.Time
+	mu          sync.RWMutex
+	lastSwitch  time.Time
+	httpClient  *http.Client
+	deployer    *autoDeployer
+	adminToken  string
+	idleTimeout time.Duration
+	acceptMu    sync.RWMutex
+	connCount   atomic.Int64
+	connWG      sync.WaitGroup
 }
+
+const defaultProxyIdleTimeout = 10 * time.Minute
 
 func newSwitcher(aHTTP, aTLS, bHTTP, bTLS string, initial slotID) (*switcher, error) {
 	if initial != slotA && initial != slotB {
@@ -54,9 +64,11 @@ func newSwitcher(aHTTP, aTLS, bHTTP, bTLS string, initial slotID) (*switcher, er
 	sa := &slotState{id: slotA, httpAddr: aHTTP, tlsAddr: aTLS}
 	sb := &slotState{id: slotB, httpAddr: bHTTP, tlsAddr: bTLS}
 	s := &switcher{
-		slots:      map[slotID]*slotState{slotA: sa, slotB: sb},
-		startedAt:  time.Now(),
-		httpClient: &http.Client{Timeout: 3 * time.Second},
+		slots:       map[slotID]*slotState{slotA: sa, slotB: sb},
+		startedAt:   time.Now(),
+		httpClient:  &http.Client{Timeout: 3 * time.Second},
+		adminToken:  strings.TrimSpace(os.Getenv("AISTUDIO_SWITCH_ADMIN_TOKEN")),
+		idleTimeout: defaultProxyIdleTimeout,
 	}
 	s.active.Store(s.slots[initial])
 	return s, nil
@@ -154,8 +166,16 @@ func (s *switcher) status() statusSnapshot {
 	return snap
 }
 
+func enableTCPKeepAlive(c net.Conn) {
+	if tc, ok := c.(*net.TCPConn); ok {
+		_ = tc.SetKeepAlive(true)
+		_ = tc.SetKeepAlivePeriod(30 * time.Second)
+	}
+}
+
 func (s *switcher) proxyConn(client net.Conn, isTLS bool) {
 	defer client.Close()
+	enableTCPKeepAlive(client)
 	st := s.activeSlot()
 	target := st.httpAddr
 	counter := &st.httpActive
@@ -171,20 +191,39 @@ func (s *switcher) proxyConn(client net.Conn, isTLS bool) {
 		return
 	}
 	defer upstream.Close()
+	enableTCPKeepAlive(upstream)
 
 	st.totalConns.Add(1)
 	counter.Add(1)
 	defer counter.Add(-1)
 
-	pipeBidirectional(client, upstream)
+	pipeBidirectional(client, upstream, s.idleTimeout)
 }
 
-func pipeBidirectional(a, b net.Conn) {
+func pipeBidirectional(a, b net.Conn, idleTimeout time.Duration) {
 	var wg sync.WaitGroup
 	wg.Add(2)
 	copyHalf := func(dst, src net.Conn) {
 		defer wg.Done()
-		_, _ = io.Copy(dst, src)
+		buf := make([]byte, 32*1024)
+		for {
+			if idleTimeout > 0 {
+				_ = src.SetReadDeadline(time.Now().Add(idleTimeout))
+			}
+			nr, rErr := src.Read(buf)
+			if nr > 0 {
+				if idleTimeout > 0 {
+					_ = dst.SetWriteDeadline(time.Now().Add(idleTimeout))
+				}
+				nw, wErr := dst.Write(buf[:nr])
+				if wErr != nil || nw != nr {
+					break
+				}
+			}
+			if rErr != nil {
+				break
+			}
+		}
 		if cw, ok := dst.(interface{ CloseWrite() error }); ok {
 			_ = cw.CloseWrite()
 		}
@@ -192,6 +231,32 @@ func pipeBidirectional(a, b net.Conn) {
 	go copyHalf(b, a)
 	go copyHalf(a, b)
 	wg.Wait()
+}
+
+func (s *switcher) waitConnections(timeout time.Duration) bool {
+	if timeout <= 0 {
+		return s.connCount.Load() == 0
+	}
+	deadline := time.Now().Add(timeout)
+	for s.connCount.Load() > 0 {
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	s.acceptMu.Lock()
+	defer s.acceptMu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		s.connWG.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return true
+	case <-time.After(time.Until(deadline)):
+		return false
+	}
 }
 
 func (s *switcher) serveTCP(ctx context.Context, ln net.Listener, isTLS bool) {
@@ -209,7 +274,20 @@ func (s *switcher) serveTCP(ctx context.Context, ln net.Listener, isTLS bool) {
 			time.Sleep(10 * time.Millisecond)
 			continue
 		}
-		go s.proxyConn(conn, isTLS)
+		s.acceptMu.RLock()
+		if ctx.Err() != nil {
+			s.acceptMu.RUnlock()
+			_ = conn.Close()
+			return
+		}
+		s.connCount.Add(1)
+		s.connWG.Add(1)
+		s.acceptMu.RUnlock()
+		go func(c net.Conn) {
+			defer s.connCount.Add(-1)
+			defer s.connWG.Done()
+			s.proxyConn(c, isTLS)
+		}(conn)
 	}
 }
 
@@ -284,7 +362,67 @@ func (s *switcher) adminHandler() http.Handler {
 		slog.Info("auto-update toggled", "enabled", req.Enabled)
 		writeJSON(w, http.StatusOK, s.status())
 	})
-	return mux
+	return s.hardenAdminHandler(mux)
+}
+
+func (s *switcher) hardenAdminHandler(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if sfs := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))); sfs != "" && sfs != "same-origin" && sfs != "none" {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "cross-origin request rejected"})
+			return
+		}
+		if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
+			u, err := url.Parse(origin)
+			if err != nil || u.Host == "" || !strings.EqualFold(u.Host, r.Host) {
+				writeJSON(w, http.StatusForbidden, map[string]string{"error": "origin mismatch"})
+				return
+			}
+		}
+		if s.adminToken != "" {
+			auth := strings.TrimSpace(r.Header.Get("Authorization"))
+			const prefix = "Bearer "
+			if !strings.HasPrefix(auth, prefix) {
+				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+				return
+			}
+			got := strings.TrimPrefix(auth, prefix)
+			if subtle.ConstantTimeCompare([]byte(got), []byte(s.adminToken)) != 1 {
+				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+				return
+			}
+		}
+		if r.Method == http.MethodPost {
+			mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+			if err != nil || mt != "application/json" {
+				writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "Content-Type must be application/json"})
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func isLoopbackListenAddr(addr string) bool {
+	host, _, err := net.SplitHostPort(strings.TrimSpace(addr))
+	if err != nil {
+		return false
+	}
+	host = strings.Trim(host, "[]")
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func validateAdminListen(addr, token string) error {
+	if isLoopbackListenAddr(addr) {
+		return nil
+	}
+	if strings.TrimSpace(token) == "" {
+		return fmt.Errorf("refusing non-loopback -admin-listen %q without AISTUDIO_SWITCH_ADMIN_TOKEN", addr)
+	}
+	return nil
 }
 
 func setupLogger(logFile string) func() {
@@ -323,6 +461,7 @@ func main() {
 	initial := flag.String("initial-slot", "a", "initial active slot (a or b)")
 	runtimeDir := flag.String("runtime-dir", "", "runtime directory containing aistudio2api-a/b.exe for auto-deploy")
 	watchBinary := flag.String("watch-binary", "", "binary path to watch for automatic zero-downtime blue-green deploy")
+	maxDrainWait := flag.Duration("max-drain-wait", defaultMaxDrainWait, "hard ceiling for draining an old slot before forcing stop")
 	logFile := flag.String("log-file", "", "optional log file path (for -H windowsgui builds)")
 	flag.Parse()
 
@@ -334,8 +473,15 @@ func main() {
 		slog.Error("invalid switcher configuration", "error", err)
 		os.Exit(1)
 	}
+	if err := validateAdminListen(*adminListen, sw.adminToken); err != nil {
+		slog.Error("invalid admin listen configuration", "error", err)
+		os.Exit(1)
+	}
 	if strings.TrimSpace(*runtimeDir) != "" && strings.TrimSpace(*watchBinary) != "" {
 		sw.deployer = newAutoDeployer(sw, *runtimeDir, *watchBinary)
+		if *maxDrainWait > 0 {
+			sw.deployer.maxDrainWait = *maxDrainWait
+		}
 		sw.deployer.seedBaseline()
 	}
 
@@ -389,4 +535,7 @@ func main() {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = adminSrv.Shutdown(shutdownCtx)
+	if !sw.waitConnections(10 * time.Second) {
+		slog.Warn("timed out waiting for active proxy connections to close")
+	}
 }

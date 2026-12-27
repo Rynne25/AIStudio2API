@@ -1,11 +1,14 @@
 package requestdb
 
 import (
+	"bytes"
 	"context"
+	"encoding/csv"
 	"errors"
 	"fmt"
 	"math"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -113,5 +116,60 @@ func TestLedgerTimeZoneChange(t *testing.T) {
 	}
 	if report := usage(at.Add(-time.Minute), at.Add(time.Minute), time.Minute); report.Totals.Requests != 1 || report.Totals.InputTokens != 10 {
 		t.Fatalf("原始记录 totals=%+v", report.Totals)
+	}
+}
+
+func TestExportRecordsCSVFormulaSanitization(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "requests.db")
+	logs := func(level, message string, attrs ...any) {
+		if level != "INFO" {
+			t.Errorf("%s %s %v", level, message, attrs)
+		}
+	}
+	store, err := Open(path, logs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	now := time.Now().UTC()
+	store.Record(Row{
+		ID:       "=CMD()",
+		Time:     now,
+		Protocol: "+evil",
+		Path:     "-path",
+		Model:    "@model",
+		Channel:  "=chan",
+		APIKey:   "+key",
+		State:    "=state",
+		Attempts: []api.RequestAttempt{{Error: "=attempt"}},
+	})
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err = Open(path, logs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	var buf bytes.Buffer
+	if err := store.ExportRecords(context.Background(), api.UsageRecordQuery{
+		From: now.Add(-time.Hour), To: now.Add(time.Hour),
+	}, &buf); err != nil {
+		t.Fatal(err)
+	}
+	raw := strings.TrimPrefix(buf.String(), "\xef\xbb\xbf")
+	rows, err := csv.NewReader(strings.NewReader(raw)).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("rows=%d, want 2", len(rows))
+	}
+	row := rows[1]
+	// indices: 1=id, 2=protocol, 7=channel, 8=api_key, 10=state
+	for _, idx := range []int{1, 2, 7, 8, 10} {
+		if !strings.HasPrefix(row[idx], "'") {
+			t.Errorf("col %d = %q, expected leading single quote", idx, row[idx])
+		}
 	}
 }

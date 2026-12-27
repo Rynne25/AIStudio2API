@@ -197,6 +197,9 @@ func (auth *adminAuth) ApplyConfig(enabled bool, username, password string, w ht
 }
 
 // handler 组装管理端同源检查、请求体上限与按实时开关分流的回环/会话认证链
+// maxPromptBodyBytes caps PUT /api/prompts/{id} JSON payloads without inheriting the ~683 MiB public upload limit.
+const maxPromptBodyBytes int64 = 16 << 20
+
 func (auth *adminAuth) handler(next http.Handler) http.Handler {
 	routes := func(root http.Handler) http.Handler {
 		mux := http.NewServeMux()
@@ -216,7 +219,7 @@ func (auth *adminAuth) handler(next http.Handler) http.Handler {
 		case r.Method == http.MethodPost && r.URL.Path == "/api/prompts/media":
 			limit = openAIFileMaxBytes
 		case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/api/prompts/"):
-			limit = maxPublicBodyBytes
+			limit = maxPromptBodyBytes
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		if !auth.isEnabled() {
@@ -291,7 +294,13 @@ func (auth *adminAuth) login(w http.ResponseWriter, r *http.Request) {
 		writeAdminError(w, http.StatusBadRequest, "invalid_request", "Invalid login request")
 		return
 	}
-	peer, _, _ := net.SplitHostPort(r.RemoteAddr)
+	// Key throttling strictly on the TCP peer IP; never trust spoofable X-Forwarded-For / Forwarded / X-Real-IP headers.
+	// Behind a loopback reverse proxy all forwarded clients intentionally share the proxy's peer bucket (fail-closed)
+	// unless an explicit trusted-proxy configuration is introduced.
+	peer, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil || peer == "" {
+		peer = r.RemoteAddr
+	}
 	now := time.Now()
 	auth.mu.Lock()
 	defer auth.mu.Unlock()

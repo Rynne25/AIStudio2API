@@ -129,7 +129,8 @@ func applyCompact(contents []any, cfg Config, agCompact bool, estTokensBefore in
 				continue
 			}
 			orig := ref.get()
-			if len(orig) < foldMinChars || hasMarkerPrefix(orig) {
+			_, strippedBody, _ := stripAntigravityToolEnvelope(orig)
+			if len(orig) < foldMinChars || hasMarkerPrefix(orig) || hasMarkerPrefix(strippedBody) {
 				continue
 			}
 			replacement, saved := foldToolOutput(orig)
