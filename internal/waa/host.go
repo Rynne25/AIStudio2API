@@ -18,8 +18,22 @@ import (
 	"github.com/Mag1cFall/AIStudio2API/internal/waa/mozjs"
 )
 
-//go:embed dom.js
-var domJavaScript string
+//go:embed dom_core.js
+var domCoreJS string
+
+//go:embed dom_nodes.js
+var domNodesJS string
+
+//go:embed dom_webapi.js
+var domWebAPIJS string
+
+//go:embed dom_storage_media.js
+var domStorageMediaJS string
+
+//go:embed dom_events_install.js
+var domEventsInstallJS string
+
+var domJavaScript = domCoreJS + domNodesJS + domWebAPIJS + domStorageMediaJS + domEventsInstallJS
 
 //go:embed firefox159.json.gz
 var firefoxShapeGzip []byte
