@@ -147,7 +147,8 @@ func (hm *HostsManager) Remove() error {
 		return err
 	}
 	content := string(raw)
-	if !hm.inspect(content).ManagedActive {
+	status := hm.inspect(content)
+	if !status.ManagedActive && !hasHostsMarkers(content) {
 		return nil
 	}
 	cleaned := hm.stripLines(content, false)
@@ -159,6 +160,16 @@ func (hm *HostsManager) Remove() error {
 	return writeHostsAtomic(hm.path, []byte(b.String()))
 }
 
+func hasHostsMarkers(content string) bool {
+	for _, rawLine := range splitLines(content) {
+		trimmed := strings.TrimSpace(rawLine)
+		if trimmed == hostsMarkerStart || trimmed == hostsMarkerEnd {
+			return true
+		}
+	}
+	return false
+}
+
 func (hm *HostsManager) inspect(content string) HostsStatus {
 	status := HostsStatus{Path: hm.path}
 	inBlock := false
@@ -167,7 +178,6 @@ func (hm *HostsManager) inspect(content string) HostsStatus {
 		trimmed := strings.TrimSpace(rawLine)
 		if trimmed == hostsMarkerStart {
 			inBlock = true
-			status.ManagedActive = true
 			continue
 		}
 		if trimmed == hostsMarkerEnd {
@@ -179,7 +189,9 @@ func (hm *HostsManager) inspect(content string) HostsStatus {
 			continue
 		}
 		activeSet[matchedHost] = struct{}{}
-		if !inBlock {
+		if inBlock {
+			status.ManagedActive = true
+		} else {
 			status.ExternalEntries = true
 			status.ExternalLines = append(status.ExternalLines, trimmed)
 		}

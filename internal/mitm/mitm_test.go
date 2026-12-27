@@ -333,6 +333,37 @@ func TestHostsManager(t *testing.T) {
 	if string(coexist) != bare9Router {
 		t.Fatalf("expected bare 9router hosts untouched, got:\n%s", coexist)
 	}
+
+	// Empty marker block (stripped entries) must NOT count as ManagedActive,
+	// must be repaired by Apply, and must be cleaned up by Remove.
+	emptyBlock := initial + hostsMarkerStart + "\r\n" + hostsMarkerEnd + "\r\n"
+	if err := os.WriteFile(path, []byte(emptyBlock), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st, err = hm.Status()
+	if err != nil {
+		t.Fatalf("Status empty block: %v", err)
+	}
+	if st.ManagedActive || len(st.ActiveHosts) != 0 {
+		t.Fatalf("expected empty marker block inactive, got %+v", st)
+	}
+	st, err = hm.Apply(false)
+	if err != nil {
+		t.Fatalf("Apply empty block: %v", err)
+	}
+	if !st.ManagedActive || len(st.ActiveHosts) != 2 {
+		t.Fatalf("expected Apply to repair empty marker block, got %+v", st)
+	}
+	if err := os.WriteFile(path, []byte(emptyBlock), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := hm.Remove(); err != nil {
+		t.Fatalf("Remove empty block: %v", err)
+	}
+	cleaned, _ := os.ReadFile(path)
+	if strings.Contains(string(cleaned), hostsMarkerStart) || strings.Contains(string(cleaned), hostsMarkerEnd) {
+		t.Fatalf("expected Remove to strip empty markers, got:\n%s", cleaned)
+	}
 }
 
 func TestEnvelopeAndPassthroughRewrite(t *testing.T) {
