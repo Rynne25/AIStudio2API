@@ -1,0 +1,347 @@
+.ms-prompt-box {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  max-width: 1000px;
+  margin: 0 auto;
+}
+
+.dragging-overlay {
+  position: absolute;
+  z-index: 10;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 174px;
+  margin: 0 12px 12px;
+  border: 4px dashed var(--color-v3-text-link);
+  border-radius: 12px;
+  backdrop-filter: blur(5px);
+  background-color: var(--color-v3-overlay-background);
+  box-shadow: var(--shadow-v3-lg);
+  font-weight: 500;
+  line-height: 21px;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.ms-prompt-box.file-drop-target-active .dragging-overlay,
+.dragging-overlay.dragging {
+  pointer-events: auto;
+  visibility: visible;
+  animation: fade-in-scale-up 0.2s ease-in-out forwards;
+}
+
+.prompt-box-container {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 12px 12px;
+  padding: 12px;
+  border: 1px solid var(--color-v3-outline-var);
+  border-radius: 12px;
+  background-color: var(--color-v3-surface-container-high);
+  box-shadow: var(--shadow-v3-md);
+  transition: box-shadow 0.2s ease-in-out;
+}
+
+.multi-media-row {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  margin: 0 -2px;
+  padding: 2px;
+  overflow-x: auto;
+}
+
+/* attachment 与官网 ms-prompt-media 一致：56 px 高的附件块，32 px 预览、文件名与 token 数、操作按钮 */
+.attachment {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  min-width: 180px;
+  max-width: 280px;
+  height: 56px;
+  padding: 8px 12px;
+  overflow: hidden;
+  border: 1px solid var(--color-v3-outline-var);
+  border-radius: 12px;
+  background-color: var(--color-v3-surface-container);
+  cursor: default;
+}
+
+.preview-container {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  overflow: hidden;
+  border-radius: 4px;
+  background-color: var(--color-v3-surface-container-highest);
+}
+
+.preview-container :is(img, video) {
+  width: 100%;
+  height: 100%;
+  border-radius: 4px;
+  cursor: pointer;
+  object-fit: cover;
+}
+
+.thumbnail-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  pointer-events: none;
+}
+
+.thumbnail-icon.interactive {
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.content-container {
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+  justify-content: center;
+  min-width: 0;
+}
+
+.attachment-name {
+  overflow: hidden;
+  color: var(--color-v3-text);
+  font-size: 12px;
+  line-height: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attachment-tokens,
+.attachment-preparing {
+  color: var(--color-v3-text-var);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.actions-container {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+}
+
+.divider {
+  width: 1px;
+  height: 24px;
+  background-color: var(--color-v3-outline-var);
+}
+
+.textarea-row {
+  display: flex;
+  align-items: flex-start;
+}
+
+.text-wrapper {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+}
+
+.textarea {
+  flex: 1 1 0;
+  width: 100%;
+  min-width: 0;
+  min-height: 21px;
+  max-height: 210px;
+  padding: 0;
+  border: none;
+  background-color: transparent;
+  color: var(--color-v3-text);
+  font-size: 14px;
+  line-height: 21px;
+  outline: none;
+  overflow-wrap: anywhere;
+  resize: none;
+  scrollbar-gutter: stable;
+  white-space: pre-wrap;
+}
+
+.textarea::placeholder {
+  color: var(--color-v3-text-var);
+}
+
+.buttons-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.button-row-left {
+  display: flex;
+  flex-grow: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.add-media,
+.stt-button {
+  width: 32px;
+  padding: 8px 6px;
+  border-color: var(--color-v3-outline);
+  background: transparent;
+}
+
+.stt-button.recording {
+  border-color: var(--color-v3-text-link);
+  color: var(--color-v3-text-link);
+}
+
+.file-input {
+  display: none;
+}
+
+.tools-button {
+  flex-shrink: 0;
+}
+
+.enabled-tool-scroll {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.enabled-tool-container {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  padding-inline: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.chevron-btn {
+  flex-shrink: 0;
+}
+
+.enabled-tool {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  max-height: 32px;
+  padding: 2px 8px;
+  border-radius: 12px;
+  background-color: var(--color-v3-button-container-accent);
+  cursor: default;
+}
+
+.tool-chip {
+  display: flex;
+  align-items: center;
+}
+
+.tool-icon {
+  margin-right: 4px;
+}
+
+.tool-name {
+  color: var(--color-v3-text-on-button);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 21px;
+  white-space: nowrap;
+}
+
+.enabled-tool [ms-button] {
+  padding: 0;
+}
+
+.enabled-tool [ms-button]:hover {
+  background-color: var(--color-v3-button-container-accent-hover);
+}
+
+.button-wrapper {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  margin-left: 8px;
+}
+
+.recording-time {
+  position: absolute;
+  right: calc(100% + 8px);
+  color: var(--color-v3-text-var);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.run-button .run-button-label {
+  min-width: 28px;
+}
+
+.run-button {
+  position: relative;
+}
+
+.run-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.stop-state {
+  position: absolute;
+  inset: 0;
+}
+
+.run-state.inactive {
+  visibility: hidden;
+}
+
+.tool-item {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  min-height: 32px;
+}
+
+.tool-label {
+  display: flex;
+  flex-grow: 1;
+  align-items: center;
+  min-width: 0;
+  color: var(--color-v3-text);
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 21px;
+}
+
+@keyframes fade-in-scale-up {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}

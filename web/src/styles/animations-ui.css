@@ -1,0 +1,225 @@
+/* Micro-animations: staggered panel entrance, luminous card hover glow, live status pulse */
+@keyframes aurora-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.aurora-enter {
+  animation: aurora-enter 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.aurora-enter:nth-child(2) {
+  animation-delay: 40ms;
+}
+
+.aurora-enter:nth-child(3) {
+  animation-delay: 80ms;
+}
+
+.aurora-enter:nth-child(4) {
+  animation-delay: 120ms;
+}
+
+.aurora-glow-hover {
+  transition:
+    border-color 200ms cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 220ms cubic-bezier(0.2, 0, 0, 1),
+    transform 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.aurora-glow-hover:hover {
+  border-color: rgba(165, 180, 252, 0.32);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.2),
+    inset 0 0 28px rgba(34, 211, 238, 0.05),
+    0 14px 40px -10px rgba(3, 5, 14, 0.72),
+    0 0 24px -10px rgba(99, 102, 241, 0.38);
+}
+
+@keyframes status-dot-pulse {
+  0%,
+  100% {
+    box-shadow:
+      0 0 8px rgba(34, 211, 238, 0.85),
+      0 0 0 0 rgba(34, 211, 238, 0.45);
+  }
+  50% {
+    box-shadow:
+      0 0 12px rgba(34, 211, 238, 0.95),
+      0 0 0 4px rgba(34, 211, 238, 0);
+  }
+}
+
+.status-dot-live {
+  background-color: #22d3ee;
+  animation: status-dot-pulse 2.2s ease-in-out infinite;
+}
+
+/* Reka UI modal, overlay, popover, select & dropdown keyframes */
+@keyframes glass-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes glass-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes glass-modal-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.965);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes glass-modal-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.97);
+  }
+}
+
+@keyframes glass-popover-in {
+  from {
+    opacity: 0.92;
+    transform: translate3d(0, -4px, 0) scale(0.975);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes glass-popover-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, -3px, 0) scale(0.97);
+  }
+}
+
+.glass-overlay[data-state='open'] {
+  animation: glass-fade-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.glass-overlay[data-state='closed'] {
+  animation: glass-fade-out 140ms ease-in both;
+}
+
+.glass-modal[data-state='open'] {
+  animation: glass-modal-in 210ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.glass-modal[data-state='closed'] {
+  animation: glass-modal-out 140ms ease-in both;
+}
+
+.glass-popover[data-state='open'],
+.ui-select-content[data-state='open'],
+.ui-popover[data-state='open'] {
+  transform-origin: var(
+    --reka-popover-content-transform-origin,
+    var(
+      --reka-select-content-transform-origin,
+      var(--reka-dropdown-menu-content-transform-origin, top)
+    )
+  );
+  animation: glass-popover-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.glass-popover[data-state='closed'],
+.ui-select-content[data-state='closed'],
+.ui-popover[data-state='closed'] {
+  animation: glass-popover-out 110ms ease-in both;
+}
+
+/* Main workspace lets the aurora mesh shine through */
+main.bg-canvas,
+.aurora-main {
+  background: transparent;
+}
+
+/* Toast notice transition */
+.notice-enter-active {
+  transition:
+    opacity 200ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.notice-leave-active {
+  transition:
+    opacity 150ms ease-in,
+    transform 150ms ease-in;
+}
+
+.notice-enter-from,
+.notice-leave-to {
+  opacity: 0;
+  transform: translate3d(0, 10px, 0) scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body::before,
+  .aurora-enter,
+  .status-dot-live,
+  .glass-overlay[data-state],
+  .glass-modal[data-state],
+  .glass-popover[data-state],
+  .ui-select-content[data-state],
+  .ui-popover[data-state] {
+    animation: none !important;
+  }
+
+  .aurora-glow-hover,
+  .glass-btn,
+  .glass-btn-primary,
+  .notice-enter-active,
+  .notice-leave-active {
+    transition: none !important;
+  }
+}
+
+/* Override scrollbar styling for sleek dark glass */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(165, 180, 252, 0.22);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(165, 180, 252, 0.38);
+}

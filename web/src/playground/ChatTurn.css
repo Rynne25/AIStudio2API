@@ -1,0 +1,455 @@
+.chat-turn {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+
+.chat-turn-container {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  max-width: 100%;
+  margin-bottom: 0;
+  padding: 8px 12px 24px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+}
+
+.chat-turn-container + .chat-turn-container {
+  margin-top: 8px;
+}
+
+.chat-turn-container:focus-visible,
+.chat-turn-container:not(.edit):has(> .actions-container [aria-expanded='true']) {
+  border-color: var(--color-v3-outline);
+}
+
+@media (hover: hover), (pointer: none) {
+  .chat-turn-container:hover:not(.edit) {
+    border-color: var(--color-v3-outline);
+  }
+
+  .chat-turn-container:hover > .actions-container .hover-or-edit,
+  .chat-turn-container:hover > .turn-footer .hover-or-edit {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .chat-turn-container:hover > .turn-footer {
+    background-color: var(--color-v3-surface);
+  }
+}
+
+.chat-turn-container.edit {
+  border-color: var(--color-v3-outline-accent);
+}
+
+.actions-container {
+  position: sticky;
+  z-index: 1;
+  top: 20px;
+  display: flex;
+  justify-content: flex-end;
+  width: 100%;
+  height: 0;
+}
+
+.chat-turn-container.has-code > .actions-container {
+  top: calc(56px * var(--ms-autoscroll-container-scrolled, 1));
+  transition: top 0.6s ease-in-out;
+}
+
+.actions {
+  position: absolute;
+  top: -32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 4px;
+  border-radius: 16px;
+  background-color: var(--color-v3-surface-container-high);
+}
+
+.chat-turn-container.model.has-code > .actions-container .actions {
+  transform: translateX(-8px);
+}
+
+.chat-turn-container.user.has-code > .actions-container .actions {
+  transform: translateX(-20px);
+}
+
+.hover-or-edit {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s ease-in-out;
+}
+
+/* 触屏上按钮条一直显示，随轮次滚动，没有作者一行时正文下移到按钮条之下 */
+@media (hover: none) {
+  .hover-or-edit {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .actions-container,
+  .chat-turn-container.has-code > .actions-container {
+    position: relative;
+    top: 0;
+  }
+
+  .chat-turn-container:not(:has(> .turn-content > .author-label)) > .turn-content {
+    margin-top: 12px;
+  }
+}
+
+.chat-turn-container:focus-within > .actions-container .hover-or-edit,
+.chat-turn-container:focus-within > .turn-footer .hover-or-edit,
+.chat-turn-container:has(> .actions-container [aria-expanded='true'])
+  > .actions-container
+  .hover-or-edit,
+.chat-turn-container:has(> .actions-container [aria-expanded='true']) > .turn-footer .hover-or-edit,
+.chat-turn-container.edit > .actions-container .hover-or-edit,
+.chat-turn-container.edit > .turn-footer .hover-or-edit {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.turn-content {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+}
+
+.author-label {
+  margin-top: 20px;
+  margin-bottom: 8px;
+  color: var(--color-v3-text-var);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.timestamp {
+  margin-left: 8px;
+  color: var(--color-v3-text-var);
+  cursor: default;
+  font-size: 11px;
+}
+
+.timestamp::before {
+  margin-right: 8px;
+  content: '•';
+}
+
+/* step 为步骤行所在的块：相邻步骤间隔 4 px，与正文间隔 12 px，取 dsh 对话流 */
+.step + .step {
+  margin-top: 4px;
+}
+
+.step + .answer-text,
+.answer-text + .step {
+  margin-top: 12px;
+}
+
+/* process-header 为 Agent 模式轮次完成后的过程标题：高度、下边框、字号与箭头取 dsh TurnProcessNodeView，颜色取 AI Studio 主题 */
+.process-header {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 33px;
+  padding: 0 0 8px;
+  border: none;
+  border-bottom: 0.5px solid var(--color-v3-outline-var);
+  background: none;
+  color: var(--color-v3-text-var);
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  transition: color 100ms;
+}
+
+.process-header:disabled {
+  cursor: default;
+}
+
+.process-header:hover:not(:disabled) {
+  color: var(--color-v3-text);
+}
+
+.process-header + * {
+  margin-top: 12px;
+}
+
+.process-label {
+  min-width: 0;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+  line-height: 24px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.process-chevron {
+  margin-left: 4px;
+}
+
+/* step-group 为展开过程中的步骤组标题：图标与箭头叠放、悬停或展开时显示箭头，字号与间距取 dsh ChatGroupSeat，颜色取 AI Studio 主题 */
+.step-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-v3-text-var);
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  line-height: 24px;
+  text-align: left;
+  transition: color 100ms;
+}
+
+.step-group:hover,
+.step-group:focus-visible {
+  color: var(--color-v3-text);
+}
+
+.group-leading {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.group-icon {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  transition: opacity 100ms;
+}
+
+.group-chevron {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 100ms;
+}
+
+.group-chevron,
+.step-group:is(:hover, :focus-visible, [aria-expanded='true']) .group-icon {
+  opacity: 0;
+}
+
+.step-group:is(:hover, :focus-visible, [aria-expanded='true']) .group-chevron {
+  opacity: 1;
+}
+
+.group-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.answer-text + .step-group,
+.step-group + .answer-text,
+.ui-collapse + .answer-text {
+  margin-top: 12px;
+}
+
+.user-chunk {
+  border-radius: 16px;
+  color: var(--color-on-surface);
+}
+
+.edit-textarea {
+  width: 100%;
+  min-height: 21px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--color-v3-text);
+  font-size: 14px;
+  line-height: 21px;
+  outline: none;
+  resize: none;
+  white-space: pre-wrap;
+}
+
+.model-error {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-error);
+}
+
+.model-error > span {
+  min-width: 0;
+}
+
+.finish-reason {
+  margin-top: 8px;
+  color: var(--color-v3-text-var);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.grounding-sources ol {
+  margin: 0;
+  padding-left: 24px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.grounding-sources a {
+  color: var(--color-v3-text-link);
+}
+
+.sources-title {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 32px 0 14px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 21px;
+}
+
+.sources-help {
+  display: inline-flex;
+  cursor: default;
+}
+
+.search-entry-point {
+  max-width: calc(100cqw - 32px);
+  margin-top: 22px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.search-entry-container {
+  padding: 12px 16px;
+  border: 1px solid var(--color-search-entry-point-border-color);
+  border-radius: 16px;
+  background-color: var(--color-search-entry-point-background-color);
+  color: var(--color-search-entry-point-color);
+}
+
+.search-entry-container-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 21px;
+}
+
+.search-entry-container-description {
+  padding: 8px 0;
+}
+
+.search-entry-container-description a {
+  color: var(--color-v3-text-link);
+}
+
+.search-chips {
+  display: flex;
+  align-items: center;
+  overflow-y: auto;
+  padding: 12px;
+  border: 1px solid var(--color-search-entry-point-container-border-color);
+  border-radius: 8px;
+  background-color: var(--color-search-entry-point-container-background-color);
+}
+
+.search-chips-icon {
+  padding: 4px 0;
+}
+
+.carousel {
+  display: flex;
+  flex-wrap: wrap;
+  row-gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style-type: none;
+  scrollbar-width: none;
+  white-space: nowrap;
+}
+
+.chip {
+  display: inline-block;
+  min-width: 20px;
+  margin: 0 8px;
+  padding: 5px 16px;
+  border: 1px solid var(--color-search-entry-point-chip-border-color);
+  border-radius: 16px;
+  background-color: var(--color-search-entry-point-chip-background-color);
+  color: var(--color-search-entry-point-chip-color);
+  text-align: center;
+  text-decoration: none;
+  user-select: none;
+}
+
+.chip:hover {
+  background-color: var(--color-search-entry-point-chip-hover-background-color);
+}
+
+.upscale-action {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  margin-top: 8px;
+  padding: 4px 12px;
+  border: 1px solid var(--color-v3-outline-var);
+  border-radius: 16px;
+  background: var(--color-v3-surface-container-high);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.upscale-action-icon {
+  color: var(--color-v3-text-var);
+}
+
+/* chunk-gap 为官网相邻两个用户轮次之间的间距：下内边距 24 px、上外边距 8 px、上内边距 8 px 与两条 1 px 边框 */
+.chunk-gap {
+  margin-bottom: 42px;
+}
+
+.file-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 4px 0 8px;
+  padding: 4px 8px;
+  border: 1px solid var(--color-v3-outline-var);
+  border-radius: 8px;
+  color: var(--color-v3-text);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.turn-footer {
+  position: absolute;
+  bottom: -20px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: unset;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background-color: transparent;
+}

@@ -85,12 +85,7 @@ export function useSelectOptions(
   return { options, selectedLabel, selectedKey }
 }
 
-// keepSelected 在选项末尾补上已不在数据中的筛选值，all 为表示全部的取值
-export function keepSelected<T extends string>(values: T[], selected: string, all: string): T[] {
-  return selected === all || (values as string[]).includes(selected)
-    ? values
-    : [...values, selected as T]
-}
+export { keepSelected } from './selectFilter'
 
 export const selectTriggerClass =
   'group flex items-center justify-between gap-2 text-left transition-colors hover:border-gray-600 data-[state=open]:border-blue-500 disabled:opacity-60'

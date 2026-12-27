@@ -5,19 +5,12 @@ import {
   DropdownMenuItem,
   DropdownMenuPortal,
   DropdownMenuRoot,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from 'reka-ui'
-import { displayState, stateKeys, type DisplayAccountState } from '@/accountState'
-import { api, ApiError } from '@/api'
-import { useDownloadProgress, waitsForCamoufox } from '@/camoufox'
+import { api } from '@/api'
 import { useConsole } from '@/console'
-import { elapsedText, serverTime, useSecondClock } from '@/elapsed'
-import { clearSearchOnEscape } from '@/keyboard'
+import { useSecondClock } from '@/elapsed'
 import { useI18n, type TranslationKey } from '@/i18n'
-import { usePaged } from '@/paging'
-import { preference } from '@/preference'
-import { maskedProxy } from '@/proxy'
 import type {
   Account,
   AccountDraft,
@@ -29,11 +22,16 @@ import type {
   Model,
 } from '@/types'
 import type { IconName } from '@/icons'
+import AccountFilterBar from './accounts/AccountFilterBar.vue'
+import AccountListToolbar from './accounts/AccountListToolbar.vue'
+import AccountModalsGroup from './accounts/AccountModalsGroup.vue'
 import AccountModelsDialog from './AccountModelsDialog.vue'
+import AccountTasksOverlay from './accounts/AccountTasksOverlay.vue'
+import { useAccountFilters } from './accounts/useAccountFilters'
+import { useAccountTaskHelpers } from './accounts/useAccountTaskHelpers'
 import AccountExits from './AccountExits.vue'
-import AccountRow, { reasonClass, type AccountReason } from './AccountRow.vue'
-import AutoDismissRow from './AutoDismissRow.vue'
-import CamoufoxProgressBar from './CamoufoxProgressBar.vue'
+import AccountRow from './AccountRow.vue'
+import type { AccountReason } from './accounts/accountReason'
 import DetailDialog from './DetailDialog.vue'
 import LinkedText from './LinkedText.vue'
 import LoginViewer from './LoginViewer.vue'
@@ -42,13 +40,6 @@ import RemoteSyncModal from './RemoteSyncModal.vue'
 import StagedRefreshIcon from './StagedRefreshIcon.vue'
 import UiIcon from './UiIcon.vue'
 import UiPager from './UiPager.vue'
-import UiSelect, { keepSelected } from './UiSelect.vue'
-import AccountEditorModal from './accounts/AccountEditorModal.vue'
-import BrowserImportModal from './accounts/BrowserImportModal.vue'
-import BrowserLoginModal from './accounts/BrowserLoginModal.vue'
-import ChromeImportModal from './accounts/ChromeImportModal.vue'
-import CookieImportModal from './accounts/CookieImportModal.vue'
-import PairingModal from './accounts/PairingModal.vue'
 
 const props = defineProps<{
   accounts: Account[]
@@ -70,7 +61,7 @@ const emit = defineEmits<{
   delete: [accounts: Account[]]
 }>()
 
-const { t, locale, errorText, logText } = useI18n()
+const { t, errorText, logText } = useI18n()
 const { commitDelete } = useConsole()
 const defaultAccountLocale = navigator.language
 const showEditor = ref(false)
@@ -135,11 +126,6 @@ const now = useSecondClock(
     pendingAction.value.startsWith('edit:') || props.tasks.some((task) => task.state === 'running'),
 )
 
-// elapsedSince 返回从 start 到现在的已用时间文字，start 为毫秒时间戳
-function elapsedSince(start: number): string {
-  return elapsedText(start, now.value, locale.value)
-}
-
 const modelsAccountID = ref('')
 const modelsTrigger = ref<HTMLElement | null>(null)
 const modelsAccount = computed(() =>
@@ -151,145 +137,25 @@ function openModels(account: Account, event: MouseEvent): void {
   modelsAccountID.value = account.id
 }
 
-const search = ref('')
-const selectedState = ref('')
-const selectedTier = ref('')
-const selectedEgress = ref('*')
-const states = computed(() =>
-  keepSelected(
-    [...new Set(props.accounts.map((account) => displayState(account)))],
-    selectedState.value,
-    '',
-  ),
-)
-const tiers = computed(() =>
-  keepSelected(
-    [...new Set(props.accounts.map((account) => account.benefit_tier))],
-    selectedTier.value,
-    '',
-  ),
-)
-const egresses = computed(() =>
-  keepSelected(
-    [...new Set(props.accounts.map((account) => account.egress))],
-    selectedEgress.value,
-    '*',
-  ),
-)
-
-type SortKey = 'name' | 'added' | 'state' | 'tier'
-
-const sortKeys: SortKey[] = ['name', 'added', 'state', 'tier']
-
-const sortLabels: Record<SortKey, TranslationKey> = {
-  name: 'accounts.sortName',
-  added: 'accounts.sortAdded',
-  state: 'accounts.sortState',
-  tier: 'accounts.sortTier',
-}
-
-const sortDirections: Record<SortKey, { asc: TranslationKey; desc: TranslationKey }> = {
-  name: { asc: 'accounts.sortNameAsc', desc: 'accounts.sortNameDesc' },
-  added: { asc: 'accounts.sortAddedAsc', desc: 'accounts.sortAddedDesc' },
-  state: { asc: 'accounts.sortStateAsc', desc: 'accounts.sortStateDesc' },
-  tier: { asc: 'accounts.sortTierAsc', desc: 'accounts.sortTierDesc' },
-}
-
-// tierRank 是按等级排序时各等级的先后，高等级在前（与后端 benefitTierPriority 顺序一致）
-const tierRank: Record<string, number> = { Ultra: 0, Pro: 1, Plus: 2, Free: 3 }
-
-// stateRank 是按状态排序时各状态的先后，需要用户处理的在前
-const stateRank: Record<DisplayAccountState, number> = {
-  auth_required: 0,
-  verification_required: 1,
-  restricted: 2,
-  unavailable: 3,
-  cooldown: 4,
-  disabled: 5,
-  busy: 6,
-  ready: 7,
-}
-
-const sort = preference<{ key: SortKey; descending: boolean }>(
-  'accounts.sort',
-  { key: 'name', descending: false },
-  (value) =>
-    typeof value === 'object' &&
-    value !== null &&
-    sortKeys.includes((value as { key?: SortKey }).key as SortKey) &&
-    typeof (value as { descending?: unknown }).descending === 'boolean',
-)
-
-function accountAddedTime(account: Account): number {
-  if (!account.added_at) return 0
-  const parsed = Date.parse(account.added_at)
-  return Number.isNaN(parsed) ? 0 : parsed
-}
-
-function toggleSort(key: SortKey): void {
-  sort.value =
-    sort.value.key === key
-      ? { key, descending: !sort.value.descending }
-      : { key, descending: key === 'added' }
-}
-
-function sortDirectionKey(key: SortKey, descending: boolean): TranslationKey {
-  return descending ? sortDirections[key].desc : sortDirections[key].asc
-}
-
-const visibleAccounts = computed(() => {
-  const needle = search.value.trim().toLowerCase()
-  return props.accounts.filter(
-    (account) =>
-      (account.label.toLowerCase().includes(needle) ||
-        account.id.toLowerCase().includes(needle) ||
-        (account.note ?? '').toLowerCase().includes(needle)) &&
-      (selectedState.value === '' || displayState(account) === selectedState.value) &&
-      (selectedTier.value === '' || account.benefit_tier === selectedTier.value) &&
-      (selectedEgress.value === '*' || account.egress === selectedEgress.value),
-  )
-})
-const sortedAccounts = computed(() => {
-  const { key, descending } = sort.value
-  const dir = descending ? -1 : 1
-  return [...visibleAccounts.value].sort((left, right) => {
-    if (key === 'added') {
-      const diff = accountAddedTime(left) - accountAddedTime(right)
-      return diff !== 0 ? diff * dir : left.label.localeCompare(right.label)
-    }
-    if (key === 'tier') {
-      const leftRank = tierRank[left.benefit_tier]
-      const rightRank = tierRank[right.benefit_tier]
-      if (leftRank === undefined && rightRank === undefined)
-        return left.label.localeCompare(right.label)
-      if (leftRank === undefined) return 1
-      if (rightRank === undefined) return -1
-      const diff = leftRank - rightRank
-      return diff !== 0 ? diff * dir : left.label.localeCompare(right.label)
-    }
-    if (key === 'state') {
-      const diff = stateRank[displayState(left)] - stateRank[displayState(right)]
-      return diff !== 0 ? diff * dir : left.label.localeCompare(right.label)
-    }
-    return left.label.localeCompare(right.label) * dir
-  })
-})
 const {
-  page: accountPage,
-  pages: accountPages,
-  paged: pagedAccounts,
-} = usePaged(sortedAccounts, 50)
-const accountList = ref<HTMLElement>()
-watch(
-  [search, selectedState, selectedTier, selectedEgress, sort],
-  () => {
-    accountPage.value = 1
-    accountList.value?.scrollTo({ top: 0 })
-  },
-  { deep: true },
-)
-watch(accountPage, () => accountList.value?.scrollTo({ top: 0 }))
-
+  search,
+  selectedState,
+  selectedTier,
+  selectedEgress,
+  states,
+  tiers,
+  egresses,
+  sortKeys,
+  sort,
+  sortLabels,
+  toggleSort,
+  sortDirectionKey,
+  visibleAccounts,
+  accountPage,
+  accountPages,
+  pagedAccounts,
+  clearFilters,
+} = useAccountFilters(computed(() => props.accounts))
 const selected = reactive(new Set<string>())
 const selectedAccounts = computed(() =>
   visibleAccounts.value.filter((account) => selected.has(account.id)),
@@ -474,129 +340,34 @@ function closeBrowserLogin(): void {
   showBrowserLogin.value = false
 }
 
-const { percent: camoufoxPercent, sizeText: camoufoxSize } = useDownloadProgress(
-  () => props.camoufox,
+const {
+  camoufoxPercent,
+  camoufoxSize,
+  taskTitles,
+  taskStates,
+  taskStatus,
+  listedTasks,
+  taskStep,
+  taskElapsed,
+  taskFinished,
+  taskError,
+  showTaskError,
+  showTaskNote,
+  dismissTask,
+  downloadingRelogins,
+  downloadingVerifications,
+  reloggingAccounts,
+  verifyingAccounts,
+} = useAccountTaskHelpers(
+  computed(() => props.tasks),
+  computed(() => props.camoufox),
+  now,
+  actionError,
+  errorText,
+  (value) => {
+    reason.value = value
+  },
 )
-
-function taskStatus(task: AccountTask): string {
-  if (waitsForCamoufox(task, props.camoufox)) {
-    if (!camoufoxSize.value) return t('accounts.downloadingBrowser')
-    return camoufoxPercent.value === null
-      ? camoufoxSize.value
-      : `${camoufoxSize.value} · ${camoufoxPercent.value}%`
-  }
-  const step = task.items.length === 1 ? taskStep(task.items[0]!) : ''
-  return [step, taskElapsed(task)].filter(Boolean).join(' · ')
-}
-
-// listedTasks 是任务列表显示的账户任务，刷新任务的进度显示在刷新全部按钮与账户行
-const listedTasks = computed(() => props.tasks.filter((task) => task.kind !== 'refresh'))
-
-const taskTitles: Record<AccountTask['kind'], TranslationKey> = {
-  login: 'accounts.browserLogin',
-  relogin: 'common.relogin',
-  verify: 'accounts.verifyAccount',
-  chrome: 'accounts.importChrome',
-  cookies: 'accounts.pasteCookie',
-  browser: 'accounts.readBrowser',
-  refresh: 'accounts.refreshAll',
-}
-
-// taskStates 是任务中账户各状态的读屏文字
-const taskStates: Record<AccountTaskItem['state'], TranslationKey> = {
-  pending: 'accounts.queued',
-  running: 'accounts.taskRunning',
-  done: 'accounts.taskDone',
-  failed: 'accounts.taskFailed',
-}
-
-const taskSteps: Record<NonNullable<AccountTaskItem['step']>, TranslationKey> = {
-  login: 'accounts.liveWaiting',
-  reading: 'accounts.taskReading',
-  checking: 'accounts.taskChecking',
-  saving: 'accounts.taskSaving',
-  verifying: 'accounts.refreshVerifying',
-  verify: 'accounts.liveVerifying',
-}
-
-function taskStep(item: AccountTaskItem): string {
-  return item.step === undefined ? '' : t(taskSteps[item.step])
-}
-
-function taskElapsed(task: AccountTask): string {
-  return elapsedSince(serverTime(task.started_at))
-}
-
-function taskFinished(task: AccountTask): number {
-  return task.items.filter((item) => item.state === 'done' || item.state === 'failed').length
-}
-
-function taskError(item: AccountTaskItem): string {
-  return errorText(new ApiError(item.error ?? '', 0, item.code ?? ''))
-}
-
-function showTaskError(task: AccountTask, item: AccountTaskItem): void {
-  reason.value = {
-    title: item.label || t(taskTitles[task.kind]),
-    kind: `${t(taskTitles[task.kind])} · ${t('accounts.taskFailed')}`,
-    text: taskError(item),
-  }
-}
-
-// showTaskNote 显示进行中的账户最近一次核对验证状态没有成功的原因与可以做的操作
-function showTaskNote(task: AccountTask, item: AccountTaskItem): void {
-  reason.value = {
-    title: item.label || t(taskTitles[task.kind]),
-    kind: `${t(taskTitles[task.kind])} · ${t('accounts.verifyCheckFailed')}`,
-    text: `${errorText(new ApiError(item.note ?? '', 0, ''))}\n\n${t('accounts.verifyCheckNext')}`,
-  }
-}
-
-// dismissTask 取消进行中的任务或关闭已结束的任务
-async function dismissTask(task: AccountTask): Promise<void> {
-  try {
-    await api.dismissAccountTask(task.id)
-  } catch (error) {
-    actionError(error)
-  }
-}
-
-const downloadingRelogins = computed(
-  () =>
-    new Set(
-      props.tasks
-        .filter((task) => task.kind === 'relogin' && waitsForCamoufox(task, props.camoufox))
-        .map((task) => task.items[0]!.label),
-    ),
-)
-
-const downloadingVerifications = computed(
-  () =>
-    new Set(
-      props.tasks
-        .filter((task) => task.kind === 'verify' && waitsForCamoufox(task, props.camoufox))
-        .map((task) => task.items[0]!.label),
-    ),
-)
-
-const reloggingAccounts = computed(
-  () =>
-    new Set(
-      props.tasks
-        .filter((task) => task.kind === 'relogin' && task.state === 'running')
-        .map((task) => task.items[0]!.label),
-    ),
-)
-
-const verifyingAccounts = computed(
-  () =>
-    new Set(
-      props.tasks
-        .filter((task) => task.kind === 'verify' && task.state === 'running')
-        .map((task) => task.items[0]!.label),
-    ),
-)
-
 // 任务结束后刷新账户、模型与服务状态
 watch(
   () => props.tasks.filter((task) => task.state !== 'running').map((task) => task.id),
@@ -647,13 +418,6 @@ function openPairing(): void {
 
 function closePairing(): void {
   showPairingDialog.value = false
-}
-
-function clearFilters(): void {
-  search.value = ''
-  selectedState.value = ''
-  selectedTier.value = ''
-  selectedEgress.value = '*'
 }
 
 function openChromeImport(): void {
@@ -978,236 +742,38 @@ watch(
       class="page-x flex min-h-0 flex-1 flex-col py-3 md:overflow-hidden md:py-4 md:[scrollbar-gutter:stable]"
     >
       <Teleport defer to="#app-float-stack">
-        <Transition name="notice">
-          <ul
-            v-if="listedTasks.length > 0"
-            v-show="panelActive"
-            class="glass-popover pointer-events-auto max-h-60 w-full divide-y divide-line/60 overflow-y-auto rounded-xl border-line-strong shadow-xl sm:w-[28rem]"
-            :aria-label="t('accounts.tasks')"
-          >
-            <AutoDismissRow
-              v-for="task in listedTasks"
-              :key="task.id"
-              class="px-4 py-2.5"
-              :active="task.state === 'done' && task.items.every((item) => item.state === 'done')"
-              @dismiss="dismissTask(task)"
-            >
-              <div class="flex h-7 items-center gap-2">
-                <UiIcon
-                  :name="
-                    task.state === 'running'
-                      ? 'spinner'
-                      : task.state === 'done'
-                        ? 'success'
-                        : 'warning'
-                  "
-                  :size="15"
-                  class="shrink-0"
-                  :class="task.state === 'failed' ? 'text-red-400' : 'text-gray-400'"
-                />
-                <span class="shrink-0 text-sm font-medium whitespace-nowrap text-white">{{
-                  t(taskTitles[task.kind])
-                }}</span>
-                <span
-                  v-if="task.items.length > 1"
-                  class="grid shrink-0 text-xs text-gray-500 tabular-nums"
-                >
-                  <span class="invisible [grid-area:1/1]" aria-hidden="true"
-                    >{{ task.items.length }}/{{ task.items.length }}</span
-                  >
-                  <span class="[grid-area:1/1]"
-                    >{{ taskFinished(task) }}/{{ task.items.length }}</span
-                  >
-                </span>
-                <span
-                  v-if="task.items.length > 1 && task.state === 'running'"
-                  v-tooltip.overflow="taskStatus(task)"
-                  class="min-w-0 truncate text-xs whitespace-nowrap text-gray-500 tabular-nums"
-                  >{{ taskStatus(task) }}</span
-                >
-                <div class="ml-auto grid shrink-0 place-items-center">
-                  <span
-                    class="invisible inline-flex h-7 items-center border border-transparent px-2.5 text-xs whitespace-nowrap [grid-area:1/1]"
-                    aria-hidden="true"
-                    >{{ t('common.cancel') }}</span
-                  >
-                  <button
-                    v-if="task.state === 'running'"
-                    type="button"
-                    class="inline-flex h-7 w-full items-center justify-center rounded border border-line bg-raised px-2.5 text-xs whitespace-nowrap text-gray-300 transition hover:bg-line [grid-area:1/1]"
-                    @click="dismissTask(task)"
-                  >
-                    {{ t('common.cancel') }}
-                  </button>
-                  <button
-                    v-else
-                    v-tooltip="t('common.close')"
-                    type="button"
-                    class="flex size-7 items-center justify-center justify-self-end rounded text-gray-400 transition hover:bg-line hover:text-gray-200 [grid-area:1/1]"
-                    :aria-label="t('common.close')"
-                    @click="dismissTask(task)"
-                  >
-                    <UiIcon name="close" :size="14" />
-                  </button>
-                </div>
-              </div>
-              <div
-                v-if="task.items.length === 1"
-                class="mt-1 flex h-5 items-center gap-x-2 pl-[23px] text-xs"
-              >
-                <span
-                  v-tooltip.overflow="task.items[0]!.label"
-                  class="min-w-24 flex-1 basis-0 truncate text-gray-400"
-                  >{{ task.items[0]!.label }}</span
-                >
-                <span
-                  v-if="task.state === 'running'"
-                  v-tooltip.overflow="taskStatus(task)"
-                  class="min-w-0 truncate whitespace-nowrap text-gray-500 tabular-nums"
-                  >{{ taskStatus(task) }}</span
-                >
-                <button
-                  v-if="task.items[0]!.state === 'failed'"
-                  type="button"
-                  :class="reasonClass"
-                  @click="showTaskError(task, task.items[0]!)"
-                >
-                  {{ t('accounts.reason') }}
-                </button>
-                <button
-                  v-else-if="task.items[0]!.state === 'running' && task.items[0]!.note"
-                  type="button"
-                  :class="reasonClass"
-                  @click="showTaskNote(task, task.items[0]!)"
-                >
-                  {{ t('accounts.verifyCheckFailed') }}
-                </button>
-                <button
-                  v-if="task.state === 'running' && task.view"
-                  type="button"
-                  class="ml-auto inline-flex h-5 shrink-0 items-center rounded border border-line bg-raised px-2 text-xs whitespace-nowrap text-gray-300 transition hover:bg-line"
-                  @click="viewerTaskID = task.id"
-                >
-                  {{
-                    t(
-                      task.kind === 'verify' || task.items[0]?.step === 'verify'
-                        ? 'accounts.liveShowVerify'
-                        : 'accounts.liveShow',
-                    )
-                  }}
-                </button>
-              </div>
-              <CamoufoxProgressBar
-                v-if="waitsForCamoufox(task, camoufox)"
-                class="absolute inset-x-4 bottom-1"
-                :label="t('accounts.downloadingBrowser')"
-                :percent="camoufoxPercent"
-                :size-text="camoufoxSize"
-              />
-              <ul
-                v-if="task.items.length > 1"
-                class="mt-2 max-h-40 space-y-1 overflow-y-auto border-t border-line/60 pt-2"
-              >
-                <li
-                  v-for="(item, index) in task.items"
-                  :key="index"
-                  class="flex min-h-[1.125rem] items-center gap-2.5 text-xs"
-                >
-                  <UiIcon
-                    v-if="item.state !== 'pending'"
-                    :name="
-                      item.state === 'running'
-                        ? 'spinner'
-                        : item.state === 'done'
-                          ? 'check'
-                          : 'warning'
-                    "
-                    :size="13"
-                    class="shrink-0"
-                    :class="item.state === 'failed' ? 'text-red-400' : 'text-gray-400'"
-                  />
-                  <span v-else class="w-[13px] shrink-0"></span>
-                  <span class="sr-only">{{ t(taskStates[item.state]) }}</span>
-                  <span class="flex min-w-0 flex-1 items-center gap-x-2 overflow-hidden">
-                    <span
-                      v-tooltip.overflow="item.label"
-                      class="min-w-0 truncate"
-                      :class="item.state === 'pending' ? 'text-gray-500' : 'text-gray-300'"
-                      >{{ item.label }}</span
-                    >
-                    <span
-                      v-if="item.state === 'running'"
-                      class="flex min-w-0 items-center gap-x-1 text-gray-500"
-                    >
-                      <span
-                        v-if="item.step"
-                        v-tooltip.overflow="taskStep(item)"
-                        class="min-w-0 truncate"
-                        >{{ taskStep(item) }}</span
-                      >
-                      <span class="shrink-0 tabular-nums"
-                        ><template v-if="item.step">· </template>{{ taskElapsed(task) }}</span
-                      >
-                    </span>
-                  </span>
-                  <button
-                    v-if="item.state === 'failed'"
-                    type="button"
-                    :class="reasonClass"
-                    @click="showTaskError(task, item)"
-                  >
-                    {{ t('accounts.reason') }}
-                  </button>
-                </li>
-              </ul>
-            </AutoDismissRow>
-          </ul>
-        </Transition>
-      </Teleport>
-      <div class="mb-3 flex flex-wrap items-center gap-2">
-        <input
-          v-model="search"
-          type="search"
-          :aria-label="t('accounts.searchPlaceholder')"
-          :placeholder="t('accounts.searchPlaceholder')"
-          class="min-w-0 flex-[1_1_12rem] rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-3 py-1.5 text-sm text-white transition focus:border-cyan-400/60 focus:outline-none"
-          @keydown.esc="
-            clearSearchOnEscape($event, () => {
-              search = ''
-            })
-          "
+        <AccountTasksOverlay
+          :panel-active="panelActive"
+          :listed-tasks="listedTasks"
+          :task-titles="taskTitles"
+          :task-status="taskStatus"
+          :task-elapsed="taskElapsed"
+          :task-finished="taskFinished"
+          :task-step="taskStep"
+          :task-states="taskStates"
+          :task-error="taskError"
+          :camoufox-size="camoufoxSize"
+          :camoufox-percent="camoufoxPercent"
+          :camoufox="camoufox"
+          @open-viewer="openViewer"
+          @dismiss-task="dismissTask"
+          @show-task-error="showTaskError"
+          @show-task-note="showTaskNote"
         />
-        <UiSelect
-          v-model="selectedState"
-          :aria-label="t('accounts.filterState')"
-          class="rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-2.5 py-1.5 text-xs text-gray-200 transition focus:border-cyan-400/60"
-        >
-          <option value="">{{ t('accounts.allStates') }}</option>
-          <option v-for="state in states" :key="state" :value="state">
-            {{ t(stateKeys[state]) }}
-          </option>
-        </UiSelect>
-        <UiSelect
-          v-model="selectedTier"
-          :aria-label="t('accounts.filterTier')"
-          class="rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-2.5 py-1.5 text-xs text-gray-200 transition focus:border-cyan-400/60"
-        >
-          <option value="">{{ t('accounts.allTiers') }}</option>
-          <option v-for="tier in tiers" :key="tier" :value="tier">
-            {{ tier === 'Unknown' ? t('accounts.tierUnknown') : tier }}
-          </option>
-        </UiSelect>
-        <UiSelect
-          v-model="selectedEgress"
-          :aria-label="t('accounts.filterEgress')"
-          class="max-w-60 rounded-lg border border-line bg-[rgba(8,11,24,0.62)] px-2.5 py-1.5 text-xs text-gray-200 transition focus:border-cyan-400/60"
-        >
-          <option value="*">{{ t('accounts.allEgresses') }}</option>
-          <option v-for="egress in egresses" :key="egress" :value="egress">
-            {{ egress ? maskedProxy(egress) : t('accounts.direct') }}
-          </option>
-        </UiSelect>
-      </div>
+      </Teleport>
+      <AccountFilterBar
+        :search="search"
+        :selected-state="selectedState"
+        :selected-tier="selectedTier"
+        :selected-egress="selectedEgress"
+        :states="states"
+        :tiers="tiers"
+        :egresses="egresses"
+        @update:search="search = $event"
+        @update:selected-state="selectedState = $event"
+        @update:selected-tier="selectedTier = $event"
+        @update:selected-egress="selectedEgress = $event"
+      />
       <AccountExits v-if="accounts.length > 0" :accounts="accounts" />
       <p v-if="error" class="flex items-center gap-2 text-sm text-red-300">
         <UiIcon name="warning" :size="15" class="shrink-0" />{{ error }}
@@ -1248,117 +814,23 @@ watch(
         v-else
         class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-panel max-md:max-h-[70vh] max-md:shrink-0 max-md:basis-auto"
       >
-        <div
-          class="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line px-4 py-1.5 text-xs"
-        >
-          <label class="flex shrink-0 cursor-pointer items-center gap-3">
-            <input
-              class="h-4 w-4 shrink-0 accent-blue-600"
-              type="checkbox"
-              :checked="allSelected"
-              :indeterminate.prop="someSelected"
-              :aria-label="t('accounts.selectAllRows')"
-              @change="toggleAllSelected"
-            />
-            <span class="whitespace-nowrap text-gray-400 tabular-nums">{{
-              selectedAccounts.length > 0
-                ? t('accounts.selectedCount').replace('{count}', String(selectedAccounts.length))
-                : t(
-                    visibleAccounts.length === 1 ? 'accounts.totalCountOne' : 'accounts.totalCount',
-                  ).replace('{count}', String(visibleAccounts.length))
-            }}</span>
-          </label>
-          <DropdownMenuRoot v-if="selectedAccounts.length > 0" :modal="false">
-            <DropdownMenuTrigger
-              class="flex items-center gap-1 rounded bg-raised px-2 py-0.5 text-xs text-gray-200 transition hover:bg-line"
-            >
-              {{ t('accounts.bulk') }}
-              <UiIcon name="chevronDown" :size="13" />
-            </DropdownMenuTrigger>
-            <DropdownMenuPortal>
-              <DropdownMenuContent
-                align="start"
-                :side-offset="4"
-                class="glass-popover z-[60] min-w-36 rounded-xl p-1 shadow-xl"
-              >
-                <DropdownMenuItem
-                  class="flex cursor-pointer items-center gap-2.5 rounded-md px-3 py-1.5 text-sm text-gray-200 outline-none data-[disabled]:cursor-default data-[disabled]:opacity-40 data-[highlighted]:bg-raised"
-                  :disabled="bulkDisabled(true)"
-                  @select="bulkSetEnabled(true)"
-                >
-                  <UiIcon name="success" :size="15" />
-                  {{ t('common.enable') }}
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  class="flex cursor-pointer items-center gap-2.5 rounded-md px-3 py-1.5 text-sm text-gray-200 outline-none data-[disabled]:cursor-default data-[disabled]:opacity-40 data-[highlighted]:bg-raised"
-                  :disabled="bulkDisabled(false)"
-                  @select="bulkSetEnabled(false)"
-                >
-                  <UiIcon name="disable" :size="15" />
-                  {{ t('common.disable') }}
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  class="flex cursor-pointer items-center gap-2.5 rounded-md px-3 py-1.5 text-sm text-gray-200 outline-none data-[disabled]:cursor-default data-[disabled]:opacity-40 data-[highlighted]:bg-raised"
-                  :disabled="bulkDisabled(false) || refreshTotal > 0"
-                  @select="bulkRefresh"
-                >
-                  <UiIcon name="refresh" :size="15" />
-                  {{ t('accounts.refresh') }}
-                </DropdownMenuItem>
-                <DropdownMenuSeparator class="my-1 h-px bg-line" />
-                <DropdownMenuItem
-                  class="flex cursor-pointer items-center gap-2.5 rounded-md px-3 py-1.5 text-sm text-red-400 outline-none data-[highlighted]:bg-raised"
-                  @select="bulkDelete"
-                >
-                  <UiIcon name="trash" :size="15" />
-                  {{ t('common.delete') }}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenuPortal>
-          </DropdownMenuRoot>
-          <div class="ml-auto flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span id="account-sort-label" class="whitespace-nowrap text-gray-500">{{
-              t('accounts.sort')
-            }}</span>
-            <span class="h-3 w-px bg-line" aria-hidden="true" />
-            <div
-              role="group"
-              aria-labelledby="account-sort-label"
-              class="flex flex-wrap items-center gap-x-3 gap-y-1"
-            >
-              <button
-                v-for="key in sortKeys"
-                :key="key"
-                v-tooltip="
-                  sort.key === key
-                    ? t('accounts.sortClickAgain').replace(
-                        '{direction}',
-                        t(sortDirectionKey(key, !sort.descending)),
-                      )
-                    : t(sortDirectionKey(key, key === 'added'))
-                "
-                type="button"
-                class="inline-flex items-center gap-1 whitespace-nowrap transition-colors hover:text-gray-200"
-                :class="sort.key === key ? 'text-gray-200' : 'text-gray-500'"
-                :aria-pressed="sort.key === key"
-                :aria-label="
-                  sort.key === key
-                    ? `${t(sortLabels[key])} · ${t(sortDirectionKey(key, sort.descending))}`
-                    : t(sortLabels[key])
-                "
-                @click="toggleSort(key)"
-              >
-                {{ t(sortLabels[key]) }}
-                <UiIcon
-                  v-if="sort.key === key"
-                  name="chevronDown"
-                  :size="11"
-                  :class="sort.descending ? '' : 'rotate-180'"
-                />
-              </button>
-            </div>
-          </div>
-        </div>
+        <AccountListToolbar
+          :all-selected="allSelected"
+          :some-selected="someSelected"
+          :selected-count="selectedAccounts.length"
+          :visible-count="visibleAccounts.length"
+          :refresh-total="refreshTotal"
+          :bulk-disabled="bulkDisabled"
+          :sort-keys="sortKeys"
+          :sort="sort"
+          :sort-labels="sortLabels"
+          :sort-direction-key="sortDirectionKey"
+          @toggle-all="toggleAllSelected"
+          @bulk-set-enabled="bulkSetEnabled"
+          @bulk-refresh="bulkRefresh"
+          @bulk-delete="bulkDelete"
+          @toggle-sort="toggleSort"
+        />
         <div
           ref="accountList"
           class="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] lg:grid lg:grid-cols-[minmax(0,1fr)_auto_auto_auto] lg:content-start"
@@ -1445,67 +917,37 @@ watch(
         @close="viewerTaskID = ''"
       />
 
-      <Teleport v-if="panelActive" to="body">
-        <AccountEditorModal
-          :open="showEditor"
-          :draft="draft"
-          :accounts="accounts"
-          :editing-account-i-d="editingAccountID"
-          :pending-action="pendingAction"
-          :now="now"
-          :restore-modal-focus="restoreModalFocus"
-          @close="closeEditor"
-          @save="saveAccount"
-          @update:enabled="draft.enabled = $event"
-          @update:note="draft.note = $event"
-        />
-        <BrowserLoginModal
-          :open="showBrowserLogin"
-          :account-environment="accountEnvironment"
-          :pending-action="pendingAction"
-          :restore-modal-focus="restoreModalFocus"
-          @close="closeBrowserLogin"
-          @submit="beginBrowserLogin"
-        />
-        <ChromeImportModal
-          :open="showChromeImport"
-          :account-environment="accountEnvironment"
-          :pending-action="pendingAction"
-          :run-action="runAction"
-          :clear-pending-action="() => (pendingAction = '')"
-          :on-action-error="actionError"
-          :restore-modal-focus="restoreModalFocus"
-          @close="closeChromeImport"
-        />
-        <CookieImportModal
-          :open="showCookieImport"
-          :account-environment="accountEnvironment"
-          :pending-action="pendingAction"
-          :run-action="runAction"
-          :clear-pending-action="() => (pendingAction = '')"
-          :restore-modal-focus="restoreModalFocus"
-          @close="closeCookieImport"
-        />
-        <BrowserImportModal
-          :open="showBrowserImport"
-          :account-environment="accountEnvironment"
-          :pending-action="pendingAction"
-          :run-action="runAction"
-          :clear-pending-action="() => (pendingAction = '')"
-          :on-action-error="actionError"
-          :restore-modal-focus="restoreModalFocus"
-          @close="closeBrowserImport"
-          @switch-to-cookie="switchToCookiePaste"
-          @update:proxy="accountEnvironment.proxy = $event"
-        />
-        <PairingModal
-          :open="showPairingDialog"
-          :pending-action="pendingAction"
-          :run-action="runAction"
-          :restore-modal-focus="restoreModalFocus"
-          @close="closePairing"
-        />
-      </Teleport>
+      <AccountModalsGroup
+        :panel-active="panelActive"
+        :show-editor="showEditor"
+        :show-browser-login="showBrowserLogin"
+        :show-chrome-import="showChromeImport"
+        :show-cookie-import="showCookieImport"
+        :show-browser-import="showBrowserImport"
+        :show-pairing-dialog="showPairingDialog"
+        :draft="draft"
+        :accounts="accounts"
+        :editing-account-i-d="editingAccountID"
+        :pending-action="pendingAction"
+        :now="now"
+        :account-environment="accountEnvironment"
+        :run-action="runAction"
+        :clear-pending-action="() => (pendingAction = '')"
+        :on-action-error="actionError"
+        :restore-modal-focus="restoreModalFocus"
+        @close-editor="closeEditor"
+        @save-account="saveAccount"
+        @close-browser-login="closeBrowserLogin"
+        @begin-browser-login="beginBrowserLogin"
+        @close-chrome-import="closeChromeImport"
+        @close-cookie-import="closeCookieImport"
+        @close-browser-import="closeBrowserImport"
+        @switch-to-cookie="switchToCookiePaste"
+        @close-pairing="closePairing"
+        @update:enabled="draft.enabled = $event"
+        @update:note="draft.note = $event"
+        @update:proxy="accountEnvironment.proxy = $event"
+      />
       <RemoteSyncModal
         v-if="isRemoteSyncReceiver"
         :open="showRemoteSyncModal"

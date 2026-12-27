@@ -1,21 +1,10 @@
 <script lang="ts">
-// AccountReason 是悬窗中显示的账户或任务、原因类别与完整原因，syncError 是同时存在的目录同步失败原因
-export interface AccountReason {
-  title: string
-  kind: string
-  text: string
-  restricted?: boolean
-  verificationRequired?: boolean
-  syncError?: string | undefined
-}
-
-// reasonClass 是账户行与任务列表中打开原因悬窗的按钮样式
-export const reasonClass =
-  'shrink-0 text-xs text-gray-400 underline underline-offset-2 transition hover:text-gray-200'
+export { reasonClass, type AccountReason } from './accounts/accountReason'
 </script>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { reasonClass, type AccountReason } from './accounts/accountReason'
 import {
   DropdownMenuContent,
   DropdownMenuItem,

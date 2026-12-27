@@ -24,6 +24,7 @@ import {
 } from 'reka-ui'
 import { waitsForCamoufox } from '@/camoufox'
 import { useConsole } from '@/console'
+import AppStatusCard from './components/AppStatusCard.vue'
 import { useI18n, type TranslationKey } from '@/i18n'
 import { elapsedText, serverTime, useSecondClock } from '@/elapsed'
 import type { ServiceTransition, TabID } from '@/types'
@@ -43,7 +44,7 @@ import {
   prefetchStudioEntry,
   studioLayoutLoader,
 } from '@/playground/preload'
-import { preference } from '@/preference'
+import { useSidebarResize } from './sidebarResize'
 import { triggerTabCascade } from '@/tabCascade'
 import { useTabParam } from '@/url'
 import { pauseWarmup, schedulePrefetchQueue } from '@/warmup'
@@ -260,48 +261,16 @@ const shortVersion = computed(() => {
   return suffix ? `v${match[1]} · ${suffix[1]}` : `v${match[1]}`
 })
 
-// defaultSidebarWidth 是宽屏侧栏的默认宽度，双击拖动条恢复
-const defaultSidebarWidth = 256
-const minSidebarWidth = 176
-const maxSidebarWidth = 360
-const sidebarWidth = preference(
-  'app.sidebarWidth',
+const {
   defaultSidebarWidth,
-  (value) => typeof value === 'number',
-)
-const resizingSidebar = ref(false)
-let sidebarResizeStartX = 0
-let sidebarResizeStartWidth = 0
-
-function clampSidebarWidth(value: number): number {
-  return Math.round(Math.min(maxSidebarWidth, Math.max(minSidebarWidth, value)))
-}
-sidebarWidth.value = clampSidebarWidth(sidebarWidth.value)
-
-function startSidebarResize(event: PointerEvent): void {
-  if (event.button !== 0) return
-  const handle = event.currentTarget as HTMLElement
-  handle.setPointerCapture(event.pointerId)
-  sidebarResizeStartX = event.clientX
-  sidebarResizeStartWidth = sidebarWidth.value
-  resizingSidebar.value = true
-  event.preventDefault()
-}
-
-function moveSidebarResize(event: PointerEvent): void {
-  if (!resizingSidebar.value) return
-  sidebarWidth.value = clampSidebarWidth(
-    sidebarResizeStartWidth + event.clientX - sidebarResizeStartX,
-  )
-}
-
-function resizeSidebarWithKeyboard(event: KeyboardEvent): void {
-  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-  event.preventDefault()
-  sidebarWidth.value = clampSidebarWidth(
-    sidebarWidth.value + (event.key === 'ArrowRight' ? 16 : -16),
-  )
-}
+  minSidebarWidth,
+  maxSidebarWidth,
+  sidebarWidth,
+  resizingSidebar,
+  startSidebarResize,
+  moveSidebarResize,
+  resizeSidebarWithKeyboard,
+} = useSidebarResize()
 const {
   status,
   logs,
@@ -762,126 +731,22 @@ onUnmounted(() => {
         </button>
       </nav>
 
-      <div class="min-w-0 overflow-hidden border-t border-line p-2 [grid-area:status] md:p-3">
-        <div
-          class="status-glass-card flex flex-col gap-2.5 rounded-xl border border-indigo-200/15 p-2.5 md:p-3"
-        >
-          <div class="flex min-h-6 items-center justify-between gap-2">
-            <div
-              v-if="disconnected"
-              class="flex min-w-0 flex-1 items-center gap-2 text-xs font-medium text-amber-300"
-              role="status"
-            >
-              <span
-                class="size-2 shrink-0 rounded-full bg-amber-400 animate-pulse"
-                aria-hidden="true"
-              ></span>
-              <span v-tooltip.overflow="t('app.reconnecting')" class="truncate">{{
-                t('app.reconnecting')
-              }}</span>
-            </div>
-            <div
-              v-else-if="transitionStep"
-              class="flex min-w-0 flex-1 items-center justify-between gap-2 text-xs"
-              :class="statusTextColor"
-            >
-              <div class="flex min-w-0 items-center gap-2">
-                <span
-                  class="size-2 shrink-0 rounded-full"
-                  :class="statusColor"
-                  aria-hidden="true"
-                ></span>
-                <span v-tooltip.overflow="transitionStep" class="truncate font-medium">{{
-                  transitionStep
-                }}</span>
-              </div>
-              <span class="shrink-0 font-mono text-[11px] text-gray-400 tabular-nums">{{
-                transitionElapsed
-              }}</span>
-            </div>
-            <div
-              v-else
-              class="flex min-w-0 flex-1 items-center justify-between gap-2 overflow-hidden"
-            >
-              <div class="flex min-w-0 shrink-0 items-center gap-2">
-                <span
-                  class="size-2 shrink-0 rounded-full"
-                  :class="statusColor"
-                  aria-hidden="true"
-                ></span>
-                <span
-                  class="grid shrink-0 text-[11px] font-semibold tracking-wider whitespace-nowrap uppercase"
-                  :class="statusTextColor"
-                >
-                  <span
-                    v-for="state in serviceStates"
-                    :key="state"
-                    class="[grid-area:1/1]"
-                    :class="{ invisible: loading.status || state !== serviceState }"
-                    >{{ t(`state.${state}`) }}</span
-                  >
-                </span>
-              </div>
-              <span
-                v-if="!loading.status"
-                v-tooltip="status?.version"
-                class="min-w-0 truncate whitespace-nowrap rounded-md border border-indigo-300/20 bg-indigo-500/12 px-1.5 py-0.5 font-mono text-[10px] font-medium text-indigo-200/90"
-              >
-                {{ shortVersion }}
-              </span>
-            </div>
-            <button
-              v-if="serviceState === 'stopped' || serviceState === 'unavailable' || disconnected"
-              :class="{ invisible: serviceState === 'unavailable' || disconnected }"
-              class="glass-btn-primary flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold text-white disabled:opacity-50 md:hidden"
-              type="button"
-              :disabled="startPending || stopPending || disconnected"
-              @click="handleStartService"
-            >
-              <UiIcon :name="startPending ? 'spinner' : 'play'" :size="13" />
-              {{ t('app.start') }}
-            </button>
-            <button
-              v-else
-              class="glass-btn-danger flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-50 md:hidden"
-              type="button"
-              :disabled="stopPending || serviceState === 'stopping'"
-              @click="stopService"
-            >
-              <UiIcon
-                :name="stopPending || serviceState === 'stopping' ? 'spinner' : 'service'"
-                :size="13"
-              />
-              {{ t('app.stop') }}
-            </button>
-          </div>
-          <button
-            v-if="serviceState === 'stopped' || serviceState === 'unavailable' || disconnected"
-            :class="{ invisible: serviceState === 'unavailable' || disconnected }"
-            class="glass-btn-primary hidden w-full items-center justify-center gap-2 rounded-lg py-2 text-sm font-semibold text-white disabled:opacity-50 md:flex"
-            type="button"
-            :disabled="startPending || stopPending || disconnected"
-            @click="handleStartService"
-          >
-            <UiIcon :name="startPending ? 'spinner' : 'play'" :size="15" />
-            {{ t('app.start') }}
-          </button>
-          <button
-            v-else
-            class="glass-btn-danger hidden w-full items-center justify-center gap-2 rounded-xl py-2.5 text-[13px] font-semibold tracking-wide disabled:opacity-50 md:flex"
-            type="button"
-            :disabled="stopPending || serviceState === 'stopping'"
-            @click="stopService"
-          >
-            <UiIcon
-              :name="stopPending || serviceState === 'stopping' ? 'spinner' : 'service'"
-              :size="15"
-              class="text-rose-200"
-            />
-            <span>{{ t('app.stop') }}</span>
-          </button>
-        </div>
-      </div>
+      <AppStatusCard
+        :disconnected="disconnected"
+        :transition-step="transitionStep"
+        :transition-elapsed="transitionElapsed"
+        :status-text-color="statusTextColor"
+        :status-color="statusColor"
+        :service-states="serviceStates"
+        :loading-status="loading.status"
+        :service-state="serviceState"
+        :status="status"
+        :short-version="shortVersion"
+        :start-pending="startPending"
+        :stop-pending="stopPending"
+        @start="handleStartService"
+        @stop="stopService"
+      />
       <div
         class="sidebar-resizer"
         :class="{ 'is-resizing': resizingSidebar }"
@@ -1114,65 +979,4 @@ onUnmounted(() => {
   </div>
 </template>
 
-<style scoped>
-.app-sidebar {
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas:
-    'brand controls'
-    'nav nav'
-    'status status';
-}
-
-@media (width >= 48rem) {
-  .app-sidebar {
-    width: var(--sidebar-width);
-    grid-template-rows: auto minmax(0, 1fr) auto auto;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-      'brand'
-      'nav'
-      'controls'
-      'status';
-  }
-}
-
-.sidebar-resizer {
-  display: none;
-  position: absolute;
-  z-index: 20;
-  top: 0;
-  right: -0.375rem;
-  bottom: 0;
-  width: 0.75rem;
-  cursor: col-resize;
-  touch-action: none;
-  user-select: none;
-}
-
-.sidebar-resizer::after {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: calc(50% - 1px);
-  width: 2px;
-  background: transparent;
-  content: '';
-  transition: background-color 150ms ease;
-}
-
-.sidebar-resizer:hover::after,
-.sidebar-resizer:focus-visible::after,
-.sidebar-resizer.is-resizing::after {
-  background: var(--color-blue-500);
-}
-
-.sidebar-resizer:focus-visible {
-  outline: none;
-}
-
-@media (width >= 48rem) {
-  .sidebar-resizer {
-    display: block;
-  }
-}
-</style>
+<style scoped src="./App.css"></style>
