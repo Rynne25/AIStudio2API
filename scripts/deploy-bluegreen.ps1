@@ -116,7 +116,7 @@ switch ($Mode) {
         $hostsPath = "$env:SystemRoot\System32\drivers\etc\hosts"
         $hostsNow = Get-Content $hostsPath -Raw -ErrorAction SilentlyContinue
         if ($hostsNow -notmatch '# AIStudio2API-MITM-START') {
-            $block = "`r`n# AIStudio2API-MITM-START`r`n127.0.0.1 daily-cloudcode-pa.googleapis.com`r`n::1 daily-cloudcode-pa.googleapis.com`r`n127.0.0.1 cloudcode-pa.googleapis.com`r`n::1 cloudcode-pa.googleapis.com`r`n# AIStudio2API-MITM-END`r`n"
+            $block = "`r`n# AIStudio2API-MITM-START`r`n127.0.0.1 daily-cloudcode-pa.googleapis.com`r`n::1 daily-cloudcode-pa.googleapis.com`r`n127.0.0.1 cloudcode-pa.googleapis.com`r`n::1 cloudcode-pa.googleapis.com`r`n127.0.0.1 www.googleapis.com`r`n::1 www.googleapis.com`r`n# AIStudio2API-MITM-END`r`n"
             [IO.File]::WriteAllText($hostsPath, ($hostsNow.TrimEnd() + $block), (New-Object Text.UTF8Encoding $false))
             ipconfig /flushdns | Out-Null
         }

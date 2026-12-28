@@ -251,7 +251,7 @@ const gatewayErrorDisplay = computed(() =>
                 status.authBypass?.bypassed
                   ? 'Đã ghi token giả lập (' +
                     (status.authBypass.email || '') +
-                    '). Bản Antigravity mới vẫn xác thực Google OAuth trong OS Keyring nên có thể cần đăng nhập thật 1 lần.'
+                    ') vào OS Keyring unified và giả lập xác thực OAuth qua MITM.'
                   : 'Ghi cấu hình đăng nhập giả lập'
               "
               class="glass-btn flex h-8 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition disabled:opacity-40"

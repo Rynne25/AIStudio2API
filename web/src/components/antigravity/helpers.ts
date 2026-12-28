@@ -1,6 +1,7 @@
 export const INTERCEPTED_DOMAINS = [
   'daily-cloudcode-pa.googleapis.com',
   'cloudcode-pa.googleapis.com',
+  'www.googleapis.com',
 ] as const
 
 export const LAYER_ORDER = [

@@ -20,10 +20,11 @@ const (
 	localPrefix          = "aistudio2api/"
 )
 
-// InterceptedHosts are the Google Cloud Code hosts redirected by Antigravity MITM.
+// InterceptedHosts are the Google endpoints redirected by Antigravity MITM.
 var InterceptedHosts = []string{
 	"daily-cloudcode-pa.googleapis.com",
 	"cloudcode-pa.googleapis.com",
+	"www.googleapis.com",
 }
 
 // IsInterceptedHost checks whether host (with optional port) is one of the Antigravity hosts.

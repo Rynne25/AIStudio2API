@@ -224,9 +224,10 @@ onActivated(() => {
               <span class="font-mono font-semibold">401</span> khi dùng token giả lập.
             </li>
             <li>
-              Các bản Antigravity mới vẫn xác thực Google OAuth lưu trong
-              <span class="font-mono">OS Keyring</span>, nên token giả lập cũ không thay thế được
-              đăng nhập OAuth thật.
+              Cần bật <span class="font-mono font-semibold">cổng MITM</span> và
+              <span class="font-mono font-semibold">áp dụng hosts</span> (gồm cả
+              <span class="font-mono">www.googleapis.com</span>) để AIStudio2API xử lý xác thực
+              Google OAuth và Cloud Code cho phiên giả lập.
             </li>
           </ul>
         </div>

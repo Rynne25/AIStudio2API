@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -294,7 +295,7 @@ func TestHostsManager(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
-	if !st.ManagedActive || st.ExternalEntries || len(st.ActiveHosts) != 2 {
+	if !st.ManagedActive || st.ExternalEntries || len(st.ActiveHosts) != len(InterceptedHosts) {
 		t.Fatalf("unexpected hosts status: %+v", st)
 	}
 	// Idempotent apply.
@@ -352,7 +353,7 @@ func TestHostsManager(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Apply empty block: %v", err)
 	}
-	if !st.ManagedActive || len(st.ActiveHosts) != 2 {
+	if !st.ManagedActive || len(st.ActiveHosts) != len(InterceptedHosts) {
 		t.Fatalf("expected Apply to repair empty marker block, got %+v", st)
 	}
 	if err := os.WriteFile(path, []byte(emptyBlock), 0o644); err != nil {
@@ -1222,5 +1223,129 @@ func TestSSEFailsafeWriterReplacesExistingHeaders(t *testing.T) {
 	vals := rec.Header().Values("Content-Type")
 	if len(vals) != 1 || vals[0] != "text/event-stream; charset=utf-8" {
 		t.Fatalf("expected single replaced Content-Type header, got %v", vals)
+	}
+}
+
+func TestMockBypassAuthEndpointsAndRealTokenPassthrough(t *testing.T) {
+	var upstreamHits atomic.Int32
+	var lastUpstreamPath string
+	var lastUpstreamBody string
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upstreamHits.Add(1)
+		lastUpstreamPath = r.URL.RequestURI()
+		raw, _ := io.ReadAll(r.Body)
+		lastUpstreamBody = string(raw)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"upstream":true}`))
+	}))
+	defer upstream.Close()
+
+	dir := t.TempDir()
+	custom := map[string][]CustomModel{
+		"antigravity": {{
+			ID:          "9r-neon",
+			DisplayName: "Gemini 4 Neon",
+			TargetModel: "aistudio2api/gemini-4-neon",
+			Enabled:     true,
+		}},
+	}
+	rawCustom, _ := json.Marshal(custom)
+	if err := os.WriteFile(filepath.Join(dir, customModelsFileName), rawCustom, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	gw, err := NewGateway(Config{Dir: dir, InsecureUpstream: true}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gw.upstreamOverride = upstream.URL
+	gw.upstream = upstream.Client()
+
+	mockTok := MockBypassTokenPrefix + "123456"
+
+	// 1. Mock tokeninfo on www.googleapis.com
+	req := httptest.NewRequest(http.MethodGet, "https://www.googleapis.com/oauth2/v3/tokeninfo?access_token="+mockTok, nil)
+	req.Host = "www.googleapis.com"
+	rec := httptest.NewRecorder()
+	gw.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("tokeninfo expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var ti map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &ti); err != nil {
+		t.Fatal(err)
+	}
+	scope, _ := ti["scope"].(string)
+	for _, need := range []string{"openid", "userinfo.email", "aicode", "cloud-platform", "cclog", "experimentsandconfigs"} {
+		if !strings.Contains(scope, need) {
+			t.Fatalf("tokeninfo missing required scope %q in %q", need, scope)
+		}
+	}
+
+	// 2. Mock userinfo on www.googleapis.com
+	req = httptest.NewRequest(http.MethodGet, "https://www.googleapis.com/oauth2/v2/userinfo", nil)
+	req.Host = "www.googleapis.com"
+	req.Header.Set("Authorization", "Bearer "+mockTok)
+	rec = httptest.NewRecorder()
+	gw.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"email"`) {
+		t.Fatalf("userinfo failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 3. Mock loadCodeAssist, onboardUser, fetchUserInfo, getCodeAssistGlobalUserSetting, fetchAvailableModels
+	for _, tc := range []struct {
+		path string
+		want string
+	}{
+		{"/v1internal:loadCodeAssist", `"cloudaicompanionProject":"antigravity-local-bypass"`},
+		{"/v1internal:onboardUser", `"done":true`},
+		{"/v1internal:fetchUserInfo", `"userSettings"`},
+		{"/v1internal:getCodeAssistGlobalUserSetting", `"cloudaicompanionProject":"antigravity-local-bypass"`},
+		{"/v1internal:fetchAvailableModels", `"9r-neon"`},
+		{"/v1internal:listExperiments", `{}`},
+	} {
+		req = httptest.NewRequest(http.MethodPost, "https://daily-cloudcode-pa.googleapis.com"+tc.path, strings.NewReader(`{}`))
+		req.Host = "daily-cloudcode-pa.googleapis.com"
+		req.Header.Set("Authorization", "Bearer "+mockTok)
+		rec = httptest.NewRecorder()
+		gw.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), tc.want) {
+			t.Fatalf("%s expected 200 containing %s, got %d %s", tc.path, tc.want, rec.Code, rec.Body.String())
+		}
+	}
+	if upstreamHits.Load() != 0 {
+		t.Fatalf("expected zero upstream hits for mock bypass token requests, got %d", upstreamHits.Load())
+	}
+
+	// 4. Real token on www.googleapis.com and daily-cloudcode-pa.googleapis.com passes through to upstream
+	req = httptest.NewRequest(http.MethodGet, "https://www.googleapis.com/oauth2/v3/tokeninfo?access_token=ya29.real-token", nil)
+	req.Host = "www.googleapis.com"
+	rec = httptest.NewRecorder()
+	gw.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"upstream":true`) {
+		t.Fatalf("real tokeninfo passthrough failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if upstreamHits.Load() != 1 || lastUpstreamPath != "/oauth2/v3/tokeninfo?access_token=ya29.real-token" {
+		t.Fatalf("unexpected real tokeninfo upstream state: hits=%d path=%q", upstreamHits.Load(), lastUpstreamPath)
+	}
+
+	// 5. Streaming Drive upload on www.googleapis.com passes through unmodified
+	req = httptest.NewRequest(http.MethodPost, "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable", strings.NewReader("drive-chunk-data"))
+	req.Host = "www.googleapis.com"
+	req.Header.Set("Authorization", "Bearer ya29.real-token")
+	rec = httptest.NewRecorder()
+	gw.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || lastUpstreamBody != "drive-chunk-data" {
+		t.Fatalf("drive streaming passthrough failed: code=%d body=%q upstreamBody=%q", rec.Code, rec.Body.String(), lastUpstreamBody)
+	}
+
+	// 6. Real token on loadCodeAssist passes through upstream
+	req = httptest.NewRequest(http.MethodPost, "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist", strings.NewReader(`{"metadata":{}}`))
+	req.Host = "daily-cloudcode-pa.googleapis.com"
+	req.Header.Set("Authorization", "Bearer ya29.real-token")
+	rec = httptest.NewRecorder()
+	gw.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"upstream":true`) {
+		t.Fatalf("real loadCodeAssist passthrough failed: %d %s", rec.Code, rec.Body.String())
 	}
 }

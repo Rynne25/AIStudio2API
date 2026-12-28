@@ -202,7 +202,7 @@ export function useAntigravityPanel(
     return runAction('authBypassInject', async () => {
       const res = await api.injectAntigravityAuthBypass()
       applyStatus(res, false)
-      return 'Đã ghi token giả lập cũ. Lưu ý: bản Antigravity mới dùng OAuth trong OS Keyring nên vẫn có thể yêu cầu đăng nhập Google thật 1 lần.'
+      return 'Đã ghi token giả lập vào Unified OS Keyring, state.vscdb và bật giả lập OAuth qua MITM. Hãy bật cổng MITM + áp dụng hosts trước khi mở Antigravity.'
     })
   }
 

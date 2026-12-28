@@ -98,17 +98,37 @@ public class AgyWinCred {
 `
 
 func writeSystemKeyringPlatform(payload oauthTokenPayload) error {
-	raw, err := json.Marshal(payload)
+	legacyPayload := payload
+	legacyPayload.Unified = false
+	legacyPayload.WriterID = ""
+	legacyRaw, err := json.Marshal(legacyPayload)
 	if err != nil {
 		return err
 	}
-	b64 := base64.StdEncoding.EncodeToString(raw)
+
+	unifiedPayload := payload
+	unifiedPayload.Unified = true
+	if strings.TrimSpace(unifiedPayload.WriterID) == "" {
+		unifiedPayload.WriterID = newRandomUUID()
+	}
+	unifiedRaw, err := json.Marshal(unifiedPayload)
+	if err != nil {
+		return err
+	}
+
+	legacyB64 := base64.StdEncoding.EncodeToString(legacyRaw)
+	unifiedB64 := base64.StdEncoding.EncodeToString(unifiedRaw)
 	script := fmt.Sprintf(`$code = @"
 %s
 "@
 Add-Type -TypeDefinition $code -Language CSharp
-if ([AgyWinCred]::Write("%s", "%s", "%s")) { Write-Output "OK" } else { throw "CredWrite:$([AgyWinCred]::LastErr)" }`,
-		winCredCSharpType, KeyringTarget, KeyringUser, b64)
+$okLegacy = [AgyWinCred]::Write("%s", "%s", "%s")
+$okUnified = [AgyWinCred]::Write("%s", "%s", "%s")
+if ($okLegacy -and $okUnified) { Write-Output "OK" } else { throw "CredWrite:$([AgyWinCred]::LastErr)" }`,
+		winCredCSharpType,
+		KeyringTarget, KeyringUser, legacyB64,
+		KeyringUnifiedTarget, KeyringUnifiedUser, unifiedB64,
+	)
 	out, err := runHiddenPowerShell(script)
 	if err != nil {
 		return err
@@ -126,8 +146,9 @@ func readSystemKeyringPlatform() (*oauthTokenPayload, error) {
 Add-Type -TypeDefinition $code -Language CSharp
 $b = [AgyWinCred]::ReadB64("%s")
 if ([string]::IsNullOrEmpty($b)) { $b = [AgyWinCred]::ReadB64("%s") }
+if ([string]::IsNullOrEmpty($b)) { $b = [AgyWinCred]::ReadB64("%s") }
 Write-Output $b`,
-		winCredCSharpType, KeyringTarget, KeyringAltTarget)
+		winCredCSharpType, KeyringUnifiedTarget, KeyringTarget, KeyringAltTarget)
 	out, err := runHiddenPowerShell(script)
 	if err != nil || out == "" {
 		return nil, err
@@ -150,8 +171,9 @@ func deleteSystemKeyringPlatform() error {
 Add-Type -TypeDefinition $code -Language CSharp
 [void][AgyWinCred]::Delete("%s")
 [void][AgyWinCred]::Delete("%s")
+[void][AgyWinCred]::Delete("%s")
 Write-Output "OK"`,
-		winCredCSharpType, KeyringTarget, KeyringAltTarget)
+		winCredCSharpType, KeyringUnifiedTarget, KeyringTarget, KeyringAltTarget)
 	_, err := runHiddenPowerShell(script)
 	return err
 }

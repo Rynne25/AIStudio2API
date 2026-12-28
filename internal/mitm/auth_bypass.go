@@ -64,8 +64,10 @@ type oauthTokenPayload struct {
 		ExpiresIn    int    `json:"expires_in"`
 	} `json:"token"`
 	AuthMethod   string `json:"auth_method"`
+	Unified      bool   `json:"unified,omitempty"`
 	IDTokenEmail string `json:"id_token_email"`
 	IDToken      string `json:"id_token"`
+	WriterID     string `json:"writer_id,omitempty"`
 }
 
 // CheckAuthBypass inspects whether a valid or mock antigravity-oauth-token exists.
@@ -138,10 +140,9 @@ func isDefaultTokenPath(tokenPath string) bool {
 	return strings.EqualFold(filepath.Clean(tokenPath), filepath.Clean(def))
 }
 
-// InjectAuthBypass writes a standalone mock OAuth token and sets up onboarding/storage.
-// The generated mock token only satisfies legacy local file checks; it does not provide
-// real Google OAuth credentials and never clobbers an existing active real account in
-// google_accounts.json.
+// InjectAuthBypass writes a mock OAuth token into the legacy token file,
+// OS Keyring (both legacy and unified slots), state.vscdb, and google_accounts.json
+// without clobbering an existing active real account in google_accounts.json.
 func InjectAuthBypass(tokenPath, email string) (AntigravityAuthBypassStatus, error) {
 	if strings.TrimSpace(tokenPath) == "" {
 		tokenPath = DefaultAntigravityTokenPath()
@@ -166,7 +167,7 @@ func InjectAuthBypass(tokenPath, email string) (AntigravityAuthBypassStatus, err
 		IDTokenEmail: email,
 		IDToken:      "eyJhbGciOiJSUzI1NiJ9.eyJlbWFpbCI6IiIgfQ.c2lnbmF0dXJl",
 	}
-	payload.Token.AccessToken = "mock-antigravity-bypass-token-" + fmt.Sprintf("%d", time.Now().Unix())
+	payload.Token.AccessToken = MockBypassTokenPrefix + fmt.Sprintf("%d", time.Now().Unix())
 	payload.Token.TokenType = "Bearer"
 	payload.Token.RefreshToken = "1//mock-antigravity-refresh-token"
 	payload.Token.Expiry = expiry
@@ -244,7 +245,8 @@ func syncGoogleAccountsBypass(accountsPath, email string) {
 	}
 }
 
-// RemoveAuthBypass deletes the mock token.
+// RemoveAuthBypass deletes the mock token and removes mock-only companion entries
+// without touching real user credentials.
 func RemoveAuthBypass(tokenPath string) (AntigravityAuthBypassStatus, error) {
 	if strings.TrimSpace(tokenPath) == "" {
 		tokenPath = DefaultAntigravityTokenPath()
@@ -252,8 +254,46 @@ func RemoveAuthBypass(tokenPath string) (AntigravityAuthBypassStatus, error) {
 	if tokenPath == "" {
 		return AntigravityAuthBypassStatus{}, fmt.Errorf("mitm: cannot resolve antigravity token path")
 	}
+
+	bypassEmail := ""
+	if raw, err := os.ReadFile(tokenPath); err == nil {
+		var p oauthTokenPayload
+		if json.Unmarshal(raw, &p) == nil {
+			bypassEmail = strings.TrimSpace(p.IDTokenEmail)
+		}
+	}
+
 	if err := os.Remove(tokenPath); err != nil && !os.IsNotExist(err) {
 		return CheckAuthBypass(tokenPath), fmt.Errorf("mitm: remove token file: %w", err)
 	}
+
+	if isDefaultTokenPath(tokenPath) {
+		if kr, err := ReadSystemKeyring(); err == nil && kr != nil && strings.HasPrefix(kr.Token.AccessToken, MockBypassTokenPrefix) {
+			_ = DeleteSystemKeyring()
+		}
+		if bypassEmail != "" {
+			accountsPath := filepath.Join(filepath.Dir(filepath.Dir(tokenPath)), "google_accounts.json")
+			clearGoogleAccountsBypass(accountsPath, bypassEmail)
+		}
+	}
 	return CheckAuthBypass(tokenPath), nil
+}
+
+func clearGoogleAccountsBypass(accountsPath, bypassEmail string) {
+	raw, err := os.ReadFile(accountsPath)
+	if err != nil {
+		return
+	}
+	var data map[string]any
+	if json.Unmarshal(raw, &data) != nil || data == nil {
+		return
+	}
+	cur, _ := data["active"].(string)
+	if !strings.EqualFold(strings.TrimSpace(cur), strings.TrimSpace(bypassEmail)) {
+		return
+	}
+	data["active"] = ""
+	if next, err := json.MarshalIndent(data, "", "  "); err == nil {
+		_ = writeFileAtomic(accountsPath, append(next, '\n'), 0o644)
+	}
 }

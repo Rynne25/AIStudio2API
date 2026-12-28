@@ -14,9 +14,13 @@ import (
 )
 
 const (
-	KeyringTarget    = "gemini:antigravity"
-	KeyringAltTarget = "Antigravity"
-	KeyringUser      = "antigravity"
+	KeyringTarget        = "gemini:antigravity"
+	KeyringUnifiedTarget = "gemini:antigravity-unified"
+	KeyringAltTarget     = "Antigravity"
+	KeyringUser          = "antigravity"
+	KeyringUnifiedUser   = "antigravity-unified"
+
+	MockBypassTokenPrefix = "mock-antigravity-bypass-token-"
 )
 
 // WriteSystemKeyring stores the OAuth payload in the OS credential store.

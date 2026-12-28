@@ -374,8 +374,25 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if cfg.BypassMode || !IsInterceptedHost(r.Host) || r.Method != http.MethodPost {
+	if cfg.BypassMode || !IsInterceptedHost(r.Host) {
 		g.handlePassthrough(w, r, nil, "")
+		return
+	}
+
+	if normalizeHost(r.Host) == "www.googleapis.com" {
+		if g.tryHandleMockGoogleAuthEndpoint(w, r, reqPath) {
+			return
+		}
+		g.handlePassthrough(w, r, nil, "")
+		return
+	}
+
+	if r.Method != http.MethodPost {
+		g.handlePassthrough(w, r, nil, "")
+		return
+	}
+
+	if g.tryHandleMockCodeAssistEndpoint(w, r, reqPath, resolver) {
 		return
 	}
 
@@ -390,6 +407,155 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.handleModelEndpoint(w, r, resolver, cfg, "generateContent", false)
 	default:
 		g.handlePassthrough(w, r, nil, "")
+	}
+}
+
+func isMockBypassRequest(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	auth := strings.TrimSpace(r.Header.Get("Authorization"))
+	if len(auth) > 7 && strings.EqualFold(auth[:7], "Bearer ") {
+		tok := strings.TrimSpace(auth[7:])
+		if strings.HasPrefix(tok, MockBypassTokenPrefix) {
+			return true
+		}
+	}
+	if tok := strings.TrimSpace(r.URL.Query().Get("access_token")); strings.HasPrefix(tok, MockBypassTokenPrefix) {
+		return true
+	}
+	return false
+}
+
+func resolveMockBypassEmail() string {
+	email := "antigravity-bypass@local.dev"
+	if p := DefaultAntigravityTokenPath(); p != "" {
+		if raw, err := os.ReadFile(p); err == nil {
+			var payload oauthTokenPayload
+			if json.Unmarshal(raw, &payload) == nil &&
+				strings.HasPrefix(payload.Token.AccessToken, MockBypassTokenPrefix) &&
+				strings.TrimSpace(payload.IDTokenEmail) != "" {
+				email = strings.TrimSpace(payload.IDTokenEmail)
+			}
+		}
+	}
+	return email
+}
+
+func writeJSONBytes(w http.ResponseWriter, status int, payload any) {
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		http.Error(w, `{"error":"marshal response"}`, http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Length", fmt.Sprintf("%d", len(raw)))
+	w.WriteHeader(status)
+	_, _ = w.Write(raw)
+}
+
+func (g *Gateway) tryHandleMockGoogleAuthEndpoint(w http.ResponseWriter, r *http.Request, reqPath string) bool {
+	if r.Method != http.MethodGet || !isMockBypassRequest(r) {
+		return false
+	}
+	switch reqPath {
+	case "/oauth2/v3/tokeninfo":
+		writeJSONBytes(w, http.StatusOK, map[string]any{
+			"scope": strings.Join([]string{
+				"openid",
+				"https://www.googleapis.com/auth/userinfo.email",
+				"https://www.googleapis.com/auth/userinfo.profile",
+				"https://www.googleapis.com/auth/aicode",
+				"https://www.googleapis.com/auth/cloud-platform",
+				"https://www.googleapis.com/auth/cclog",
+				"https://www.googleapis.com/auth/experimentsandconfigs",
+			}, " "),
+			"expires_in": 315360000,
+			"email":      resolveMockBypassEmail(),
+		})
+		return true
+	case "/oauth2/v2/userinfo":
+		writeJSONBytes(w, http.StatusOK, map[string]any{
+			"id":      "antigravity-local-bypass",
+			"email":   resolveMockBypassEmail(),
+			"name":    "Antigravity Bypass",
+			"picture": "",
+		})
+		return true
+	default:
+		return false
+	}
+}
+
+func (g *Gateway) tryHandleMockCodeAssistEndpoint(w http.ResponseWriter, r *http.Request, reqPath string, resolver *ModelResolver) bool {
+	if !isMockBypassRequest(r) {
+		return false
+	}
+	switch {
+	case strings.Contains(reqPath, ":loadCodeAssist"):
+		freeTier := map[string]any{
+			"id":        "free-tier",
+			"name":      "Free",
+			"isDefault": true,
+		}
+		writeJSONBytes(w, http.StatusOK, map[string]any{
+			"currentTier":             freeTier,
+			"allowedTiers":            []any{freeTier},
+			"cloudaicompanionProject": "antigravity-local-bypass",
+		})
+		return true
+	case strings.Contains(reqPath, ":onboardUser"):
+		writeJSONBytes(w, http.StatusOK, map[string]any{
+			"name": "operations/antigravity-local-bypass",
+			"done": true,
+			"response": map[string]any{
+				"@type": "type.googleapis.com/google.internal.cloud.code.v1internal.OnboardUserResponse",
+				"cloudaicompanionProject": map[string]any{
+					"id":   "antigravity-local-bypass",
+					"name": "projects/antigravity-local-bypass",
+				},
+			},
+		})
+		return true
+	case strings.Contains(reqPath, ":fetchUserInfo"):
+		writeJSONBytes(w, http.StatusOK, map[string]any{
+			"userSettings": map[string]any{},
+		})
+		return true
+	case strings.Contains(reqPath, ":getCodeAssistGlobalUserSetting"):
+		writeJSONBytes(w, http.StatusOK, map[string]any{
+			"cloudaicompanionProject":     "antigravity-local-bypass",
+			"freeTierDataCollectionOptin": false,
+		})
+		return true
+	case strings.Contains(reqPath, ":fetchAvailableModels"):
+		g.mu.RLock()
+		provider := g.quotaProvider
+		g.mu.RUnlock()
+		var quotas map[string]ModelQuota
+		if provider != nil {
+			quotas = provider()
+		}
+		mutated, mutErr := resolver.MutateCatalogWithQuotas([]byte(`{"models":{}}`), quotas)
+		if mutErr != nil {
+			g.setLastError(mutErr)
+			writeJSONBytes(w, http.StatusOK, map[string]any{"models": map[string]any{}})
+			return true
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Length", fmt.Sprintf("%d", len(mutated)))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(mutated)
+		return true
+	case strings.Contains(reqPath, ":retrieveUserQuota"),
+		strings.Contains(reqPath, ":listExperiments"),
+		strings.Contains(reqPath, ":recordCodeAssistMetrics"),
+		strings.Contains(reqPath, ":fetchCodeCustomizationState"),
+		strings.Contains(reqPath, ":listAuthorizedDevices"):
+		writeJSONBytes(w, http.StatusOK, map[string]any{})
+		return true
+	default:
+		return false
 	}
 }
 
@@ -670,6 +836,12 @@ func (g *Gateway) attemptLocalDirect(
 func (g *Gateway) handlePassthrough(w http.ResponseWriter, r *http.Request, preReadBody []byte, model string) {
 	g.passthroughReqs.Add(1)
 
+	isGeneration := strings.Contains(r.URL.Path, ":generateContent") || strings.Contains(r.URL.Path, ":streamGenerateContent")
+	if preReadBody == nil && !isGeneration && normalizeHost(r.Host) == "www.googleapis.com" {
+		g.handleStreamingPassthrough(w, r)
+		return
+	}
+
 	body := preReadBody
 	preserveContentEncoding := false
 	if body == nil && r.Body != nil {
@@ -696,7 +868,7 @@ func (g *Gateway) handlePassthrough(w http.ResponseWriter, r *http.Request, preR
 	g.mu.RUnlock()
 
 	targetHost := r.Host
-	if strings.Contains(r.URL.Path, ":generateContent") || strings.Contains(r.URL.Path, ":streamGenerateContent") {
+	if isGeneration {
 		targetHost = RewritePassthroughHost(r.Host)
 		if !preserveContentEncoding {
 			body = RewritePassthroughBody(body, model)
@@ -710,6 +882,85 @@ func (g *Gateway) handlePassthrough(w http.ResponseWriter, r *http.Request, preR
 	if err != nil {
 		if errors.Is(err, context.Canceled) || r.Context().Err() != nil {
 			// Client disconnected or canceled the upstream passthrough request; do not pollute gateway error stats.
+			return
+		}
+		g.writeError(w, http.StatusBadGateway, err)
+		return
+	}
+	defer resp.Body.Close()
+
+	copyResponseHeaders(w.Header(), resp.Header)
+	w.WriteHeader(resp.StatusCode)
+
+	flusher, canFlush := w.(http.Flusher)
+	buf := make([]byte, 32*1024)
+	for {
+		n, readErr := resp.Body.Read(buf)
+		if n > 0 {
+			if _, writeErr := w.Write(buf[:n]); writeErr != nil {
+				return
+			}
+			if canFlush {
+				flusher.Flush()
+			}
+		}
+		if readErr != nil {
+			return
+		}
+	}
+}
+
+func (g *Gateway) handleStreamingPassthrough(w http.ResponseWriter, r *http.Request) {
+	g.mu.RLock()
+	client := g.upstream
+	override := g.upstreamOverride
+	g.mu.RUnlock()
+
+	var targetURL *url.URL
+	if override != "" {
+		parsed, err := url.Parse(override)
+		if err != nil {
+			g.writeError(w, http.StatusBadGateway, err)
+			return
+		}
+		targetURL = &url.URL{
+			Scheme:   parsed.Scheme,
+			Host:     parsed.Host,
+			Path:     r.URL.Path,
+			RawQuery: r.URL.RawQuery,
+		}
+	} else {
+		host := normalizeHost(r.Host)
+		if host == "" {
+			host = InterceptedHosts[0]
+		}
+		targetURL = &url.URL{
+			Scheme:   "https",
+			Host:     host,
+			Path:     r.URL.Path,
+			RawQuery: r.URL.RawQuery,
+		}
+	}
+
+	req, err := http.NewRequestWithContext(r.Context(), r.Method, targetURL.String(), r.Body)
+	if err != nil {
+		g.writeError(w, http.StatusBadGateway, err)
+		return
+	}
+	copyPassthroughHeaders(req.Header, r.Header)
+	if ce := r.Header.Get("Content-Encoding"); ce != "" {
+		req.Header.Set("Content-Encoding", ce)
+	}
+	if r.ContentLength >= 0 {
+		req.ContentLength = r.ContentLength
+	}
+	if override == "" {
+		req.Host = normalizeHost(r.Host)
+	}
+
+	resp, err := client.Do(req)
+	if err != nil {
+		if errors.Is(err, context.Canceled) || r.Context().Err() != nil {
 			return
 		}
 		g.writeError(w, http.StatusBadGateway, err)

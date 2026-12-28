@@ -13,19 +13,55 @@ import (
 )
 
 func writeSystemKeyringPlatform(payload oauthTokenPayload) error {
-	raw, err := json.Marshal(payload)
+	legacyPayload := payload
+	legacyPayload.Unified = false
+	legacyPayload.WriterID = ""
+	legacyRaw, err := json.Marshal(legacyPayload)
 	if err != nil {
 		return err
 	}
+
+	unifiedPayload := payload
+	unifiedPayload.Unified = true
+	if strings.TrimSpace(unifiedPayload.WriterID) == "" {
+		unifiedPayload.WriterID = newRandomUUID()
+	}
+	unifiedRaw, err := json.Marshal(unifiedPayload)
+	if err != nil {
+		return err
+	}
+
 	switch runtime.GOOS {
 	case "darwin":
-		b64 := base64.StdEncoding.EncodeToString(raw)
-		_ = exec.Command("security", "delete-generic-password", "-s", "gemini", "-a", KeyringUser).Run()
-		return exec.Command("security", "add-generic-password", "-s", "gemini", "-a", KeyringUser, "-w", "go-keyring-base64:"+b64, "-A").Run()
+		for _, item := range []struct {
+			user string
+			raw  []byte
+		}{
+			{KeyringUser, legacyRaw},
+			{KeyringUnifiedUser, unifiedRaw},
+		} {
+			b64 := base64.StdEncoding.EncodeToString(item.raw)
+			_ = exec.Command("security", "delete-generic-password", "-s", "gemini", "-a", item.user).Run()
+			if err := exec.Command("security", "add-generic-password", "-s", "gemini", "-a", item.user, "-w", "go-keyring-base64:"+b64, "-A").Run(); err != nil {
+				return err
+			}
+		}
+		return nil
 	case "linux":
-		cmd := exec.Command("secret-tool", "store", "--label=Antigravity", "service", "gemini", "username", KeyringUser)
-		cmd.Stdin = bytes.NewReader(raw)
-		return cmd.Run()
+		for _, item := range []struct {
+			user string
+			raw  []byte
+		}{
+			{KeyringUser, legacyRaw},
+			{KeyringUnifiedUser, unifiedRaw},
+		} {
+			cmd := exec.Command("secret-tool", "store", "--label=Antigravity", "service", "gemini", "username", item.user)
+			cmd.Stdin = bytes.NewReader(item.raw)
+			if err := cmd.Run(); err != nil {
+				return err
+			}
+		}
+		return nil
 	default:
 		return errors.New("mitm: keyring unsupported on this OS")
 	}
@@ -35,26 +71,38 @@ func readSystemKeyringPlatform() (*oauthTokenPayload, error) {
 	var raw []byte
 	switch runtime.GOOS {
 	case "darwin":
-		out, err := exec.Command("security", "find-generic-password", "-s", "gemini", "-a", KeyringUser, "-w").Output()
-		if err != nil {
-			return nil, err
-		}
-		s := strings.TrimSpace(string(out))
-		if strings.HasPrefix(s, "go-keyring-base64:") {
-			dec, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(s, "go-keyring-base64:"))
+		for _, user := range []string{KeyringUnifiedUser, KeyringUser} {
+			out, err := exec.Command("security", "find-generic-password", "-s", "gemini", "-a", user, "-w").Output()
 			if err != nil {
-				return nil, err
+				continue
 			}
-			raw = dec
-		} else {
-			raw = []byte(s)
+			s := strings.TrimSpace(string(out))
+			if strings.HasPrefix(s, "go-keyring-base64:") {
+				dec, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(s, "go-keyring-base64:"))
+				if err != nil {
+					return nil, err
+				}
+				raw = dec
+			} else {
+				raw = []byte(s)
+			}
+			break
+		}
+		if len(raw) == 0 {
+			return nil, errors.New("mitm: keyring entry not found")
 		}
 	case "linux":
-		out, err := exec.Command("secret-tool", "lookup", "service", "gemini", "username", KeyringUser).Output()
-		if err != nil {
-			return nil, err
+		for _, user := range []string{KeyringUnifiedUser, KeyringUser} {
+			out, err := exec.Command("secret-tool", "lookup", "service", "gemini", "username", user).Output()
+			if err != nil {
+				continue
+			}
+			raw = out
+			break
 		}
-		raw = out
+		if len(raw) == 0 {
+			return nil, errors.New("mitm: keyring entry not found")
+		}
 	default:
 		return nil, errors.New("mitm: keyring unsupported on this OS")
 	}
@@ -68,8 +116,10 @@ func readSystemKeyringPlatform() (*oauthTokenPayload, error) {
 func deleteSystemKeyringPlatform() error {
 	switch runtime.GOOS {
 	case "darwin":
+		_ = exec.Command("security", "delete-generic-password", "-s", "gemini", "-a", KeyringUnifiedUser).Run()
 		return exec.Command("security", "delete-generic-password", "-s", "gemini", "-a", KeyringUser).Run()
 	case "linux":
+		_ = exec.Command("secret-tool", "clear", "service", "gemini", "username", KeyringUnifiedUser).Run()
 		return exec.Command("secret-tool", "clear", "service", "gemini", "username", KeyringUser).Run()
 	default:
 		return nil

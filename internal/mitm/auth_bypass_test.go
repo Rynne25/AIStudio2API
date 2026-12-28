@@ -72,4 +72,21 @@ func TestSyncGoogleAccountsBypassPreservesRealAccount(t *testing.T) {
 	if parsed["active"] != "antigravity-bypass@local.dev" {
 		t.Fatalf("expected active bypass email when uninitialized, got %v", parsed["active"])
 	}
+
+	// clearGoogleAccountsBypass clears bypass email but preserves real accounts.
+	clearGoogleAccountsBypass(emptyAccountsPath, "antigravity-bypass@local.dev")
+	rawCleared, _ := os.ReadFile(emptyAccountsPath)
+	var cleared map[string]any
+	if err := json.Unmarshal(rawCleared, &cleared); err != nil {
+		t.Fatal(err)
+	}
+	if cleared["active"] != "" {
+		t.Fatalf("expected bypass email cleared, got %v", cleared["active"])
+	}
+
+	clearGoogleAccountsBypass(accountsPath, "antigravity-bypass@local.dev")
+	gotReal, _ := os.ReadFile(accountsPath)
+	if string(gotReal) != orig {
+		t.Fatalf("expected real account untouched on clearGoogleAccountsBypass, got %q", string(gotReal))
+	}
 }
