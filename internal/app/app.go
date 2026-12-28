@@ -380,6 +380,7 @@ func runServer(ctx context.Context, cfg config.Config, manager *runtimeManager, 
 		notifyFn := syncCtrl.NotifyAccountSaved
 		manager.onAccountSaved.Store(&notifyFn)
 	}
+	go ensureChromeDBSCPolicyDisabledOnce(manager.requests.log)
 	apiHandler, internalHandler := api.NewHandlerWithInternal(manager, api.Config{
 		APIKeys: manager.currentAPIKey, APIKeyState: manager.currentAPIKeyState, Admin: manager, Ledger: manager.ledger, Prompts: manager.prompts, Updates: updater,
 		AdminAuthEnabled: cfg.AdminAuthEnabled, AdminUsername: cfg.AdminUsername, AdminPassword: cfg.AdminPassword,
