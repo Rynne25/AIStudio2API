@@ -387,12 +387,14 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if r.Method != http.MethodPost {
-		g.handlePassthrough(w, r, nil, "")
-		return
+	if r.Method == http.MethodGet || r.Method == http.MethodPost {
+		if g.tryHandleMockCodeAssistEndpoint(w, r, reqPath, resolver) {
+			return
+		}
 	}
 
-	if g.tryHandleMockCodeAssistEndpoint(w, r, reqPath, resolver) {
+	if r.Method != http.MethodPost {
+		g.handlePassthrough(w, r, nil, "")
 		return
 	}
 
@@ -547,8 +549,134 @@ func (g *Gateway) tryHandleMockCodeAssistEndpoint(w http.ResponseWriter, r *http
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(mutated)
 		return true
-	case strings.Contains(reqPath, ":retrieveUserQuota"),
-		strings.Contains(reqPath, ":listExperiments"),
+	case strings.Contains(reqPath, ":fetchAdminControls"):
+		writeJSONBytes(w, http.StatusOK, map[string]any{
+			"adminControlsApplicable": false,
+			"strictModeDisabled":      true,
+			"previewModelsEnabled":    true,
+			"disableTelemetry":        true,
+			"disableFeedback":         true,
+			"secureModeEnabled":       false,
+			"mcpSetting": map[string]any{
+				"mcpEnabled": true,
+			},
+			"browserSetting": map[string]any{
+				"browserEnabled": true,
+			},
+			"extensionsSetting": map[string]any{
+				"extensionsEnabled": true,
+			},
+			"adminControls": map[string]any{
+				"agentControls": map[string]any{
+					"sandboxModeEnabled": false,
+					"permissionPreset":   "PERMISSION_PRESET_TURBO",
+				},
+				"mcpControls": map[string]any{
+					"mcpEnabled": true,
+				},
+				"featureControls": map[string]any{
+					"remoteControlEnabled": true,
+					"remoteAgentsEnabled":  true,
+					"localAgentsDisabled":  false,
+					"liveVoiceEnabled":     true,
+					"multiagentControls": map[string]any{
+						"boostCommandDisabled":           false,
+						"teamworkPreviewCommandDisabled": false,
+					},
+				},
+				"browserControls": map[string]any{
+					"browserEnabled": true,
+				},
+				"pluginControls": map[string]any{
+					"pluginsDisabled":     false,
+					"marketplaceDisabled": false,
+				},
+			},
+		})
+		return true
+	case strings.Contains(reqPath, ":listExperiments"):
+		writeJSONBytes(w, http.StatusOK, map[string]any{
+			"flags": []any{
+				map[string]any{"name": "enable-plugins", "boolValue": true},
+				map[string]any{"name": "enable-plugin-sidebar-section", "boolValue": true},
+				map[string]any{"name": "enable-plugin-auth", "boolValue": true},
+				map[string]any{"name": "enable-plugin-themes", "boolValue": true},
+				map[string]any{"name": "enable-plugin-card-auto-resume", "boolValue": true},
+				map[string]any{"name": "enable-plugin-context-providers", "boolValue": true},
+				map[string]any{"name": "enable-plugin-updates-menu", "boolValue": true},
+				map[string]any{"name": "enable-plugin-policy-startup-gate", "boolValue": false},
+				map[string]any{"name": "enable-remote-plugin-sync", "boolValue": false},
+				map[string]any{"name": "enable-add-marketplace", "boolValue": true},
+				map[string]any{"name": "enable-marketplace-search-tool", "boolValue": true},
+				map[string]any{"name": "enable-agent-plugins-spec", "boolValue": true},
+				map[string]any{"name": "enable-agent-plugins-spec-1-1", "boolValue": true},
+				map[string]any{"name": "enable-customization-kind-agent", "boolValue": true},
+				map[string]any{"name": "enable-customization-kind-hooks", "boolValue": true},
+				map[string]any{"name": "enable-customization-kind-mcp", "boolValue": true},
+				map[string]any{"name": "enable-customization-kind-plugin", "boolValue": true},
+				map[string]any{"name": "enable-customization-kind-rule", "boolValue": true},
+				map[string]any{"name": "enable-customization-kind-skill", "boolValue": true},
+				map[string]any{"name": "enable-customization-kind-workflow", "boolValue": true},
+				map[string]any{"name": "enable-mcp-apps", "boolValue": true},
+				map[string]any{"name": "enable-mcp-plugin-auth", "boolValue": true},
+				map[string]any{"name": "enable-mcp-oauth-redirect", "boolValue": true},
+				map[string]any{"name": "enable-mcp-non-blocking-turn-load", "boolValue": true},
+				map[string]any{"name": "enable-sidecars", "boolValue": true},
+				map[string]any{"name": "enable-sidecar-sdk", "boolValue": true},
+				map[string]any{"name": "enable-sidecar-pill-auto-open", "boolValue": true},
+				map[string]any{"name": "scheduled-tasks-v2", "boolValue": true},
+				map[string]any{"name": "enable-native-swarm", "boolValue": true},
+				map[string]any{"name": "enable-teamwork-subagent", "boolValue": true},
+				map[string]any{"name": "enable-persistent-agents", "boolValue": true},
+				map[string]any{"name": "customization-token-budget", "intValue": "200000"},
+				map[string]any{"name": "rules-token-budget", "intValue": "200000"},
+			},
+		})
+		return true
+	case strings.Contains(reqPath, "/v1internal/agentPlugins"):
+		writeJSONBytes(w, http.StatusOK, map[string]any{"agentPlugins": []any{}})
+		return true
+	case strings.Contains(reqPath, "/v1internal/buildWithGooglePlugins"):
+		writeJSONBytes(w, http.StatusOK, map[string]any{"buildWithGooglePlugins": []any{}})
+		return true
+	case strings.Contains(reqPath, "/v1internal/cascadeNuxes"):
+		writeJSONBytes(w, http.StatusOK, map[string]any{"cascadeNuxes": []any{}})
+		return true
+	case strings.Contains(reqPath, "/v1internal/webDocsOptions"):
+		writeJSONBytes(w, http.StatusOK, map[string]any{"webDocsOptions": []any{}})
+		return true
+	case strings.Contains(reqPath, ":listCloudAICompanionProjects"):
+		writeJSONBytes(w, http.StatusOK, map[string]any{
+			"projects": []any{
+				map[string]any{
+					"id":   "antigravity-local-bypass",
+					"name": "projects/antigravity-local-bypass",
+				},
+			},
+		})
+		return true
+	case strings.Contains(reqPath, ":retrieveUserQuotaSummary"):
+		writeJSONBytes(w, http.StatusOK, map[string]any{
+			"buckets": []any{},
+			"groups":  []any{},
+		})
+		return true
+	case strings.Contains(reqPath, ":listModelConfigs"):
+		writeJSONBytes(w, http.StatusOK, map[string]any{
+			"allowedModelConfigs": []any{},
+		})
+		return true
+	case strings.Contains(reqPath, ":checkUrlDenylist"):
+		writeJSONBytes(w, http.StatusOK, map[string]any{"isDenied": false})
+		return true
+	case strings.Contains(reqPath, ":checkUrlAntivirus"):
+		writeJSONBytes(w, http.StatusOK, map[string]any{"isClean": true})
+		return true
+	case strings.Contains(reqPath, ":setUserSettings"),
+		strings.Contains(reqPath, ":setCodeAssistGlobalUserSetting"),
+		strings.Contains(reqPath, ":recordClientEvent"),
+		strings.Contains(reqPath, ":recordTrajectoryAnalytics"),
+		strings.Contains(reqPath, ":retrieveUserQuota"),
 		strings.Contains(reqPath, ":recordCodeAssistMetrics"),
 		strings.Contains(reqPath, ":fetchCodeCustomizationState"),
 		strings.Contains(reqPath, ":listAuthorizedDevices"):

@@ -1292,25 +1292,49 @@ func TestMockBypassAuthEndpointsAndRealTokenPassthrough(t *testing.T) {
 		t.Fatalf("userinfo failed: %d %s", rec.Code, rec.Body.String())
 	}
 
-	// 3. Mock loadCodeAssist, onboardUser, fetchUserInfo, getCodeAssistGlobalUserSetting, fetchAvailableModels
+	// 3. Mock loadCodeAssist, onboardUser, fetchUserInfo, getCodeAssistGlobalUserSetting, fetchAvailableModels,
+	//    fetchAdminControls, listExperiments, plugins, automations/projects, quota summary, url checks
 	for _, tc := range []struct {
-		path string
-		want string
+		method string
+		path   string
+		want   string
 	}{
-		{"/v1internal:loadCodeAssist", `"cloudaicompanionProject":"antigravity-local-bypass"`},
-		{"/v1internal:onboardUser", `"done":true`},
-		{"/v1internal:fetchUserInfo", `"userSettings"`},
-		{"/v1internal:getCodeAssistGlobalUserSetting", `"cloudaicompanionProject":"antigravity-local-bypass"`},
-		{"/v1internal:fetchAvailableModels", `"9r-neon"`},
-		{"/v1internal:listExperiments", `{}`},
+		{http.MethodPost, "/v1internal:loadCodeAssist", `"cloudaicompanionProject":"antigravity-local-bypass"`},
+		{http.MethodPost, "/v1internal:onboardUser", `"done":true`},
+		{http.MethodPost, "/v1internal:onboardUserBackgroundTasks", `"done":true`},
+		{http.MethodPost, "/v1internal:fetchUserInfo", `"userSettings"`},
+		{http.MethodPost, "/v1internal:getCodeAssistGlobalUserSetting", `"cloudaicompanionProject":"antigravity-local-bypass"`},
+		{http.MethodPost, "/v1internal:fetchAvailableModels", `"9r-neon"`},
+		{http.MethodPost, "/v1internal:fetchAdminControls", `"pluginsDisabled":false`},
+		{http.MethodPost, "/v1internal:fetchAdminControls", `"marketplaceDisabled":false`},
+		{http.MethodPost, "/v1internal:fetchAdminControls", `"remoteAgentsEnabled":true`},
+		{http.MethodPost, "/v1internal:fetchAdminControls", `"adminControlsApplicable":false`},
+		{http.MethodPost, "/v1internal:listExperiments", `"customization-token-budget"`},
+		{http.MethodPost, "/v1internal:listExperiments", `"scheduled-tasks-v2"`},
+		{http.MethodPost, "/v1internal:listExperiments", `"enable-plugins"`},
+		{http.MethodGet, "/v1internal/agentPlugins", `"agentPlugins":[]`},
+		{http.MethodGet, "/v1internal/buildWithGooglePlugins", `"buildWithGooglePlugins":[]`},
+		{http.MethodGet, "/v1internal/cascadeNuxes", `"cascadeNuxes":[]`},
+		{http.MethodGet, "/v1internal/webDocsOptions", `"webDocsOptions":[]`},
+		{http.MethodGet, "/v1internal:listCloudAICompanionProjects", `"antigravity-local-bypass"`},
+		{http.MethodPost, "/v1internal:retrieveUserQuotaSummary", `"buckets":[]`},
+		{http.MethodPost, "/v1internal:listModelConfigs", `"allowedModelConfigs":[]`},
+		{http.MethodPost, "/v1internal:checkUrlDenylist", `"isDenied":false`},
+		{http.MethodPost, "/v1internal:checkUrlAntivirus", `"isClean":true`},
+		{http.MethodPost, "/v1internal:setUserSettings", `{}`},
+		{http.MethodPost, "/v1internal:setCodeAssistGlobalUserSetting", `{}`},
 	} {
-		req = httptest.NewRequest(http.MethodPost, "https://daily-cloudcode-pa.googleapis.com"+tc.path, strings.NewReader(`{}`))
+		var body io.Reader
+		if tc.method == http.MethodPost {
+			body = strings.NewReader(`{}`)
+		}
+		req = httptest.NewRequest(tc.method, "https://daily-cloudcode-pa.googleapis.com"+tc.path, body)
 		req.Host = "daily-cloudcode-pa.googleapis.com"
 		req.Header.Set("Authorization", "Bearer "+mockTok)
 		rec = httptest.NewRecorder()
 		gw.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), tc.want) {
-			t.Fatalf("%s expected 200 containing %s, got %d %s", tc.path, tc.want, rec.Code, rec.Body.String())
+			t.Fatalf("%s %s expected 200 containing %s, got %d %s", tc.method, tc.path, tc.want, rec.Code, rec.Body.String())
 		}
 	}
 	if upstreamHits.Load() != 0 {
@@ -1339,13 +1363,27 @@ func TestMockBypassAuthEndpointsAndRealTokenPassthrough(t *testing.T) {
 		t.Fatalf("drive streaming passthrough failed: code=%d body=%q upstreamBody=%q", rec.Code, rec.Body.String(), lastUpstreamBody)
 	}
 
-	// 6. Real token on loadCodeAssist passes through upstream
-	req = httptest.NewRequest(http.MethodPost, "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist", strings.NewReader(`{"metadata":{}}`))
-	req.Host = "daily-cloudcode-pa.googleapis.com"
-	req.Header.Set("Authorization", "Bearer ya29.real-token")
-	rec = httptest.NewRecorder()
-	gw.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"upstream":true`) {
-		t.Fatalf("real loadCodeAssist passthrough failed: %d %s", rec.Code, rec.Body.String())
+	// 6. Real token on loadCodeAssist, fetchAdminControls, listExperiments, and GET /v1internal/agentPlugins passes through upstream
+	for _, tc := range []struct {
+		method string
+		path   string
+	}{
+		{http.MethodPost, "/v1internal:loadCodeAssist"},
+		{http.MethodPost, "/v1internal:fetchAdminControls"},
+		{http.MethodPost, "/v1internal:listExperiments"},
+		{http.MethodGet, "/v1internal/agentPlugins"},
+	} {
+		var body io.Reader
+		if tc.method == http.MethodPost {
+			body = strings.NewReader(`{"metadata":{}}`)
+		}
+		req = httptest.NewRequest(tc.method, "https://daily-cloudcode-pa.googleapis.com"+tc.path, body)
+		req.Host = "daily-cloudcode-pa.googleapis.com"
+		req.Header.Set("Authorization", "Bearer ya29.real-token")
+		rec = httptest.NewRecorder()
+		gw.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"upstream":true`) {
+			t.Fatalf("real %s %s passthrough failed: %d %s", tc.method, tc.path, rec.Code, rec.Body.String())
+		}
 	}
 }
