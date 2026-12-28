@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -35,7 +36,38 @@ func ReadSystemKeyring() (*oauthTokenPayload, error) {
 
 // DeleteSystemKeyring removes the OAuth payload from the OS credential store.
 func DeleteSystemKeyring() error {
-	return deleteSystemKeyringPlatform()
+	return deleteSystemKeyringPlatform(false)
+}
+
+// DeleteMockSystemKeyring removes only mock bypass entries from the OS credential store,
+// leaving any real user credentials in other slots untouched.
+func DeleteMockSystemKeyring() error {
+	return deleteSystemKeyringPlatform(true)
+}
+
+func isMockBypassAccessToken(tok string) bool {
+	return strings.HasPrefix(strings.TrimSpace(tok), MockBypassTokenPrefix)
+}
+
+func prepareKeyringPayloads(payload oauthTokenPayload) (legacyRaw, unifiedRaw []byte, err error) {
+	legacyPayload := payload
+	legacyPayload.Unified = false
+	legacyPayload.WriterID = ""
+	legacyRaw, err = json.Marshal(legacyPayload)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	unifiedPayload := payload
+	unifiedPayload.Unified = true
+	if strings.TrimSpace(unifiedPayload.WriterID) == "" {
+		unifiedPayload.WriterID = newRandomUUID()
+	}
+	unifiedRaw, err = json.Marshal(unifiedPayload)
+	if err != nil {
+		return nil, nil, err
+	}
+	return legacyRaw, unifiedRaw, nil
 }
 
 // DefaultAntigravityStateDBPaths returns candidate SQLite state.vscdb paths for Antigravity clients.

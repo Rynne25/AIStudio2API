@@ -3,6 +3,7 @@ package mitm
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
@@ -73,6 +74,15 @@ type Gateway struct {
 	errorCount      atomic.Int64
 	lastErrMu       sync.RWMutex
 	lastErr         string
+
+	mockCacheMu   sync.RWMutex
+	mockCachePath string
+	mockCacheMod  time.Time
+	mockCacheSize int64
+	mockCacheTok  string
+	mockCacheMail string
+	mockCacheOK   bool
+	mockTokenLoad func() (token, email string, ok bool)
 }
 
 // NewGateway initializes cert store, model resolver, hosts manager, and loopback-safe upstream transport.
@@ -374,7 +384,19 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if cfg.BypassMode || !IsInterceptedHost(r.Host) {
+	if !IsInterceptedHost(r.Host) {
+		g.mu.RLock()
+		override := g.upstreamOverride
+		g.mu.RUnlock()
+		if override == "" {
+			g.writeError(w, http.StatusForbidden, fmt.Errorf("mitm: host %q is not in intercepted allowlist", normalizeHost(r.Host)))
+			return
+		}
+		g.handlePassthrough(w, r, nil, "")
+		return
+	}
+
+	if cfg.BypassMode {
 		g.handlePassthrough(w, r, nil, "")
 		return
 	}
@@ -387,10 +409,8 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if r.Method == http.MethodGet || r.Method == http.MethodPost {
-		if g.tryHandleMockCodeAssistEndpoint(w, r, reqPath, resolver) {
-			return
-		}
+	if g.tryHandleMockCodeAssistEndpoint(w, r, reqPath, resolver) {
+		return
 	}
 
 	if r.Method != http.MethodPost {
@@ -412,36 +432,90 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func isMockBypassRequest(r *http.Request) bool {
-	if r == nil {
-		return false
+func (g *Gateway) activeMockBypass() (token, email string, ok bool) {
+	if g != nil && g.mockTokenLoad != nil {
+		return g.mockTokenLoad()
 	}
-	auth := strings.TrimSpace(r.Header.Get("Authorization"))
-	if len(auth) > 7 && strings.EqualFold(auth[:7], "Bearer ") {
-		tok := strings.TrimSpace(auth[7:])
-		if strings.HasPrefix(tok, MockBypassTokenPrefix) {
-			return true
+	p := DefaultAntigravityTokenPath()
+	if p == "" {
+		return "", "", false
+	}
+	info, err := os.Stat(p)
+	if err != nil {
+		return "", "", false
+	}
+	if g != nil {
+		g.mockCacheMu.RLock()
+		if g.mockCachePath == p && g.mockCacheMod.Equal(info.ModTime()) && g.mockCacheSize == info.Size() {
+			tok, mail, valid := g.mockCacheTok, g.mockCacheMail, g.mockCacheOK
+			g.mockCacheMu.RUnlock()
+			return tok, mail, valid
 		}
+		g.mockCacheMu.RUnlock()
 	}
-	if tok := strings.TrimSpace(r.URL.Query().Get("access_token")); strings.HasPrefix(tok, MockBypassTokenPrefix) {
-		return true
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		return "", "", false
 	}
-	return false
+	var payload oauthTokenPayload
+	if json.Unmarshal(raw, &payload) != nil || !isMockBypassAccessToken(payload.Token.AccessToken) {
+		if g != nil {
+			g.mockCacheMu.Lock()
+			g.mockCachePath, g.mockCacheMod, g.mockCacheSize = p, info.ModTime(), info.Size()
+			g.mockCacheTok, g.mockCacheMail, g.mockCacheOK = "", "", false
+			g.mockCacheMu.Unlock()
+		}
+		return "", "", false
+	}
+	tok := strings.TrimSpace(payload.Token.AccessToken)
+	email = strings.TrimSpace(payload.IDTokenEmail)
+	if email == "" {
+		email = "antigravity-bypass@local.dev"
+	}
+	if g != nil {
+		g.mockCacheMu.Lock()
+		g.mockCachePath, g.mockCacheMod, g.mockCacheSize = p, info.ModTime(), info.Size()
+		g.mockCacheTok, g.mockCacheMail, g.mockCacheOK = tok, email, true
+		g.mockCacheMu.Unlock()
+	}
+	return tok, email, true
 }
 
-func resolveMockBypassEmail() string {
-	email := "antigravity-bypass@local.dev"
-	if p := DefaultAntigravityTokenPath(); p != "" {
-		if raw, err := os.ReadFile(p); err == nil {
-			var payload oauthTokenPayload
-			if json.Unmarshal(raw, &payload) == nil &&
-				strings.HasPrefix(payload.Token.AccessToken, MockBypassTokenPrefix) &&
-				strings.TrimSpace(payload.IDTokenEmail) != "" {
-				email = strings.TrimSpace(payload.IDTokenEmail)
-			}
-		}
+func (g *Gateway) isMockBypassRequest(r *http.Request) (email string, ok bool) {
+	if r == nil {
+		return "", false
 	}
-	return email
+	activeTok, activeEmail, hasMock := g.activeMockBypass()
+	if !hasMock || activeTok == "" {
+		return "", false
+	}
+
+	var candidate string
+	authVals := r.Header.Values("Authorization")
+	if len(authVals) > 1 {
+		return "", false
+	}
+	if len(authVals) == 1 {
+		auth := strings.TrimSpace(authVals[0])
+		if len(auth) <= 7 || !strings.EqualFold(auth[:7], "Bearer ") {
+			return "", false
+		}
+		candidate = strings.TrimSpace(auth[7:])
+	} else {
+		qVals := r.URL.Query()["access_token"]
+		if len(qVals) != 1 {
+			return "", false
+		}
+		candidate = strings.TrimSpace(qVals[0])
+	}
+
+	if !isMockBypassAccessToken(candidate) || len(candidate) != len(activeTok) {
+		return "", false
+	}
+	if subtle.ConstantTimeCompare([]byte(candidate), []byte(activeTok)) != 1 {
+		return "", false
+	}
+	return activeEmail, true
 }
 
 func writeJSONBytes(w http.ResponseWriter, status int, payload any) {
@@ -457,7 +531,11 @@ func writeJSONBytes(w http.ResponseWriter, status int, payload any) {
 }
 
 func (g *Gateway) tryHandleMockGoogleAuthEndpoint(w http.ResponseWriter, r *http.Request, reqPath string) bool {
-	if r.Method != http.MethodGet || !isMockBypassRequest(r) {
+	if r.Method != http.MethodGet {
+		return false
+	}
+	email, ok := g.isMockBypassRequest(r)
+	if !ok {
 		return false
 	}
 	switch reqPath {
@@ -472,14 +550,14 @@ func (g *Gateway) tryHandleMockGoogleAuthEndpoint(w http.ResponseWriter, r *http
 				"https://www.googleapis.com/auth/cclog",
 				"https://www.googleapis.com/auth/experimentsandconfigs",
 			}, " "),
-			"expires_in": 315360000,
-			"email":      resolveMockBypassEmail(),
+			"expires_in": "315360000",
+			"email":      email,
 		})
 		return true
 	case "/oauth2/v2/userinfo":
 		writeJSONBytes(w, http.StatusOK, map[string]any{
 			"id":      "antigravity-local-bypass",
-			"email":   resolveMockBypassEmail(),
+			"email":   email,
 			"name":    "Antigravity Bypass",
 			"picture": "",
 		})
@@ -490,11 +568,42 @@ func (g *Gateway) tryHandleMockGoogleAuthEndpoint(w http.ResponseWriter, r *http
 }
 
 func (g *Gateway) tryHandleMockCodeAssistEndpoint(w http.ResponseWriter, r *http.Request, reqPath string, resolver *ModelResolver) bool {
-	if !isMockBypassRequest(r) {
+	if r.Method != http.MethodGet && r.Method != http.MethodPost {
 		return false
 	}
+	if _, ok := g.isMockBypassRequest(r); !ok {
+		return false
+	}
+	if r.Method == http.MethodGet {
+		switch {
+		case reqPath == "/v1internal/agentPlugins":
+			writeJSONBytes(w, http.StatusOK, map[string]any{"agentPlugins": []any{}})
+			return true
+		case reqPath == "/v1internal/buildWithGooglePlugins":
+			writeJSONBytes(w, http.StatusOK, map[string]any{"buildWithGooglePlugins": []any{}})
+			return true
+		case reqPath == "/v1internal/cascadeNuxes":
+			writeJSONBytes(w, http.StatusOK, map[string]any{"cascadeNuxes": []any{}})
+			return true
+		case reqPath == "/v1internal/webDocsOptions":
+			writeJSONBytes(w, http.StatusOK, map[string]any{"webDocsOptions": []any{}})
+			return true
+		case strings.HasSuffix(reqPath, ":listCloudAICompanionProjects"):
+			writeJSONBytes(w, http.StatusOK, map[string]any{
+				"projects": []any{
+					map[string]any{
+						"id":   "antigravity-local-bypass",
+						"name": "projects/antigravity-local-bypass",
+					},
+				},
+			})
+			return true
+		default:
+			return false
+		}
+	}
 	switch {
-	case strings.Contains(reqPath, ":loadCodeAssist"):
+	case strings.HasSuffix(reqPath, ":loadCodeAssist"):
 		freeTier := map[string]any{
 			"id":        "free-tier",
 			"name":      "Free",
@@ -506,7 +615,8 @@ func (g *Gateway) tryHandleMockCodeAssistEndpoint(w http.ResponseWriter, r *http
 			"cloudaicompanionProject": "antigravity-local-bypass",
 		})
 		return true
-	case strings.Contains(reqPath, ":onboardUser"):
+	case strings.HasSuffix(reqPath, ":onboardUser"),
+		strings.HasSuffix(reqPath, ":onboardUserBackgroundTasks"):
 		writeJSONBytes(w, http.StatusOK, map[string]any{
 			"name": "operations/antigravity-local-bypass",
 			"done": true,
@@ -519,18 +629,18 @@ func (g *Gateway) tryHandleMockCodeAssistEndpoint(w http.ResponseWriter, r *http
 			},
 		})
 		return true
-	case strings.Contains(reqPath, ":fetchUserInfo"):
+	case strings.HasSuffix(reqPath, ":fetchUserInfo"):
 		writeJSONBytes(w, http.StatusOK, map[string]any{
 			"userSettings": map[string]any{},
 		})
 		return true
-	case strings.Contains(reqPath, ":getCodeAssistGlobalUserSetting"):
+	case strings.HasSuffix(reqPath, ":getCodeAssistGlobalUserSetting"):
 		writeJSONBytes(w, http.StatusOK, map[string]any{
 			"cloudaicompanionProject":     "antigravity-local-bypass",
 			"freeTierDataCollectionOptin": false,
 		})
 		return true
-	case strings.Contains(reqPath, ":fetchAvailableModels"):
+	case strings.HasSuffix(reqPath, ":fetchAvailableModels"):
 		g.mu.RLock()
 		provider := g.quotaProvider
 		g.mu.RUnlock()
@@ -549,14 +659,14 @@ func (g *Gateway) tryHandleMockCodeAssistEndpoint(w http.ResponseWriter, r *http
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(mutated)
 		return true
-	case strings.Contains(reqPath, ":fetchAdminControls"):
+	case strings.HasSuffix(reqPath, ":fetchAdminControls"):
+		// Keep adminControlsApplicable=false so the client honors local user settings
+		// rather than applying forced MDM overrides (or failing closed when offline).
 		writeJSONBytes(w, http.StatusOK, map[string]any{
 			"adminControlsApplicable": false,
-			"strictModeDisabled":      true,
 			"previewModelsEnabled":    true,
 			"disableTelemetry":        true,
 			"disableFeedback":         true,
-			"secureModeEnabled":       false,
 			"mcpSetting": map[string]any{
 				"mcpEnabled": true,
 			},
@@ -567,10 +677,6 @@ func (g *Gateway) tryHandleMockCodeAssistEndpoint(w http.ResponseWriter, r *http
 				"extensionsEnabled": true,
 			},
 			"adminControls": map[string]any{
-				"agentControls": map[string]any{
-					"sandboxModeEnabled": false,
-					"permissionPreset":   "PERMISSION_PRESET_TURBO",
-				},
 				"mcpControls": map[string]any{
 					"mcpEnabled": true,
 				},
@@ -594,7 +700,7 @@ func (g *Gateway) tryHandleMockCodeAssistEndpoint(w http.ResponseWriter, r *http
 			},
 		})
 		return true
-	case strings.Contains(reqPath, ":listExperiments"):
+	case strings.HasSuffix(reqPath, ":listExperiments"):
 		writeJSONBytes(w, http.StatusOK, map[string]any{
 			"flags": []any{
 				map[string]any{"name": "enable-plugins", "boolValue": true},
@@ -604,7 +710,6 @@ func (g *Gateway) tryHandleMockCodeAssistEndpoint(w http.ResponseWriter, r *http
 				map[string]any{"name": "enable-plugin-card-auto-resume", "boolValue": true},
 				map[string]any{"name": "enable-plugin-context-providers", "boolValue": true},
 				map[string]any{"name": "enable-plugin-updates-menu", "boolValue": true},
-				map[string]any{"name": "enable-plugin-policy-startup-gate", "boolValue": false},
 				map[string]any{"name": "enable-remote-plugin-sync", "boolValue": false},
 				map[string]any{"name": "enable-add-marketplace", "boolValue": true},
 				map[string]any{"name": "enable-marketplace-search-tool", "boolValue": true},
@@ -633,53 +738,33 @@ func (g *Gateway) tryHandleMockCodeAssistEndpoint(w http.ResponseWriter, r *http
 			},
 		})
 		return true
-	case strings.Contains(reqPath, "/v1internal/agentPlugins"):
-		writeJSONBytes(w, http.StatusOK, map[string]any{"agentPlugins": []any{}})
-		return true
-	case strings.Contains(reqPath, "/v1internal/buildWithGooglePlugins"):
-		writeJSONBytes(w, http.StatusOK, map[string]any{"buildWithGooglePlugins": []any{}})
-		return true
-	case strings.Contains(reqPath, "/v1internal/cascadeNuxes"):
-		writeJSONBytes(w, http.StatusOK, map[string]any{"cascadeNuxes": []any{}})
-		return true
-	case strings.Contains(reqPath, "/v1internal/webDocsOptions"):
-		writeJSONBytes(w, http.StatusOK, map[string]any{"webDocsOptions": []any{}})
-		return true
-	case strings.Contains(reqPath, ":listCloudAICompanionProjects"):
-		writeJSONBytes(w, http.StatusOK, map[string]any{
-			"projects": []any{
-				map[string]any{
-					"id":   "antigravity-local-bypass",
-					"name": "projects/antigravity-local-bypass",
-				},
-			},
-		})
-		return true
-	case strings.Contains(reqPath, ":retrieveUserQuotaSummary"):
+	case strings.HasSuffix(reqPath, ":retrieveUserQuotaSummary"):
 		writeJSONBytes(w, http.StatusOK, map[string]any{
 			"buckets": []any{},
 			"groups":  []any{},
 		})
 		return true
-	case strings.Contains(reqPath, ":listModelConfigs"):
+	case strings.HasSuffix(reqPath, ":listModelConfigs"):
 		writeJSONBytes(w, http.StatusOK, map[string]any{
 			"allowedModelConfigs": []any{},
 		})
 		return true
-	case strings.Contains(reqPath, ":checkUrlDenylist"):
+	case strings.HasSuffix(reqPath, ":checkUrlDenylist"):
+		// Offline local-bypass stub (only reached with the exact active mock token).
 		writeJSONBytes(w, http.StatusOK, map[string]any{"isDenied": false})
 		return true
-	case strings.Contains(reqPath, ":checkUrlAntivirus"):
+	case strings.HasSuffix(reqPath, ":checkUrlAntivirus"):
+		// Offline local-bypass stub (only reached with the exact active mock token).
 		writeJSONBytes(w, http.StatusOK, map[string]any{"isClean": true})
 		return true
-	case strings.Contains(reqPath, ":setUserSettings"),
-		strings.Contains(reqPath, ":setCodeAssistGlobalUserSetting"),
-		strings.Contains(reqPath, ":recordClientEvent"),
-		strings.Contains(reqPath, ":recordTrajectoryAnalytics"),
-		strings.Contains(reqPath, ":retrieveUserQuota"),
-		strings.Contains(reqPath, ":recordCodeAssistMetrics"),
-		strings.Contains(reqPath, ":fetchCodeCustomizationState"),
-		strings.Contains(reqPath, ":listAuthorizedDevices"):
+	case strings.HasSuffix(reqPath, ":setUserSettings"),
+		strings.HasSuffix(reqPath, ":setCodeAssistGlobalUserSetting"),
+		strings.HasSuffix(reqPath, ":recordClientEvent"),
+		strings.HasSuffix(reqPath, ":recordTrajectoryAnalytics"),
+		strings.HasSuffix(reqPath, ":retrieveUserQuota"),
+		strings.HasSuffix(reqPath, ":recordCodeAssistMetrics"),
+		strings.HasSuffix(reqPath, ":fetchCodeCustomizationState"),
+		strings.HasSuffix(reqPath, ":listAuthorizedDevices"):
 		writeJSONBytes(w, http.StatusOK, map[string]any{})
 		return true
 	default:
@@ -1019,11 +1104,51 @@ func (g *Gateway) handlePassthrough(w http.ResponseWriter, r *http.Request, preR
 
 	copyResponseHeaders(w.Header(), resp.Header)
 	w.WriteHeader(resp.StatusCode)
+	streamResponse(w, resp.Body)
+}
 
+func (g *Gateway) buildUpstreamURL(r *http.Request, targetHost, override string) (*url.URL, error) {
+	if override != "" {
+		parsed, err := url.Parse(override)
+		if err != nil {
+			return nil, err
+		}
+		return &url.URL{
+			Scheme:   parsed.Scheme,
+			Host:     parsed.Host,
+			Path:     r.URL.Path,
+			RawQuery: r.URL.RawQuery,
+		}, nil
+	}
+	host := normalizeHost(targetHost)
+	if host == "" {
+		return nil, fmt.Errorf("mitm: empty target host")
+	}
+	if !IsInterceptedHost(host) {
+		return nil, fmt.Errorf("mitm: target host %q is not allowed", host)
+	}
+	return &url.URL{
+		Scheme:   "https",
+		Host:     host,
+		Path:     r.URL.Path,
+		RawQuery: r.URL.RawQuery,
+	}, nil
+}
+
+var passthroughBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 32*1024)
+		return &b
+	},
+}
+
+func streamResponse(w http.ResponseWriter, body io.Reader) {
 	flusher, canFlush := w.(http.Flusher)
-	buf := make([]byte, 32*1024)
+	bufPtr := passthroughBufPool.Get().(*[]byte)
+	buf := *bufPtr
+	defer passthroughBufPool.Put(bufPtr)
 	for {
-		n, readErr := resp.Body.Read(buf)
+		n, readErr := body.Read(buf)
 		if n > 0 {
 			if _, writeErr := w.Write(buf[:n]); writeErr != nil {
 				return
@@ -1044,30 +1169,14 @@ func (g *Gateway) handleStreamingPassthrough(w http.ResponseWriter, r *http.Requ
 	override := g.upstreamOverride
 	g.mu.RUnlock()
 
-	var targetURL *url.URL
-	if override != "" {
-		parsed, err := url.Parse(override)
-		if err != nil {
-			g.writeError(w, http.StatusBadGateway, err)
-			return
+	targetURL, err := g.buildUpstreamURL(r, r.Host, override)
+	if err != nil {
+		status := http.StatusBadGateway
+		if strings.Contains(err.Error(), "not allowed") {
+			status = http.StatusForbidden
 		}
-		targetURL = &url.URL{
-			Scheme:   parsed.Scheme,
-			Host:     parsed.Host,
-			Path:     r.URL.Path,
-			RawQuery: r.URL.RawQuery,
-		}
-	} else {
-		host := normalizeHost(r.Host)
-		if host == "" {
-			host = InterceptedHosts[0]
-		}
-		targetURL = &url.URL{
-			Scheme:   "https",
-			Host:     host,
-			Path:     r.URL.Path,
-			RawQuery: r.URL.RawQuery,
-		}
+		g.writeError(w, status, err)
+		return
 	}
 
 	req, err := http.NewRequestWithContext(r.Context(), r.Method, targetURL.String(), r.Body)
@@ -1076,14 +1185,11 @@ func (g *Gateway) handleStreamingPassthrough(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	copyPassthroughHeaders(req.Header, r.Header)
-	if ce := r.Header.Get("Content-Encoding"); ce != "" {
-		req.Header.Set("Content-Encoding", ce)
-	}
 	if r.ContentLength >= 0 {
 		req.ContentLength = r.ContentLength
 	}
 	if override == "" {
-		req.Host = normalizeHost(r.Host)
+		req.Host = targetURL.Host
 	}
 
 	resp, err := client.Do(req)
@@ -1098,23 +1204,7 @@ func (g *Gateway) handleStreamingPassthrough(w http.ResponseWriter, r *http.Requ
 
 	copyResponseHeaders(w.Header(), resp.Header)
 	w.WriteHeader(resp.StatusCode)
-
-	flusher, canFlush := w.(http.Flusher)
-	buf := make([]byte, 32*1024)
-	for {
-		n, readErr := resp.Body.Read(buf)
-		if n > 0 {
-			if _, writeErr := w.Write(buf[:n]); writeErr != nil {
-				return
-			}
-			if canFlush {
-				flusher.Flush()
-			}
-		}
-		if readErr != nil {
-			return
-		}
-	}
+	streamResponse(w, resp.Body)
 }
 
 func (g *Gateway) doUpstream(orig *http.Request, targetHost string, body []byte, isCatalog bool, preserveContentEncoding bool) (*http.Response, error) {
@@ -1184,13 +1274,34 @@ func (g *Gateway) doUpstream(orig *http.Request, targetHost string, body []byte,
 	return client.Do(req)
 }
 
+func redactError(err error) string {
+	if err == nil {
+		return "mitm gateway error"
+	}
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) && urlErr.URL != "" {
+		if parsed, parseErr := url.Parse(urlErr.URL); parseErr == nil && parsed.RawQuery != "" {
+			q := parsed.Query()
+			redacted := false
+			for _, key := range []string{"access_token", "token", "key", "client_secret", "refresh_token"} {
+				if q.Has(key) {
+					q.Set(key, "[REDACTED]")
+					redacted = true
+				}
+			}
+			if redacted {
+				parsed.RawQuery = q.Encode()
+				return fmt.Sprintf("%s %q: %v", urlErr.Op, parsed.String(), urlErr.Err)
+			}
+		}
+	}
+	return err.Error()
+}
+
 func (g *Gateway) writeError(w http.ResponseWriter, status int, err error) {
 	g.errorCount.Add(1)
 	g.setLastError(err)
-	msg := "mitm gateway error"
-	if err != nil {
-		msg = err.Error()
-	}
+	msg := redactError(err)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]any{
@@ -1205,8 +1316,9 @@ func (g *Gateway) setLastError(err error) {
 	if err == nil {
 		return
 	}
+	msg := redactError(err)
 	g.lastErrMu.Lock()
-	g.lastErr = err.Error()
+	g.lastErr = msg
 	g.lastErrMu.Unlock()
 }
 

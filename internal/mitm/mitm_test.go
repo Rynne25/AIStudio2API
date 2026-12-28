@@ -16,6 +16,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -1262,6 +1263,9 @@ func TestMockBypassAuthEndpointsAndRealTokenPassthrough(t *testing.T) {
 	gw.upstream = upstream.Client()
 
 	mockTok := MockBypassTokenPrefix + "123456"
+	gw.mockTokenLoad = func() (string, string, bool) {
+		return mockTok, "antigravity-bypass@local.dev", true
+	}
 
 	// 1. Mock tokeninfo on www.googleapis.com
 	req := httptest.NewRequest(http.MethodGet, "https://www.googleapis.com/oauth2/v3/tokeninfo?access_token="+mockTok, nil)
@@ -1274,6 +1278,9 @@ func TestMockBypassAuthEndpointsAndRealTokenPassthrough(t *testing.T) {
 	var ti map[string]any
 	if err := json.Unmarshal(rec.Body.Bytes(), &ti); err != nil {
 		t.Fatal(err)
+	}
+	if expStr, ok := ti["expires_in"].(string); !ok || expStr == "" {
+		t.Fatalf("tokeninfo expires_in must be non-empty string, got %#v", ti["expires_in"])
 	}
 	scope, _ := ti["scope"].(string)
 	for _, need := range []string{"openid", "userinfo.email", "aicode", "cloud-platform", "cclog", "experimentsandconfigs"} {
@@ -1364,26 +1371,65 @@ func TestMockBypassAuthEndpointsAndRealTokenPassthrough(t *testing.T) {
 	}
 
 	// 6. Real token on loadCodeAssist, fetchAdminControls, listExperiments, and GET /v1internal/agentPlugins passes through upstream
-	for _, tc := range []struct {
+	hitsBefore := upstreamHits.Load()
+	realCases := []struct {
 		method string
 		path   string
+		header []string
+		query  string
 	}{
-		{http.MethodPost, "/v1internal:loadCodeAssist"},
-		{http.MethodPost, "/v1internal:fetchAdminControls"},
-		{http.MethodPost, "/v1internal:listExperiments"},
-		{http.MethodGet, "/v1internal/agentPlugins"},
-	} {
+		{http.MethodPost, "/v1internal:loadCodeAssist", []string{"Bearer ya29.real-token"}, ""},
+		{http.MethodPost, "/v1internal:fetchAdminControls", []string{"Bearer ya29.real-token"}, ""},
+		{http.MethodPost, "/v1internal:listExperiments", []string{"Bearer ya29.real-token"}, ""},
+		{http.MethodGet, "/v1internal/agentPlugins", []string{"Bearer ya29.real-token"}, ""},
+		// Spoofed/different mock prefix must NOT trigger bypass.
+		{http.MethodPost, "/v1internal:fetchAdminControls", []string{"Bearer " + MockBypassTokenPrefix + "wrong"}, ""},
+		// Duplicate Authorization headers must NOT trigger bypass.
+		{http.MethodPost, "/v1internal:fetchAdminControls", []string{"Bearer " + mockTok, "Bearer ya29.real-token"}, ""},
+		// Real Authorization header must win over spoofed ?access_token= query param.
+		{http.MethodPost, "/v1internal:fetchAdminControls", []string{"Bearer ya29.real-token"}, "?access_token=" + mockTok},
+		// Wrong HTTP method on mock endpoints must pass through instead of returning mocks.
+		{http.MethodPost, "/v1internal/agentPlugins", []string{"Bearer " + mockTok}, ""},
+		{http.MethodGet, "/v1internal:fetchAvailableModels", []string{"Bearer " + mockTok}, ""},
+		// Sub-resource path must NOT be swallowed by collection mock.
+		{http.MethodGet, "/v1internal/agentPlugins/foo:install", []string{"Bearer " + mockTok}, ""},
+	}
+	for _, tc := range realCases {
 		var body io.Reader
 		if tc.method == http.MethodPost {
 			body = strings.NewReader(`{"metadata":{}}`)
 		}
-		req = httptest.NewRequest(tc.method, "https://daily-cloudcode-pa.googleapis.com"+tc.path, body)
+		req = httptest.NewRequest(tc.method, "https://daily-cloudcode-pa.googleapis.com"+tc.path+tc.query, body)
 		req.Host = "daily-cloudcode-pa.googleapis.com"
-		req.Header.Set("Authorization", "Bearer ya29.real-token")
+		for _, h := range tc.header {
+			req.Header.Add("Authorization", h)
+		}
 		rec = httptest.NewRecorder()
 		gw.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"upstream":true`) {
-			t.Fatalf("real %s %s passthrough failed: %d %s", tc.method, tc.path, rec.Code, rec.Body.String())
+			t.Fatalf("expected upstream passthrough for %s %s%s, got %d %s", tc.method, tc.path, tc.query, rec.Code, rec.Body.String())
 		}
+	}
+	if got := upstreamHits.Load() - hitsBefore; int(got) != len(realCases) {
+		t.Fatalf("expected %d upstream hits, got %d", len(realCases), got)
+	}
+
+	// 7. Non-intercepted Host header must be rejected with 403 when upstreamOverride is unset.
+	gwStrict, err := NewGateway(Config{Dir: dir}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req = httptest.NewRequest(http.MethodGet, "https://evil.internal/secret", nil)
+	req.Host = "evil.internal"
+	rec = httptest.NewRecorder()
+	gwStrict.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for non-intercepted host, got %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 8. redactError strips access_token query parameter.
+	redacted := redactError(&url.Error{Op: "Get", URL: "https://www.googleapis.com/oauth2/v3/tokeninfo?access_token=ya29.secret&foo=bar", Err: errors.New("boom")})
+	if strings.Contains(redacted, "ya29.secret") || !strings.Contains(redacted, "REDACTED") {
+		t.Fatalf("expected access_token redacted, got %q", redacted)
 	}
 }

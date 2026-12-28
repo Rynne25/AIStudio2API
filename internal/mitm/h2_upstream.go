@@ -20,6 +20,7 @@ const (
 	h2MaxIdleConnsPerHost        = 16
 	h2IdleConnTimeout            = 90 * time.Second
 	h2TLSHandshakeTimeout        = 10 * time.Second
+	h2ResponseHeaderTimeout      = 60 * time.Second
 	h2ExpectContinueTimeout      = 1 * time.Second
 	h2DialTimeout                = 10 * time.Second
 	h2DialKeepAlive              = 30 * time.Second
@@ -54,6 +55,7 @@ func NewHardenedUpstreamTransport(dns *UpstreamDNS, insecureSkipVerify bool) *ht
 		MaxIdleConnsPerHost:   h2MaxIdleConnsPerHost,
 		IdleConnTimeout:       h2IdleConnTimeout,
 		TLSHandshakeTimeout:   h2TLSHandshakeTimeout,
+		ResponseHeaderTimeout: h2ResponseHeaderTimeout,
 		ExpectContinueTimeout: h2ExpectContinueTimeout,
 		TLSClientConfig: &tls.Config{
 			InsecureSkipVerify: insecureSkipVerify, //nolint:gosec // controlled by explicit config flag

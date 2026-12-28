@@ -98,33 +98,22 @@ public class AgyWinCred {
 `
 
 func writeSystemKeyringPlatform(payload oauthTokenPayload) error {
-	legacyPayload := payload
-	legacyPayload.Unified = false
-	legacyPayload.WriterID = ""
-	legacyRaw, err := json.Marshal(legacyPayload)
-	if err != nil {
-		return err
-	}
-
-	unifiedPayload := payload
-	unifiedPayload.Unified = true
-	if strings.TrimSpace(unifiedPayload.WriterID) == "" {
-		unifiedPayload.WriterID = newRandomUUID()
-	}
-	unifiedRaw, err := json.Marshal(unifiedPayload)
+	legacyRaw, unifiedRaw, err := prepareKeyringPayloads(payload)
 	if err != nil {
 		return err
 	}
 
 	legacyB64 := base64.StdEncoding.EncodeToString(legacyRaw)
 	unifiedB64 := base64.StdEncoding.EncodeToString(unifiedRaw)
-	script := fmt.Sprintf(`$code = @"
+	script := fmt.Sprintf(`$code = @'
 %s
-"@
+'@
 Add-Type -TypeDefinition $code -Language CSharp
-$okLegacy = [AgyWinCred]::Write("%s", "%s", "%s")
-$okUnified = [AgyWinCred]::Write("%s", "%s", "%s")
-if ($okLegacy -and $okUnified) { Write-Output "OK" } else { throw "CredWrite:$([AgyWinCred]::LastErr)" }`,
+$okLegacy = [AgyWinCred]::Write('%s', '%s', '%s')
+$errLegacy = if ($okLegacy) { 0 } else { [AgyWinCred]::LastErr }
+$okUnified = [AgyWinCred]::Write('%s', '%s', '%s')
+$errUnified = if ($okUnified) { 0 } else { [AgyWinCred]::LastErr }
+if ($okLegacy -and $okUnified) { Write-Output 'OK' } else { throw "CredWrite:legacy=$errLegacy,unified=$errUnified" }`,
 		winCredCSharpType,
 		KeyringTarget, KeyringUser, legacyB64,
 		KeyringUnifiedTarget, KeyringUnifiedUser, unifiedB64,
@@ -140,13 +129,13 @@ if ($okLegacy -and $okUnified) { Write-Output "OK" } else { throw "CredWrite:$([
 }
 
 func readSystemKeyringPlatform() (*oauthTokenPayload, error) {
-	script := fmt.Sprintf(`$code = @"
+	script := fmt.Sprintf(`$code = @'
 %s
-"@
+'@
 Add-Type -TypeDefinition $code -Language CSharp
-$b = [AgyWinCred]::ReadB64("%s")
-if ([string]::IsNullOrEmpty($b)) { $b = [AgyWinCred]::ReadB64("%s") }
-if ([string]::IsNullOrEmpty($b)) { $b = [AgyWinCred]::ReadB64("%s") }
+$b = [AgyWinCred]::ReadB64('%s')
+if ([string]::IsNullOrEmpty($b)) { $b = [AgyWinCred]::ReadB64('%s') }
+if ([string]::IsNullOrEmpty($b)) { $b = [AgyWinCred]::ReadB64('%s') }
 Write-Output $b`,
 		winCredCSharpType, KeyringUnifiedTarget, KeyringTarget, KeyringAltTarget)
 	out, err := runHiddenPowerShell(script)
@@ -164,16 +153,44 @@ Write-Output $b`,
 	return &payload, nil
 }
 
-func deleteSystemKeyringPlatform() error {
-	script := fmt.Sprintf(`$code = @"
+func deleteSystemKeyringPlatform(mockOnly bool) error {
+	if !mockOnly {
+		script := fmt.Sprintf(`$code = @'
 %s
-"@
+'@
 Add-Type -TypeDefinition $code -Language CSharp
-[void][AgyWinCred]::Delete("%s")
-[void][AgyWinCred]::Delete("%s")
-[void][AgyWinCred]::Delete("%s")
-Write-Output "OK"`,
-		winCredCSharpType, KeyringUnifiedTarget, KeyringTarget, KeyringAltTarget)
+[void][AgyWinCred]::Delete('%s')
+[void][AgyWinCred]::Delete('%s')
+[void][AgyWinCred]::Delete('%s')
+Write-Output 'OK'`,
+			winCredCSharpType, KeyringUnifiedTarget, KeyringTarget, KeyringAltTarget)
+		_, err := runHiddenPowerShell(script)
+		return err
+	}
+
+	// Read each slot independently so real credentials in another slot are never wiped.
+	script := fmt.Sprintf(`$code = @'
+%s
+'@
+Add-Type -TypeDefinition $code -Language CSharp
+$targets = @('%s', '%s', '%s')
+foreach ($t in $targets) {
+  $b = [AgyWinCred]::ReadB64($t)
+  if ([string]::IsNullOrEmpty($b)) { continue }
+  try {
+    $json = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b))
+    $obj = $json | ConvertFrom-Json
+    $tok = [string]$obj.token.access_token
+    if ($tok.StartsWith('%s')) {
+      [void][AgyWinCred]::Delete($t)
+    }
+  } catch { }
+}
+Write-Output 'OK'`,
+		winCredCSharpType,
+		KeyringUnifiedTarget, KeyringTarget, KeyringAltTarget,
+		MockBypassTokenPrefix,
+	)
 	_, err := runHiddenPowerShell(script)
 	return err
 }

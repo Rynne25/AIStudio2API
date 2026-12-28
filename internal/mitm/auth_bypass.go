@@ -3,6 +3,7 @@ package mitm
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -189,15 +190,23 @@ func InjectAuthBypass(tokenPath, email string) (AntigravityAuthBypassStatus, err
 		accountsPath := filepath.Join(geminiDir, "google_accounts.json")
 		syncGoogleAccountsBypass(accountsPath, email)
 
+		var errs []error
 		for _, dbPath := range DefaultAntigravityStateDBPaths() {
-			_ = InjectStateDB(dbPath, OAuthTokenPayloadParams{
+			if err := InjectStateDB(dbPath, OAuthTokenPayloadParams{
 				RefreshToken: payload.Token.RefreshToken,
 				AccessToken:  payload.Token.AccessToken,
 				IDToken:      payload.IDToken,
 				Email:        email,
-			})
+			}); err != nil {
+				errs = append(errs, err)
+			}
 		}
-		_ = WriteSystemKeyring(payload)
+		if err := WriteSystemKeyring(payload); err != nil {
+			return CheckAuthBypass(tokenPath), fmt.Errorf("mitm: write system keyring: %w", err)
+		}
+		if len(errs) > 0 {
+			return CheckAuthBypass(tokenPath), fmt.Errorf("mitm: inject state.vscdb: %w", errors.Join(errs...))
+		}
 
 		if runtime.GOOS == "windows" {
 			if appData := os.Getenv("APPDATA"); appData != "" {
@@ -241,7 +250,7 @@ func syncGoogleAccountsBypass(accountsPath, email string) {
 		accountsData["old"] = []any{}
 	}
 	if rawAccounts, err := json.MarshalIndent(accountsData, "", "  "); err == nil {
-		_ = writeFileAtomic(accountsPath, append(rawAccounts, '\n'), 0o644)
+		_ = writeFileAtomic(accountsPath, append(rawAccounts, '\n'), 0o600)
 	}
 }
 
@@ -258,7 +267,7 @@ func RemoveAuthBypass(tokenPath string) (AntigravityAuthBypassStatus, error) {
 	bypassEmail := ""
 	if raw, err := os.ReadFile(tokenPath); err == nil {
 		var p oauthTokenPayload
-		if json.Unmarshal(raw, &p) == nil {
+		if json.Unmarshal(raw, &p) == nil && isMockBypassAccessToken(p.Token.AccessToken) {
 			bypassEmail = strings.TrimSpace(p.IDTokenEmail)
 		}
 	}
@@ -268,12 +277,16 @@ func RemoveAuthBypass(tokenPath string) (AntigravityAuthBypassStatus, error) {
 	}
 
 	if isDefaultTokenPath(tokenPath) {
-		if kr, err := ReadSystemKeyring(); err == nil && kr != nil && strings.HasPrefix(kr.Token.AccessToken, MockBypassTokenPrefix) {
-			_ = DeleteSystemKeyring()
+		var errs []error
+		if err := DeleteMockSystemKeyring(); err != nil {
+			errs = append(errs, err)
 		}
 		if bypassEmail != "" {
 			accountsPath := filepath.Join(filepath.Dir(filepath.Dir(tokenPath)), "google_accounts.json")
 			clearGoogleAccountsBypass(accountsPath, bypassEmail)
+		}
+		if len(errs) > 0 {
+			return CheckAuthBypass(tokenPath), fmt.Errorf("mitm: remove mock keyring entries: %w", errors.Join(errs...))
 		}
 	}
 	return CheckAuthBypass(tokenPath), nil
@@ -294,6 +307,6 @@ func clearGoogleAccountsBypass(accountsPath, bypassEmail string) {
 	}
 	data["active"] = ""
 	if next, err := json.MarshalIndent(data, "", "  "); err == nil {
-		_ = writeFileAtomic(accountsPath, append(next, '\n'), 0o644)
+		_ = writeFileAtomic(accountsPath, append(next, '\n'), 0o600)
 	}
 }

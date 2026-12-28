@@ -13,26 +13,14 @@ import (
 )
 
 func writeSystemKeyringPlatform(payload oauthTokenPayload) error {
-	legacyPayload := payload
-	legacyPayload.Unified = false
-	legacyPayload.WriterID = ""
-	legacyRaw, err := json.Marshal(legacyPayload)
-	if err != nil {
-		return err
-	}
-
-	unifiedPayload := payload
-	unifiedPayload.Unified = true
-	if strings.TrimSpace(unifiedPayload.WriterID) == "" {
-		unifiedPayload.WriterID = newRandomUUID()
-	}
-	unifiedRaw, err := json.Marshal(unifiedPayload)
+	legacyRaw, unifiedRaw, err := prepareKeyringPayloads(payload)
 	if err != nil {
 		return err
 	}
 
 	switch runtime.GOOS {
 	case "darwin":
+		var errs []error
 		for _, item := range []struct {
 			user string
 			raw  []byte
@@ -41,13 +29,14 @@ func writeSystemKeyringPlatform(payload oauthTokenPayload) error {
 			{KeyringUnifiedUser, unifiedRaw},
 		} {
 			b64 := base64.StdEncoding.EncodeToString(item.raw)
-			_ = exec.Command("security", "delete-generic-password", "-s", "gemini", "-a", item.user).Run()
-			if err := exec.Command("security", "add-generic-password", "-s", "gemini", "-a", item.user, "-w", "go-keyring-base64:"+b64, "-A").Run(); err != nil {
-				return err
+			// -U updates in place without deleting an existing credential on failure.
+			if out, err := exec.Command("security", "add-generic-password", "-U", "-s", "gemini", "-a", item.user, "-w", "go-keyring-base64:"+b64).CombinedOutput(); err != nil {
+				errs = append(errs, errors.New("darwin keyring write "+item.user+" failed: "+strings.TrimSpace(string(out))))
 			}
 		}
-		return nil
+		return errors.Join(errs...)
 	case "linux":
+		var errs []error
 		for _, item := range []struct {
 			user string
 			raw  []byte
@@ -58,53 +47,44 @@ func writeSystemKeyringPlatform(payload oauthTokenPayload) error {
 			cmd := exec.Command("secret-tool", "store", "--label=Antigravity", "service", "gemini", "username", item.user)
 			cmd.Stdin = bytes.NewReader(item.raw)
 			if err := cmd.Run(); err != nil {
-				return err
+				errs = append(errs, errors.New("linux secret-tool write "+item.user+" failed: "+err.Error()))
 			}
 		}
-		return nil
+		return errors.Join(errs...)
 	default:
 		return errors.New("mitm: keyring unsupported on this OS")
 	}
 }
 
-func readSystemKeyringPlatform() (*oauthTokenPayload, error) {
+func readSystemKeyringSlot(user string) (*oauthTokenPayload, error) {
 	var raw []byte
 	switch runtime.GOOS {
 	case "darwin":
-		for _, user := range []string{KeyringUnifiedUser, KeyringUser} {
-			out, err := exec.Command("security", "find-generic-password", "-s", "gemini", "-a", user, "-w").Output()
-			if err != nil {
-				continue
-			}
-			s := strings.TrimSpace(string(out))
-			if strings.HasPrefix(s, "go-keyring-base64:") {
-				dec, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(s, "go-keyring-base64:"))
-				if err != nil {
-					return nil, err
-				}
-				raw = dec
-			} else {
-				raw = []byte(s)
-			}
-			break
+		out, err := exec.Command("security", "find-generic-password", "-s", "gemini", "-a", user, "-w").Output()
+		if err != nil {
+			return nil, err
 		}
-		if len(raw) == 0 {
-			return nil, errors.New("mitm: keyring entry not found")
+		s := strings.TrimSpace(string(out))
+		if strings.HasPrefix(s, "go-keyring-base64:") {
+			dec, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(s, "go-keyring-base64:"))
+			if err != nil {
+				return nil, err
+			}
+			raw = dec
+		} else {
+			raw = []byte(s)
 		}
 	case "linux":
-		for _, user := range []string{KeyringUnifiedUser, KeyringUser} {
-			out, err := exec.Command("secret-tool", "lookup", "service", "gemini", "username", user).Output()
-			if err != nil {
-				continue
-			}
-			raw = out
-			break
+		out, err := exec.Command("secret-tool", "lookup", "service", "gemini", "username", user).Output()
+		if err != nil {
+			return nil, err
 		}
-		if len(raw) == 0 {
-			return nil, errors.New("mitm: keyring entry not found")
-		}
+		raw = out
 	default:
 		return nil, errors.New("mitm: keyring unsupported on this OS")
+	}
+	if len(raw) == 0 {
+		return nil, errors.New("mitm: keyring entry not found")
 	}
 	var payload oauthTokenPayload
 	if err := json.Unmarshal(raw, &payload); err != nil {
@@ -113,15 +93,35 @@ func readSystemKeyringPlatform() (*oauthTokenPayload, error) {
 	return &payload, nil
 }
 
-func deleteSystemKeyringPlatform() error {
-	switch runtime.GOOS {
-	case "darwin":
-		_ = exec.Command("security", "delete-generic-password", "-s", "gemini", "-a", KeyringUnifiedUser).Run()
-		return exec.Command("security", "delete-generic-password", "-s", "gemini", "-a", KeyringUser).Run()
-	case "linux":
-		_ = exec.Command("secret-tool", "clear", "service", "gemini", "username", KeyringUnifiedUser).Run()
-		return exec.Command("secret-tool", "clear", "service", "gemini", "username", KeyringUser).Run()
-	default:
-		return nil
+func readSystemKeyringPlatform() (*oauthTokenPayload, error) {
+	for _, user := range []string{KeyringUnifiedUser, KeyringUser} {
+		payload, err := readSystemKeyringSlot(user)
+		if err == nil && payload != nil {
+			return payload, nil
+		}
 	}
+	return nil, errors.New("mitm: keyring entry not found")
+}
+
+func deleteSystemKeyringPlatform(mockOnly bool) error {
+	var errs []error
+	for _, user := range []string{KeyringUnifiedUser, KeyringUser} {
+		if mockOnly {
+			payload, err := readSystemKeyringSlot(user)
+			if err != nil || payload == nil || !isMockBypassAccessToken(payload.Token.AccessToken) {
+				continue
+			}
+		}
+		switch runtime.GOOS {
+		case "darwin":
+			if err := exec.Command("security", "delete-generic-password", "-s", "gemini", "-a", user).Run(); err != nil {
+				errs = append(errs, err)
+			}
+		case "linux":
+			if err := exec.Command("secret-tool", "clear", "service", "gemini", "username", user).Run(); err != nil {
+				errs = append(errs, err)
+			}
+		}
+	}
+	return errors.Join(errs...)
 }

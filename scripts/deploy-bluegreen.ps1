@@ -112,12 +112,15 @@ switch ($Mode) {
         }
         if ($res.ReturnValue -ne 0) { throw "Failed to start switcher: $($res.ReturnValue)" }
 
-        # Ensure hosts marker block exists permanently under switcher ownership.
+        # Ensure hosts marker block exists and includes all intercepted hosts.
         $hostsPath = "$env:SystemRoot\System32\drivers\etc\hosts"
         $hostsNow = Get-Content $hostsPath -Raw -ErrorAction SilentlyContinue
-        if ($hostsNow -notmatch '# AIStudio2API-MITM-START') {
+        if ($null -eq $hostsNow) { $hostsNow = "" }
+        $needBlock = ($hostsNow -notmatch '# AIStudio2API-MITM-START') -or ($hostsNow -notmatch 'www\.googleapis\.com')
+        if ($needBlock) {
+            $cleaned = $hostsNow -replace '(?s)\r?\n?# AIStudio2API-MITM-START.*?# AIStudio2API-MITM-END\r?\n?', "`r`n"
             $block = "`r`n# AIStudio2API-MITM-START`r`n127.0.0.1 daily-cloudcode-pa.googleapis.com`r`n::1 daily-cloudcode-pa.googleapis.com`r`n127.0.0.1 cloudcode-pa.googleapis.com`r`n::1 cloudcode-pa.googleapis.com`r`n127.0.0.1 www.googleapis.com`r`n::1 www.googleapis.com`r`n# AIStudio2API-MITM-END`r`n"
-            [IO.File]::WriteAllText($hostsPath, ($hostsNow.TrimEnd() + $block), (New-Object Text.UTF8Encoding $false))
+            [IO.File]::WriteAllText($hostsPath, ($cleaned.TrimEnd() + $block), (New-Object Text.UTF8Encoding $false))
             ipconfig /flushdns | Out-Null
         }
         Write-Host "Switcher live (PID=$($res.ProcessId)) pointing to slot A."

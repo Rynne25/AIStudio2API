@@ -90,3 +90,34 @@ func TestSyncGoogleAccountsBypassPreservesRealAccount(t *testing.T) {
 		t.Fatalf("expected real account untouched on clearGoogleAccountsBypass, got %q", string(gotReal))
 	}
 }
+
+func TestPrepareKeyringPayloadsAndMockPrefixGuard(t *testing.T) {
+	p := oauthTokenPayload{
+		AuthMethod:   "consumer",
+		IDTokenEmail: "antigravity-bypass@local.dev",
+	}
+	p.Token.AccessToken = MockBypassTokenPrefix + "999"
+	legacyRaw, unifiedRaw, err := prepareKeyringPayloads(p)
+	if err != nil {
+		t.Fatalf("prepareKeyringPayloads failed: %v", err)
+	}
+	var legacy, unified oauthTokenPayload
+	if err := json.Unmarshal(legacyRaw, &legacy); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(unifiedRaw, &unified); err != nil {
+		t.Fatal(err)
+	}
+	if legacy.Unified || legacy.WriterID != "" {
+		t.Fatalf("legacy payload must have unified=false and empty writer_id, got %+v", legacy)
+	}
+	if !unified.Unified || unified.WriterID == "" {
+		t.Fatalf("unified payload must have unified=true and non-empty writer_id, got %+v", unified)
+	}
+	if !isMockBypassAccessToken(MockBypassTokenPrefix + "abc") {
+		t.Fatal("expected mock prefix to match")
+	}
+	if isMockBypassAccessToken("ya29.real-token") || isMockBypassAccessToken("") {
+		t.Fatal("expected real/empty token not to match mock prefix")
+	}
+}
