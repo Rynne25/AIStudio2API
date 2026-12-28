@@ -222,14 +222,15 @@ type AccountPayload struct {
 
 // ProviderSpecificData matches 9Router's aistudio2apiSync providerSpecificData layout.
 type ProviderSpecificData struct {
-	AIStudioAccount      string `json:"aistudioAccount,omitempty"`
-	AIStudioCookiesGzip  string `json:"aistudioCookiesGzip,omitempty"`
-	Locale               string `json:"locale,omitempty"`
-	Timezone             string `json:"timezone,omitempty"`
-	Note                 string `json:"note,omitempty"`
-	State                string `json:"state,omitempty"`
-	Enabled              *bool  `json:"enabled,omitempty"`
-	VerificationRequired bool   `json:"verificationRequired,omitempty"`
+	AIStudioAccount           string `json:"aistudioAccount,omitempty"`
+	AIStudioCookiesGzip       string `json:"aistudioCookiesGzip,omitempty"`
+	AIStudioAuthExtensionGzip string `json:"aistudioAuthExtensionGzip,omitempty"`
+	Locale                    string `json:"locale,omitempty"`
+	Timezone                  string `json:"timezone,omitempty"`
+	Note                      string `json:"note,omitempty"`
+	State                     string `json:"state,omitempty"`
+	Enabled                   *bool  `json:"enabled,omitempty"`
+	VerificationRequired      bool   `json:"verificationRequired,omitempty"`
 }
 
 // DefaultConfig returns disabled-by-default sync settings matching hardware host identity.

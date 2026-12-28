@@ -6,14 +6,12 @@ import { formatTime } from './helpers'
 defineProps<{
   autoUpdateInfo?: AntigravityAutoUpdateStatus | undefined
   autoStartInfo?: AntigravityAutoStartStatus | undefined
-  hideNativeModels: boolean
   busyAction: string
 }>()
 
 const emit = defineEmits<{
   toggleAutoUpdate: [enabled: boolean]
   toggleAutoStart: [enabled: boolean]
-  toggleHideNativeModels: [enabled: boolean]
 }>()
 </script>
 
@@ -21,9 +19,9 @@ const emit = defineEmits<{
   <article class="aurora-enter rounded-xl border border-line bg-panel p-5 backdrop-blur-xl">
     <div class="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
       <div>
-        <h3 class="text-sm font-semibold text-white">Tự động hóa &amp; hiển thị mô hình</h3>
+        <h3 class="text-sm font-semibold text-white">Tự động hóa hệ thống</h3>
         <p class="mt-0.5 text-xs text-gray-400">
-          Cập nhật không rớt chat, khởi động cùng Windows quyền Admin và làm gọn danh sách mô hình.
+          Cập nhật không rớt chat và khởi động cùng Windows quyền Admin.
         </p>
       </div>
       <span
@@ -34,7 +32,7 @@ const emit = defineEmits<{
       </span>
     </div>
 
-    <div class="mt-4 grid gap-3 md:grid-cols-3">
+    <div class="mt-4 grid gap-3 md:grid-cols-2">
       <div
         class="glass-sub flex items-start justify-between gap-3 rounded-lg border border-line p-3.5"
       >
@@ -86,25 +84,6 @@ const emit = defineEmits<{
           :model-value="Boolean(autoStartInfo?.enabled)"
           :disabled="busyAction !== '' || !autoStartInfo?.supported"
           @update:model-value="emit('toggleAutoStart', $event)"
-        />
-      </div>
-
-      <div
-        class="glass-sub flex items-start justify-between gap-3 rounded-lg border border-line p-3.5"
-      >
-        <div class="min-w-0">
-          <label for="ag-sys-hidenative" class="block text-sm font-medium text-white">
-            Ẩn model gốc Antigravity
-          </label>
-          <p class="mt-1 text-xs text-gray-400">
-            Chỉ giữ lại các model có nhãn AIStudio trong menu chọn mô hình cho gọn.
-          </p>
-        </div>
-        <UiSwitch
-          id="ag-sys-hidenative"
-          :model-value="hideNativeModels"
-          :disabled="busyAction !== ''"
-          @update:model-value="emit('toggleHideNativeModels', $event)"
         />
       </div>
     </div>

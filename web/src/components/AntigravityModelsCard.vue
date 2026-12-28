@@ -494,7 +494,7 @@ defineExpose({ reload: load })
     </div>
 
     <!-- Custom Models Grid -->
-    <div v-if="customModels.length" class="mt-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+    <div v-if="customModels.length" class="mt-4 grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
       <div
         v-for="item in customModels"
         :key="item.id"

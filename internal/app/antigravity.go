@@ -402,6 +402,13 @@ func (c *antigravityController) ReloadMITM(_ context.Context) error {
 	return c.gateway.ReloadMappings()
 }
 
+func (c *antigravityController) ClearMITMError(_ context.Context) (api.AntigravityStatus, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.gateway.ClearLastError()
+	return c.statusLocked(), nil
+}
+
 func (c *antigravityController) Import9Router(_ context.Context, overwrite bool) (mitm.ImportSummary, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

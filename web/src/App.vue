@@ -1,6 +1,7 @@
 <script setup lang="ts">
 defineProps<{ adminUsername?: string }>()
 const emit = defineEmits<{ logout: [] }>()
+import { PanelLeftClose, PanelLeftOpen } from '@lucide/vue'
 import {
   computed,
   defineAsyncComponent,
@@ -265,12 +266,26 @@ const {
   defaultSidebarWidth,
   minSidebarWidth,
   maxSidebarWidth,
+  collapsedSidebarWidth,
   sidebarWidth,
+  sidebarCollapsed,
+  toggleSidebarCollapsed,
   resizingSidebar,
   startSidebarResize,
   moveSidebarResize,
   resizeSidebarWithKeyboard,
 } = useSidebarResize()
+
+const effectiveSidebarWidth = computed(() =>
+  sidebarCollapsed.value ? collapsedSidebarWidth : sidebarWidth.value,
+)
+
+watch(sidebarCollapsed, () => {
+  void nextTick(() => {
+    scheduleMeasureNavPill()
+    window.setTimeout(() => scheduleMeasureNavPill(), 200)
+  })
+})
 const {
   status,
   logs,
@@ -498,10 +513,17 @@ onUnmounted(() => {
   <div class="flex h-full w-full flex-col md:flex-row">
     <aside
       class="app-sidebar glass-sidebar relative grid w-full min-w-0 shrink-0 border-b border-line md:border-r md:border-b-0"
-      :style="{ '--sidebar-width': `${sidebarWidth}px` }"
+      :class="{ 'is-resizing': resizingSidebar, 'is-collapsed': sidebarCollapsed }"
+      :style="{ '--sidebar-width': `${effectiveSidebarWidth}px` }"
     >
-      <div class="flex min-w-0 flex-col gap-2 border-b border-line px-4 py-3 [grid-area:brand]">
-        <div class="flex min-w-0 items-center gap-2.5">
+      <div
+        class="flex min-w-0 flex-col gap-2 border-b border-line py-3 [grid-area:brand]"
+        :class="sidebarCollapsed ? 'px-4 md:items-center md:px-2' : 'px-4'"
+      >
+        <div
+          class="flex min-w-0 items-center gap-2.5"
+          :class="sidebarCollapsed ? 'md:flex-col md:gap-2' : ''"
+        >
           <div
             v-tooltip="`${t('app.status')}: ${serviceStateLabel}`"
             class="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-blue-400/40 bg-blue-500/20 shadow-[0_0_20px_-4px_rgba(99,102,241,0.55)]"
@@ -526,13 +548,27 @@ onUnmounted(() => {
               />
             </svg>
           </div>
-          <div class="min-w-0 flex-1">
+          <div class="min-w-0 flex-1" :class="sidebarCollapsed ? 'md:hidden' : ''">
             <h1 class="kpi-accent-gradient truncate text-sm leading-tight font-bold tracking-tight">
               AIStudio2API
             </h1>
             <p class="truncate text-xs leading-tight text-gray-400">Antigravity 2.0</p>
           </div>
-          <div class="flex shrink-0 items-center gap-1">
+          <div
+            class="flex shrink-0 items-center gap-1"
+            :class="sidebarCollapsed ? 'md:flex-col' : ''"
+          >
+            <button
+              v-tooltip="sidebarCollapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'"
+              type="button"
+              :aria-label="sidebarCollapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'"
+              :aria-expanded="!sidebarCollapsed"
+              class="hidden h-7 w-7 shrink-0 items-center justify-center rounded-md border border-line bg-white/5 text-gray-400 transition hover:border-line-strong hover:bg-white/10 hover:text-white md:flex"
+              @click="toggleSidebarCollapsed"
+            >
+              <PanelLeftOpen v-if="sidebarCollapsed" :size="14" aria-hidden="true" />
+              <PanelLeftClose v-else :size="14" aria-hidden="true" />
+            </button>
             <DropdownMenuRoot :modal="false">
               <DropdownMenuTrigger
                 v-tooltip="t('app.language')"
@@ -567,7 +603,8 @@ onUnmounted(() => {
           </div>
         </div>
         <div
-          class="hidden w-full items-center gap-2 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 md:flex"
+          class="hidden w-full items-center gap-2 rounded-full border border-white/10 bg-white/5 px-2.5 py-1"
+          :class="sidebarCollapsed ? 'md:hidden' : 'md:flex'"
           :title="`${t('app.status')}: ${serviceStateLabel}`"
         >
           <span class="h-2 w-2 shrink-0 rounded-full" :class="statusColor"></span>
@@ -582,11 +619,13 @@ onUnmounted(() => {
 
       <div
         v-if="adminUsername"
-        class="flex min-w-0 items-center gap-1 border-b border-line pr-4 [grid-area:controls] md:border-t md:border-b-0 md:px-3 md:py-2"
+        class="flex min-w-0 items-center gap-1 border-b border-line pr-4 [grid-area:controls] md:border-t md:border-b-0 md:py-2"
+        :class="sidebarCollapsed ? 'md:justify-center md:px-2' : 'md:px-3'"
       >
         <span
           v-tooltip.overflow="adminUsername"
-          class="hidden min-w-0 flex-1 truncate text-xs text-gray-400 md:block"
+          class="hidden min-w-0 flex-1 truncate text-xs text-gray-400"
+          :class="sidebarCollapsed ? 'md:hidden' : 'md:block'"
           >{{ adminUsername }}</span
         >
         <button
@@ -621,14 +660,17 @@ onUnmounted(() => {
         >
           <span class="nav-sliding-indicator" aria-hidden="true"></span>
         </div>
-        <!-- Desktop: 7 primary vertical tabs + compact 2x2 utility tray -->
+        <!-- Desktop: 7 primary vertical tabs + compact utility tray -->
         <button
           v-for="item in primaryNavigation"
           :key="item.id"
+          v-tooltip="sidebarCollapsed ? t(item.label) : undefined"
           data-nav-primary
           :data-nav-id="item.id"
+          :aria-label="sidebarCollapsed ? t(item.label) : undefined"
           :class="[
-            'relative z-[1] hidden w-full items-center gap-2 rounded-lg border border-transparent px-3 py-2 text-left whitespace-nowrap transition-colors duration-180 md:flex',
+            'relative z-[1] hidden w-full items-center rounded-lg border border-transparent py-2 text-left whitespace-nowrap transition-colors duration-180 md:flex',
+            sidebarCollapsed ? 'justify-center px-0' : 'gap-2 px-3',
             activeNav === item.id
               ? 'font-medium text-white'
               : 'text-gray-400 hover:bg-raised/60 hover:text-gray-100',
@@ -645,30 +687,43 @@ onUnmounted(() => {
             class="shrink-0 transition-colors duration-180"
             :class="activeNav === item.id ? 'text-cyan-300' : ''"
           />
-          <span v-tooltip.overflow="t(item.label)" class="min-w-0 truncate md:whitespace-normal">{{
-            t(item.label)
-          }}</span>
+          <span
+            v-if="!sidebarCollapsed"
+            v-tooltip.overflow="t(item.label)"
+            class="min-w-0 truncate md:whitespace-normal"
+            >{{ t(item.label) }}</span
+          >
           <span
             v-if="item.id === 'settings' && settingsUnsaved"
             v-tooltip="t('settings.unsavedBar')"
-            class="ml-auto size-2 shrink-0 rounded-full bg-amber-400"
+            class="size-2 shrink-0 rounded-full bg-amber-400"
+            :class="sidebarCollapsed ? 'absolute top-1.5 right-1.5' : 'ml-auto'"
             ><span class="sr-only">{{ t('settings.unsavedBar') }}</span></span
           >
         </button>
 
         <div class="relative z-[1] mt-2 hidden border-t border-white/8 pt-2.5 md:block">
-          <p class="mb-1.5 px-1 text-[10px] font-medium tracking-wider text-gray-500 uppercase">
+          <p
+            v-if="!sidebarCollapsed"
+            class="mb-1.5 px-1 text-[10px] font-medium tracking-wider text-gray-500 uppercase"
+          >
             Tiện ích
           </p>
-          <div class="grid grid-cols-2 gap-1.5">
+          <div
+            :class="
+              sidebarCollapsed ? 'flex flex-col items-center gap-1.5' : 'grid grid-cols-2 gap-1.5'
+            "
+          >
             <button
               v-for="item in secondaryNavigation"
               :key="item.id"
               v-tooltip="t(item.label)"
               type="button"
+              :aria-label="sidebarCollapsed ? t(item.label) : undefined"
               :aria-current="activeNav === item.id ? 'page' : undefined"
               :class="[
-                'relative flex h-8 min-w-0 items-center gap-1.5 rounded-lg border px-2 text-[11px] font-medium transition-[color,background-color,border-color,box-shadow] duration-180',
+                'relative flex min-w-0 items-center rounded-lg border text-[11px] font-medium transition-[color,background-color,border-color,box-shadow] duration-180',
+                sidebarCollapsed ? 'h-9 w-full justify-center px-0' : 'h-8 gap-1.5 px-2',
                 activeNav === item.id
                   ? 'border-cyan-400/40 bg-gradient-to-br from-indigo-500/28 to-cyan-500/18 text-white shadow-[0_0_14px_rgba(34,211,238,0.16)]'
                   : 'border-white/8 bg-white/[0.03] text-gray-400 hover:border-indigo-300/25 hover:bg-raised/70 hover:text-gray-100',
@@ -679,14 +734,17 @@ onUnmounted(() => {
             >
               <UiIcon
                 :name="item.icon"
-                :size="13"
+                :size="sidebarCollapsed ? 15 : 13"
                 class="shrink-0"
                 :class="activeNav === item.id ? 'text-cyan-300' : ''"
               />
-              <span class="min-w-0 truncate">{{ item.shortLabel ?? t(item.label) }}</span>
+              <span v-if="!sidebarCollapsed" class="min-w-0 truncate">{{
+                item.shortLabel ?? t(item.label)
+              }}</span>
               <span
                 v-if="item.id === 'version' && update?.available"
-                class="ml-auto size-1.5 shrink-0 rounded-full bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.8)]"
+                class="size-1.5 shrink-0 rounded-full bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.8)]"
+                :class="sidebarCollapsed ? 'absolute top-1.5 right-1.5' : 'ml-auto'"
                 ><span class="sr-only">{{
                   t('version.available').replace('{version}', update.latest!)
                 }}</span></span
@@ -744,10 +802,12 @@ onUnmounted(() => {
         :short-version="shortVersion"
         :start-pending="startPending"
         :stop-pending="stopPending"
+        :collapsed="sidebarCollapsed"
         @start="handleStartService"
         @stop="stopService"
       />
       <div
+        v-if="!sidebarCollapsed"
         class="sidebar-resizer"
         :class="{ 'is-resizing': resizingSidebar }"
         role="separator"

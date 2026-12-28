@@ -160,6 +160,16 @@ export function useAntigravityPanel(
       return 'Đã tải lại ánh xạ mô hình.'
     })
 
+  const clearMITMError = () =>
+    runAction(
+      'clearError',
+      async () => {
+        applyStatus(await api.clearAntigravityMITMError(), false)
+        return 'Đã xóa thông báo lỗi cổng MITM.'
+      },
+      'none',
+    )
+
   const importFrom9Router = () =>
     runAction('import', async () => {
       const res = await api.importAntigravity9Router(importOverwrite.value)
@@ -349,6 +359,7 @@ export function useAntigravityPanel(
     startMITM,
     stopMITM,
     reloadMITM,
+    clearMITMError,
     importFrom9Router,
     applyHosts,
     removeHosts,

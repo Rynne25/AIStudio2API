@@ -16,6 +16,11 @@
       'nav'
       'controls'
       'status';
+    transition: width 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .app-sidebar.is-resizing {
+    transition: none;
   }
 }
 

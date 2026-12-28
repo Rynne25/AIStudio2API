@@ -356,12 +356,13 @@ func (c *antigravityController) SetAutoUpdate(ctx context.Context, enabled bool)
 }
 
 func (c *antigravityController) TriggerDeploy(ctx context.Context) (api.AntigravityAutoUpdateStatus, error) {
-	reqCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	reqCtx, cancel := context.WithTimeout(ctx, 55*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, switcherAdminURL()+"/deploy", nil)
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, switcherAdminURL()+"/deploy", bytes.NewReader([]byte("{}")))
 	if err != nil {
 		return api.AntigravityAutoUpdateStatus{}, err
 	}
+	req.Header.Set("Content-Type", "application/json")
 	resp, err := switcherHTTPClient.Do(req)
 	if err != nil {
 		return api.AntigravityAutoUpdateStatus{}, fmt.Errorf("cannot reach switcher at %s: %w", switcherAdminURL(), err)

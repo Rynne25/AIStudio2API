@@ -110,3 +110,30 @@ func TestDrainAndStopHardCeilingAndStuckSnapshot(t *testing.T) {
 		t.Fatal("expected slotA to be forced stopped after maxDrainWait")
 	}
 }
+
+func TestDrainAndStopSkipsSupersededProcess(t *testing.T) {
+	sw, err := newSwitcher("127.0.0.1:2148", "127.0.0.1:2443", "127.0.0.1:2149", "127.0.0.1:2444", slotB)
+	if err != nil {
+		t.Fatalf("newSwitcher: %v", err)
+	}
+	d := newAutoDeployer(sw, t.TempDir(), "")
+	d.drainInterval = 10 * time.Millisecond
+
+	oldProc := &slotProcess{pid: 1001, done: make(chan struct{})}
+	newProc := &slotProcess{pid: 1002, done: make(chan struct{})}
+	d.procs[slotA] = newProc
+
+	stopped := make(chan slotID, 1)
+	d.stopHook = func(s slotID) { stopped <- s }
+
+	d.drainAndStopProc(context.Background(), slotA, oldProc, "", 50*time.Millisecond)
+
+	select {
+	case s := <-stopped:
+		t.Fatalf("expected superseded oldProc drain NOT to stop new slot %s", s)
+	default:
+	}
+	if d.procs[slotA] != newProc {
+		t.Fatal("expected newProc to remain registered in slotA")
+	}
+}

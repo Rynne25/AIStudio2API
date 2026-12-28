@@ -11,6 +11,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"io"
 	"math/big"
 	"net/http"
@@ -1073,6 +1074,33 @@ func TestGatewayMITMHealthCheckReturns200WithoutError(t *testing.T) {
 	stats := gw.Status()
 	if stats.Errors != 0 || stats.LastError != "" {
 		t.Fatalf("expected zero errors after /_mitm_health, got errors=%d lastError=%q", stats.Errors, stats.LastError)
+	}
+}
+
+func TestGatewayClearLastErrorAndCanceledPassthrough(t *testing.T) {
+	gw, err := NewGateway(Config{Dir: t.TempDir()}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gw.errorCount.Store(2)
+	gw.setLastError(errors.New("boom"))
+	if st := gw.Status(); st.Errors != 2 || st.LastError != "boom" {
+		t.Fatalf("expected seeded error state, got errors=%d lastError=%q", st.Errors, st.LastError)
+	}
+	gw.ClearLastError()
+	if st := gw.Status(); st.Errors != 0 || st.LastError != "" {
+		t.Fatalf("expected cleared error state, got errors=%d lastError=%q", st.Errors, st.LastError)
+	}
+
+	gw.upstreamOverride = "https://127.0.0.1:1"
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	req := httptest.NewRequest(http.MethodPost, "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary", strings.NewReader(`{}`)).WithContext(ctx)
+	req.Host = "daily-cloudcode-pa.googleapis.com"
+	rec := httptest.NewRecorder()
+	gw.handlePassthrough(rec, req, []byte(`{}`), "")
+	if st := gw.Status(); st.Errors != 0 || st.LastError != "" {
+		t.Fatalf("expected canceled passthrough to be ignored, got errors=%d lastError=%q", st.Errors, st.LastError)
 	}
 }
 

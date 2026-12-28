@@ -47,6 +47,7 @@ type AntigravityAdmin interface {
 	StartMITM(ctx context.Context) (AntigravityStatus, error)
 	StopMITM(ctx context.Context) (AntigravityStatus, error)
 	ReloadMITM(ctx context.Context) error
+	ClearMITMError(ctx context.Context) (AntigravityStatus, error)
 	Import9Router(ctx context.Context, overwrite bool) (mitm.ImportSummary, error)
 	ApplyHosts(ctx context.Context, takeOver bool) (mitm.HostsStatus, error)
 	RemoveHosts(ctx context.Context) error
@@ -67,6 +68,7 @@ func (s *server) registerAntigravity(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/antigravity/mitm/start", s.handleAntigravityStartMITM)
 	mux.HandleFunc("POST /api/antigravity/mitm/stop", s.handleAntigravityStopMITM)
 	mux.HandleFunc("POST /api/antigravity/mitm/reload", s.handleAntigravityReloadMITM)
+	mux.HandleFunc("POST /api/antigravity/mitm/error/clear", s.handleAntigravityClearMITMError)
 	mux.HandleFunc("POST /api/antigravity/mitm/import", s.handleAntigravityImport)
 	mux.HandleFunc("POST /api/antigravity/mitm/hosts/apply", s.handleAntigravityApplyHosts)
 	mux.HandleFunc("POST /api/antigravity/mitm/hosts/remove", s.handleAntigravityRemoveHosts)
@@ -186,6 +188,27 @@ func (s *server) handleAntigravityReloadMITM(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *server) handleAntigravityClearMITMError(w http.ResponseWriter, r *http.Request) {
+	ag := s.antigravityAdmin(w)
+	if ag == nil {
+		return
+	}
+	status, err := ag.ClearMITMError(r.Context())
+	if err != nil {
+		writeAdminError(w, http.StatusInternalServerError, "mitm_clear_error_failed", err.Error())
+		return
+	}
+	if status.Gateway.CACertPath != "" {
+		if _, statErr := os.Stat(status.Gateway.CACertPath); statErr == nil {
+			status.CAExists = true
+		}
+	}
+	if status.Events == nil {
+		status.Events = []tokensaver.Event{}
+	}
+	writeJSON(w, http.StatusOK, status)
 }
 
 func (s *server) handleAntigravityImport(w http.ResponseWriter, r *http.Request) {

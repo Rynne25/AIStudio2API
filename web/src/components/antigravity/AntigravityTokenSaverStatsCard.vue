@@ -57,7 +57,7 @@ const layerRows = computed(() =>
         <div class="flex items-center gap-2">
           <button
             type="button"
-            class="glass-btn flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium text-cyan-200 transition hover:text-white"
+            class="glass-btn flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium whitespace-nowrap text-cyan-200 transition hover:text-white"
             @click="emit('openSimulator')"
           >
             <UiIcon name="play" :size="11" />

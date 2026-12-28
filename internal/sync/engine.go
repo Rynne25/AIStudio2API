@@ -30,23 +30,25 @@ const (
 
 // AccountSnapshot represents the minimal local account fields exported to remote peers.
 type AccountSnapshot struct {
-	ID       string
-	Email    string
-	Note     string
-	Locale   string
-	Timezone string
-	Enabled  bool
-	State    string
-	Cookies  []aistudio.StateCookie
+	ID            string
+	Email         string
+	Note          string
+	Locale        string
+	Timezone      string
+	Enabled       bool
+	State         string
+	Cookies       []aistudio.StateCookie
+	AuthExtension *aistudio.AuthExtension
 }
 
 // RemoteImportInput contains decrypted cookie state ready for local account creation.
 type RemoteImportInput struct {
-	Email    string
-	Note     string
-	Locale   string
-	Timezone string
-	Cookies  []aistudio.StateCookie
+	Email         string
+	Note          string
+	Locale        string
+	Timezone      string
+	Cookies       []aistudio.StateCookie
+	AuthExtension *aistudio.AuthExtension
 }
 
 // Backend bridges Engine with AIStudio2API's runtime account pool and logger.
@@ -429,6 +431,10 @@ func (e *Engine) publishSnapshot(ctx context.Context, client *http.Client, ntfyU
 	if err != nil {
 		return err
 	}
+	authExtGzip, err := CompressAuthExtensionGzip(snap.AuthExtension)
+	if err != nil {
+		return err
+	}
 	email := strings.TrimSpace(snap.Email)
 	if email == "" {
 		email = snap.ID
@@ -449,13 +455,14 @@ func (e *Engine) publishSnapshot(ctx context.Context, client *http.Client, ntfyU
 			IsActive:    &active,
 			TestStatus:  "active",
 			ProviderSpecificData: &ProviderSpecificData{
-				AIStudioAccount:     email,
-				AIStudioCookiesGzip: cookiesGzip,
-				Locale:              snap.Locale,
-				Timezone:            snap.Timezone,
-				Note:                snap.Note,
-				State:               snap.State,
-				Enabled:             &enabled,
+				AIStudioAccount:           email,
+				AIStudioCookiesGzip:       cookiesGzip,
+				AIStudioAuthExtensionGzip: authExtGzip,
+				Locale:                    snap.Locale,
+				Timezone:                  snap.Timezone,
+				Note:                      snap.Note,
+				State:                     snap.State,
+				Enabled:                   &enabled,
 			},
 		},
 	}
@@ -698,15 +705,27 @@ func (e *Engine) processNtfyMessage(ctx context.Context, msg ntfyMessage, key []
 		e.setLastError(err.Error())
 		return
 	}
+	var authExt *aistudio.AuthExtension
+	if psd.AIStudioAuthExtensionGzip != "" {
+		authExt, err = DecompressAuthExtensionGzip(psd.AIStudioAuthExtensionGzip)
+		if err != nil {
+			if res != nil {
+				res.Errors++
+			}
+			e.setLastError(err.Error())
+			return
+		}
+	}
 
 	importCtx, cancel := context.WithTimeout(ctx, importTimeout)
 	defer cancel()
 	err = e.backend.ImportRemoteAccount(importCtx, RemoteImportInput{
-		Email:    email,
-		Note:     psd.Note,
-		Locale:   psd.Locale,
-		Timezone: psd.Timezone,
-		Cookies:  cookies,
+		Email:         email,
+		Note:          psd.Note,
+		Locale:        psd.Locale,
+		Timezone:      psd.Timezone,
+		Cookies:       cookies,
+		AuthExtension: authExt,
 	})
 	if err != nil {
 		if res != nil {

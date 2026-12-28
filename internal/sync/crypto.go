@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"time"
 
@@ -256,4 +257,79 @@ func DecompressCookiesGzip(encoded string) ([]aistudio.StateCookie, error) {
 		return nil, errors.New("decompressed cookie list is empty")
 	}
 	return cookies, nil
+}
+
+// SanitizeAuthExtensionForSync returns a portable copy of Chrome OAuth renewal metadata.
+// Only unbound tokens (empty WrappedBindingKey) are exported because TPM/NCrypt-bound
+// refresh tokens cannot pass DBSC challenge verification on another machine.
+func SanitizeAuthExtensionForSync(ext *aistudio.AuthExtension) *aistudio.AuthExtension {
+	if ext == nil || ext.OAuth == nil || strings.TrimSpace(ext.OAuth.RefreshToken) == "" {
+		return nil
+	}
+	if len(ext.OAuth.WrappedBindingKey) > 0 {
+		return nil
+	}
+	return &aistudio.AuthExtension{
+		Source: ext.Source,
+		OAuth: &aistudio.ChromeOAuthMaterial{
+			GaiaID:       ext.OAuth.GaiaID,
+			RefreshToken: ext.OAuth.RefreshToken,
+		},
+		DeviceBound: false,
+	}
+}
+
+// CompressAuthExtensionGzip serializes a sanitized AuthExtension as base64(gzip(json)).
+func CompressAuthExtensionGzip(ext *aistudio.AuthExtension) (string, error) {
+	sanitized := SanitizeAuthExtensionForSync(ext)
+	if sanitized == nil {
+		return "", nil
+	}
+	raw, err := json.Marshal(sanitized)
+	if err != nil {
+		return "", fmt.Errorf("marshal auth extension: %w", err)
+	}
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	if _, err := gz.Write(raw); err != nil {
+		_ = gz.Close()
+		return "", fmt.Errorf("gzip auth extension: %w", err)
+	}
+	if err := gz.Close(); err != nil {
+		return "", fmt.Errorf("close gzip auth extension: %w", err)
+	}
+	return base64.StdEncoding.EncodeToString(buf.Bytes()), nil
+}
+
+// DecompressAuthExtensionGzip decodes base64(gzip(AuthExtension JSON)) with bounded memory limits
+// and strips any non-portable hardware-bound fields.
+func DecompressAuthExtensionGzip(encoded string) (*aistudio.AuthExtension, error) {
+	encoded = strings.TrimSpace(encoded)
+	if encoded == "" {
+		return nil, nil
+	}
+	compressed, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		return nil, fmt.Errorf("decode auth extension base64: %w", err)
+	}
+	gz, err := gzip.NewReader(bytes.NewReader(compressed))
+	if err != nil {
+		return nil, fmt.Errorf("open auth extension gzip reader: %w", err)
+	}
+	defer gz.Close()
+
+	limited := io.LimitReader(gz, maxDecompressedLen+1)
+	raw, err := io.ReadAll(limited)
+	if err != nil {
+		return nil, fmt.Errorf("read gzip auth extension: %w", err)
+	}
+	if len(raw) > maxDecompressedLen {
+		return nil, errors.New("decompressed auth extension exceeds size limit")
+	}
+
+	var ext aistudio.AuthExtension
+	if err := json.Unmarshal(raw, &ext); err != nil {
+		return nil, fmt.Errorf("unmarshal auth extension JSON: %w", err)
+	}
+	return SanitizeAuthExtensionForSync(&ext), nil
 }

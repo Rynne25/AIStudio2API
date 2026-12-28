@@ -461,6 +461,7 @@ func main() {
 	initial := flag.String("initial-slot", "a", "initial active slot (a or b)")
 	runtimeDir := flag.String("runtime-dir", "", "runtime directory containing aistudio2api-a/b.exe for auto-deploy")
 	watchBinary := flag.String("watch-binary", "", "binary path to watch for automatic zero-downtime blue-green deploy")
+	startInitial := flag.Bool("start-initial-slot", false, "start the initial slot backend if it is not already healthy")
 	maxDrainWait := flag.Duration("max-drain-wait", defaultMaxDrainWait, "hard ceiling for draining an old slot before forcing stop")
 	logFile := flag.String("log-file", "", "optional log file path (for -H windowsgui builds)")
 	flag.Parse()
@@ -506,6 +507,20 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	if *startInitial && sw.deployer != nil {
+		active := sw.activeSlot()
+		probeCtx, probeCancel := context.WithTimeout(ctx, 2*time.Second)
+		probeErr := sw.probeSlot(probeCtx, active)
+		probeCancel()
+		if probeErr != nil {
+			if err := sw.deployer.StartManagedSlot(active.id); err != nil {
+				slog.Error("start initial slot failed", "slot", string(active.id), "error", err)
+			} else if err := sw.deployer.waitReady(ctx, active, 35*time.Second); err != nil {
+				slog.Warn("initial slot readiness timed out", "slot", string(active.id), "error", err)
+			}
+		}
+	}
 
 	adminSrv := &http.Server{
 		Handler:           sw.adminHandler(),

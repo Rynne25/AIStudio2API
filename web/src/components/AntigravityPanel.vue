@@ -48,6 +48,7 @@ const {
   startMITM,
   stopMITM,
   reloadMITM,
+  clearMITMError,
   importFrom9Router,
   applyHosts,
   removeHosts,
@@ -150,7 +151,7 @@ onActivated(() => {
         <template v-if="status">
           <AntigravityStatsBar :status="status" />
 
-          <section class="grid gap-4 lg:grid-cols-2">
+          <section class="grid gap-4 xl:grid-cols-2">
             <AntigravityMitmCard
               v-model:import-overwrite="importOverwrite"
               v-model:mitm-form="mitmForm"
@@ -160,6 +161,7 @@ onActivated(() => {
               @start-m-i-t-m="startMITM"
               @stop-m-i-t-m="stopMITM"
               @reload-m-i-t-m="reloadMITM"
+              @clear-m-i-t-m-error="clearMITMError"
               @trust-c-a="trustCA"
               @apply-hosts="applyHosts"
               @remove-hosts="removeHosts"
@@ -184,11 +186,9 @@ onActivated(() => {
           <AntigravitySystemCard
             :auto-update-info="autoUpdateInfo"
             :auto-start-info="autoStartInfo"
-            :hide-native-models="mitmForm.hideNativeModels"
             :busy-action="busyAction"
             @toggle-auto-update="toggleAutoUpdate"
             @toggle-auto-start="toggleAutoStart"
-            @toggle-hide-native-models="toggleHideNativeModels"
           />
 
           <AntigravityTokenSaverCard

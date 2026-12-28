@@ -410,6 +410,8 @@ export const api = {
     requestJSON<AntigravityStatus>('/api/antigravity/mitm/stop', { method: 'POST' }),
   reloadAntigravityMITM: () =>
     requestJSON<{ ok: boolean }>('/api/antigravity/mitm/reload', { method: 'POST' }),
+  clearAntigravityMITMError: () =>
+    requestJSON<AntigravityStatus>('/api/antigravity/mitm/error/clear', { method: 'POST' }),
   importAntigravity9Router: (overwrite = false) =>
     requestJSON<AntigravityImportSummary>('/api/antigravity/mitm/import', {
       method: 'POST',

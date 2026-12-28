@@ -404,6 +404,9 @@ func (g *Gateway) handleFetchAvailableModels(w http.ResponseWriter, r *http.Requ
 
 	resp, err := g.doUpstream(r, r.Host, rawBody, true, false)
 	if err != nil {
+		if errors.Is(err, context.Canceled) || r.Context().Err() != nil {
+			return
+		}
 		g.writeError(w, http.StatusBadGateway, err)
 		return
 	}
@@ -705,6 +708,10 @@ func (g *Gateway) handlePassthrough(w http.ResponseWriter, r *http.Request, preR
 
 	resp, err := g.doUpstream(r, targetHost, body, false, preserveContentEncoding)
 	if err != nil {
+		if errors.Is(err, context.Canceled) || r.Context().Err() != nil {
+			// Client disconnected or canceled the upstream passthrough request; do not pollute gateway error stats.
+			return
+		}
 		g.writeError(w, http.StatusBadGateway, err)
 		return
 	}
@@ -821,6 +828,14 @@ func (g *Gateway) setLastError(err error) {
 	}
 	g.lastErrMu.Lock()
 	g.lastErr = err.Error()
+	g.lastErrMu.Unlock()
+}
+
+// ClearLastError resets the displayed gateway error message and error counter.
+func (g *Gateway) ClearLastError() {
+	g.errorCount.Store(0)
+	g.lastErrMu.Lock()
+	g.lastErr = ""
 	g.lastErrMu.Unlock()
 }
 

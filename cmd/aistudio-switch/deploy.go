@@ -31,6 +31,7 @@ type autoDeployer struct {
 
 	mu             sync.Mutex
 	procs          map[slotID]*slotProcess
+	drainCancels   map[slotID]context.CancelFunc
 	stopHook       func(slotID)
 	drainInterval  time.Duration
 	maxDrainWait   time.Duration
@@ -61,7 +62,8 @@ func newAutoDeployer(sw *switcher, runtimeDir, watchBinary string) *autoDeployer
 			slotA: "127.0.0.1:2150",
 			slotB: "127.0.0.1:2151",
 		},
-		procs: make(map[slotID]*slotProcess),
+		procs:        make(map[slotID]*slotProcess),
+		drainCancels: make(map[slotID]context.CancelFunc),
 	}
 }
 
@@ -196,7 +198,9 @@ func (d *autoDeployer) Deploy(ctx context.Context, sourceExe, sig string) error 
 	targetExe := d.slotExes[target]
 	targetState := d.sw.slots[target]
 
+	d.cancelDrain(target)
 	d.stopSlotProcess(target)
+	stopUnmanagedExecutable(targetExe)
 	if err := copyFileAtomic(sourceExe, targetExe); err != nil {
 		d.recordErr(err)
 		return fmt.Errorf("copy binary to slot %s: %w", target, err)
@@ -213,13 +217,13 @@ func (d *autoDeployer) Deploy(ctx context.Context, sourceExe, sig string) error 
 
 	// Wait up to 35s for new slot /health + MITM TLS port.
 	if err := d.waitReady(ctx, targetState, 35*time.Second); err != nil {
-		d.stopSlotProcess(target)
+		d.stopSlotProcessIfMatch(target, proc)
 		d.recordErr(err)
 		return fmt.Errorf("slot %s readiness failed: %w", target, err)
 	}
 
 	if err := d.sw.switchTo(ctx, target, false); err != nil {
-		d.stopSlotProcess(target)
+		d.stopSlotProcessIfMatch(target, proc)
 		d.recordErr(err)
 		return fmt.Errorf("switch to slot %s failed: %w", target, err)
 	}
@@ -228,14 +232,16 @@ func (d *autoDeployer) Deploy(ctx context.Context, sourceExe, sig string) error 
 		sig, _ = fileSig(sourceExe)
 	}
 	d.mu.Lock()
+	oldProc := d.procs[active]
+	oldExe := d.slotExes[active]
 	d.lastSig = sig
 	d.failedSig = ""
 	d.lastDeployAt = time.Now()
 	d.lastError = ""
 	d.mu.Unlock()
 
-	// Drain old slot asynchronously without dropping active chats or aborting when an HTTP /deploy request finishes.
-	go d.drainAndStop(context.WithoutCancel(ctx), active, 15*time.Second)
+	// Drain old slot asynchronously without dropping active chats or killing a newer slot generation.
+	d.scheduleDrainAndStop(context.WithoutCancel(ctx), active, oldProc, oldExe, 15*time.Second)
 	slog.Info("zero-downtime deploy switched", "from", string(active), "to", string(target))
 	return nil
 }
@@ -314,7 +320,47 @@ func (d *autoDeployer) effectiveMaxDrainWait() time.Duration {
 	return defaultMaxDrainWait
 }
 
+func (d *autoDeployer) cancelDrain(slot slotID) {
+	d.mu.Lock()
+	cancel := d.drainCancels[slot]
+	delete(d.drainCancels, slot)
+	if d.drainingSlot == slot {
+		d.drainingSlot = ""
+		d.drainStartedAt = time.Time{}
+		d.drainStuck = false
+	}
+	d.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+func (d *autoDeployer) scheduleDrainAndStop(parent context.Context, slot slotID, expectedProc *slotProcess, expectedExe string, timeout time.Duration) {
+	d.cancelDrain(slot)
+	drainCtx, cancel := context.WithCancel(parent)
+	d.mu.Lock()
+	d.drainCancels[slot] = cancel
+	d.mu.Unlock()
+	go func() {
+		defer func() {
+			cancel()
+			d.mu.Lock()
+			delete(d.drainCancels, slot)
+			d.mu.Unlock()
+		}()
+		d.drainAndStopProc(drainCtx, slot, expectedProc, expectedExe, timeout)
+	}()
+}
+
 func (d *autoDeployer) drainAndStop(ctx context.Context, slot slotID, timeout time.Duration) {
+	d.mu.Lock()
+	expectedProc := d.procs[slot]
+	expectedExe := d.slotExes[slot]
+	d.mu.Unlock()
+	d.drainAndStopProc(ctx, slot, expectedProc, expectedExe, timeout)
+}
+
+func (d *autoDeployer) drainAndStopProc(ctx context.Context, slot slotID, expectedProc *slotProcess, expectedExe string, timeout time.Duration) {
 	st := d.sw.slots[slot]
 	if st == nil {
 		return
@@ -349,16 +395,22 @@ func (d *autoDeployer) drainAndStop(ctx context.Context, slot slotID, timeout ti
 		if ctx.Err() != nil {
 			return
 		}
+		if d.sw.activeSlot().id == slot {
+			slog.Info("skipping drain stop because slot became active again", "slot", string(slot))
+			return
+		}
 		activeConns := st.httpActive.Load() + st.tlsActive.Load()
 		if activeConns == 0 {
-			d.stopSlotProcess(slot)
-			slog.Info("drained and stopped old slot", "slot", string(slot))
+			if d.stopSlotProcessIfMatch(slot, expectedProc, expectedExe) {
+				slog.Info("drained and stopped old slot", "slot", string(slot))
+			}
 			return
 		}
 		now := time.Now()
 		if now.After(hardDeadline) {
-			d.stopSlotProcess(slot)
-			slog.Warn("old slot exceeded max drain wait; forced stop", "slot", string(slot), "activeConns", activeConns)
+			if d.stopSlotProcessIfMatch(slot, expectedProc, expectedExe) {
+				slog.Warn("old slot exceeded max drain wait; forced stop", "slot", string(slot), "activeConns", activeConns)
+			}
 			return
 		}
 		if !warned && now.After(softDeadline) {
@@ -384,12 +436,39 @@ func (d *autoDeployer) stopSlotProcess(slot slotID) {
 	delete(d.procs, slot)
 	hook := d.stopHook
 	d.mu.Unlock()
+	d.terminateSlotProcess(slot, proc, hook)
+}
+
+func (d *autoDeployer) stopSlotProcessIfMatch(slot slotID, expectedProc *slotProcess, expectedExe ...string) bool {
+	d.mu.Lock()
+	proc := d.procs[slot]
+	if proc != expectedProc {
+		d.mu.Unlock()
+		slog.Info("skipping stop for superseded slot process", "slot", string(slot))
+		return false
+	}
+	delete(d.procs, slot)
+	hook := d.stopHook
+	d.mu.Unlock()
+	if proc == nil && len(expectedExe) > 0 && expectedExe[0] != "" {
+		if hook != nil {
+			hook(slot)
+		}
+		stopUnmanagedExecutable(expectedExe[0])
+		return true
+	}
+	d.terminateSlotProcess(slot, proc, hook)
+	return true
+}
+
+func (d *autoDeployer) terminateSlotProcess(slot slotID, proc *slotProcess, hook func(slotID)) {
 	if hook != nil {
 		hook(slot)
 	}
 	if proc == nil || proc.cmd == nil || proc.cmd.Process == nil {
 		return
 	}
+	killProcessTree(proc.cmd.Process.Pid)
 	_ = proc.cmd.Process.Kill()
 	select {
 	case <-proc.done:
@@ -430,5 +509,15 @@ func copyFileAtomic(src, dst string) error {
 		_ = os.Remove(tmp)
 		return err
 	}
-	return os.Rename(tmp, dst)
+	var lastErr error
+	for range 6 {
+		if err := os.Rename(tmp, dst); err == nil {
+			return nil
+		} else {
+			lastErr = err
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	_ = os.Remove(tmp)
+	return lastErr
 }

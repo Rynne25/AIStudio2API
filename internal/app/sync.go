@@ -87,14 +87,15 @@ func (c *syncController) ListAccountSnapshots(context.Context) ([]syncpkg.Accoun
 			continue
 		}
 		snapshots = append(snapshots, syncpkg.AccountSnapshot{
-			ID:       st.ID,
-			Email:    st.Label,
-			Note:     st.Note,
-			Locale:   st.Locale,
-			Timezone: st.Timezone,
-			Enabled:  st.Enabled,
-			State:    string(st.State),
-			Cookies:  state.Cookies,
+			ID:            st.ID,
+			Email:         st.Label,
+			Note:          st.Note,
+			Locale:        st.Locale,
+			Timezone:      st.Timezone,
+			Enabled:       st.Enabled,
+			State:         string(st.State),
+			Cookies:       state.Cookies,
+			AuthExtension: exportableAuthExtension(state),
 		})
 	}
 	return snapshots, nil
@@ -116,14 +117,15 @@ func (c *syncController) GetAccountSnapshot(_ context.Context, accountID string)
 		return syncpkg.AccountSnapshot{}, false, nil
 	}
 	return syncpkg.AccountSnapshot{
-		ID:       st.ID,
-		Email:    st.Label,
-		Note:     st.Note,
-		Locale:   st.Locale,
-		Timezone: st.Timezone,
-		Enabled:  st.Enabled,
-		State:    string(st.State),
-		Cookies:  state.Cookies,
+		ID:            st.ID,
+		Email:         st.Label,
+		Note:          st.Note,
+		Locale:        st.Locale,
+		Timezone:      st.Timezone,
+		Enabled:       st.Enabled,
+		State:         string(st.State),
+		Cookies:       state.Cookies,
+		AuthExtension: exportableAuthExtension(state),
 	}, true, nil
 }
 
@@ -165,6 +167,9 @@ func (c *syncController) ImportRemoteAccount(ctx context.Context, input syncpkg.
 	if err != nil {
 		return err
 	}
+	if ext := syncpkg.SanitizeAuthExtensionForSync(input.AuthExtension); ext != nil {
+		state.SetAuthExtension(*ext)
+	}
 	_, err = c.manager.ImportAccountState(withSkipSyncNotify(ctx), api.AccountStateInput{
 		Label:        input.Email,
 		Note:         input.Note,
@@ -174,6 +179,14 @@ func (c *syncController) ImportRemoteAccount(ctx context.Context, input syncpkg.
 		StorageState: state,
 	})
 	return err
+}
+
+func exportableAuthExtension(state aistudio.StorageState) *aistudio.AuthExtension {
+	ext, exists, err := state.AuthExtension()
+	if err != nil || !exists {
+		return nil
+	}
+	return syncpkg.SanitizeAuthExtensionForSync(&ext)
 }
 
 func (c *syncController) Log(level string, message string, attrs ...any) {

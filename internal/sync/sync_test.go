@@ -487,3 +487,53 @@ func TestRememberMessageIDAfterDecryptAndScannerErr(t *testing.T) {
 		t.Fatal("expected pollOnce to return scanner error on oversized line")
 	}
 }
+
+func TestSyncAuthExtensionSanitizationAndRoundTrip(t *testing.T) {
+	// Hardware-bound (TPM/NCrypt) OAuth material must NOT be exported as portable.
+	boundExt := &aistudio.AuthExtension{
+		Source: aistudio.AuthSource{Browser: "chrome", Email: "bound@example.com"},
+		OAuth: &aistudio.ChromeOAuthMaterial{
+			GaiaID:            "123456",
+			RefreshToken:      "1//bound-refresh-token",
+			WrappedBindingKey: []byte("tpm-secret-blob"),
+		},
+		Bound:       &aistudio.BoundSession{ID: "sess-1", RefreshURL: "https://accounts.google.com/RotateBoundCookies"},
+		DeviceBound: true,
+	}
+	if gz, err := CompressAuthExtensionGzip(boundExt); err != nil || gz != "" {
+		t.Fatalf("expected TPM-bound AuthExtension to be skipped (gz=%q, err=%v)", gz, err)
+	}
+
+	// Unbound OAuth material IS portable and round-trips cleanly.
+	unboundExt := &aistudio.AuthExtension{
+		Source: aistudio.AuthSource{Browser: "chrome", Email: "alice@example.com"},
+		OAuth: &aistudio.ChromeOAuthMaterial{
+			GaiaID:       "654321",
+			RefreshToken: "1//unbound-refresh-token",
+		},
+		DeviceBound: false,
+	}
+	encoded, err := CompressAuthExtensionGzip(unboundExt)
+	if err != nil {
+		t.Fatalf("CompressAuthExtensionGzip: %v", err)
+	}
+	decoded, err := DecompressAuthExtensionGzip(encoded)
+	if err != nil {
+		t.Fatalf("DecompressAuthExtensionGzip: %v", err)
+	}
+	if decoded == nil || decoded.OAuth == nil {
+		t.Fatal("expected decoded AuthExtension with OAuth material")
+	}
+	if decoded.OAuth.RefreshToken != "1//unbound-refresh-token" || decoded.OAuth.GaiaID != "654321" {
+		t.Fatalf("unexpected OAuth fields: %+v", decoded.OAuth)
+	}
+	if len(decoded.OAuth.WrappedBindingKey) != 0 {
+		t.Fatal("expected empty WrappedBindingKey on portable OAuth material")
+	}
+	if decoded.Bound != nil {
+		t.Fatal("expected nil Bound session on portable OAuth material")
+	}
+	if decoded.DeviceBound {
+		t.Fatal("expected DeviceBound to be false when portable RefreshToken is present")
+	}
+}
