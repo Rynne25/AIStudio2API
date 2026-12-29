@@ -58,6 +58,7 @@ type Gateway struct {
 	hosts         *HostsManager
 	dns           *UpstreamDNS
 	upstream      *http.Client
+	pool          *AntigravityPool
 	geminiHandler GeminiHandler
 	tokenSaver    TokenSaverHook
 	quotaProvider QuotaProvider
@@ -97,6 +98,15 @@ func NewGateway(cfg Config, geminiHandler GeminiHandler, tokenSaver TokenSaverHo
 		return nil, err
 	}
 	resolver.SetHideNativeModels(cfg.HideNativeModels)
+	pool, poolErr := NewAntigravityPool(cfg.Dir)
+	if poolErr != nil {
+		slog.Warn("mitm pool initialization failed", "error", poolErr)
+	}
+	if pool != nil && !pool.HasOAuthSecret() {
+		if sec := ResolveDefaultOAuthSecretFrom9Router(); sec != "" {
+			pool.SetOAuthClientSecret(sec)
+		}
+	}
 	dns := NewUpstreamDNS(cfg.UpstreamDNS)
 	upstream := &http.Client{
 		Transport: NewUpstreamRoundTripper(dns, cfg.InsecureUpstream),
@@ -112,9 +122,17 @@ func NewGateway(cfg Config, geminiHandler GeminiHandler, tokenSaver TokenSaverHo
 		hosts:         NewHostsManager(cfg.HostsPath),
 		dns:           dns,
 		upstream:      upstream,
+		pool:          pool,
 		geminiHandler: geminiHandler,
 		tokenSaver:    tokenSaver,
 	}, nil
+}
+
+// Pool returns the native Antigravity upstream account rotation pool.
+func (g *Gateway) Pool() *AntigravityPool {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	return g.pool
 }
 
 // Start binds the TLS listener (HTTP/2 + HTTP/1.1) and optionally manages hosts if HostsAutoManage is true.
@@ -129,6 +147,9 @@ func (g *Gateway) Start(ctx context.Context) error {
 	hosts := g.hosts
 	g.mu.Unlock()
 
+	if g.pool != nil {
+		g.pool.Reopen()
+	}
 	if cfg.HostsAutoManage {
 		if _, err := hosts.Apply(false); err != nil {
 			wrapped := fmt.Errorf("mitm: apply hosts: %w", err)
@@ -211,6 +232,9 @@ func (g *Gateway) Stop(ctx context.Context) error {
 	var shutdownErr error
 	if srv != nil {
 		shutdownErr = srv.Shutdown(ctx)
+	}
+	if g.pool != nil {
+		g.pool.Flush()
 	}
 	if cfg.HostsAutoManage {
 		if err := hosts.Remove(); err != nil && shutdownErr == nil {
@@ -781,7 +805,7 @@ func (g *Gateway) handleFetchAvailableModels(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	resp, err := g.doUpstream(r, r.Host, rawBody, true, false)
+	resp, err := g.doUpstreamCatalogWithPool(r, rawBody)
 	if err != nil {
 		if errors.Is(err, context.Canceled) || r.Context().Err() != nil {
 			return
@@ -1049,7 +1073,7 @@ func (g *Gateway) attemptLocalDirect(
 func (g *Gateway) handlePassthrough(w http.ResponseWriter, r *http.Request, preReadBody []byte, model string) {
 	g.passthroughReqs.Add(1)
 
-	isGeneration := strings.Contains(r.URL.Path, ":generateContent") || strings.Contains(r.URL.Path, ":streamGenerateContent")
+	isGeneration := isGenerationEndpoint(r.URL.Path) || strings.Contains(r.URL.Path, ":countTokens")
 	if preReadBody == nil && !isGeneration && normalizeHost(r.Host) == "www.googleapis.com" {
 		g.handleStreamingPassthrough(w, r)
 		return
@@ -1091,7 +1115,19 @@ func (g *Gateway) handlePassthrough(w http.ResponseWriter, r *http.Request, preR
 		}
 	}
 
-	resp, err := g.doUpstream(r, targetHost, body, false, preserveContentEncoding)
+	var (
+		resp *http.Response
+		err  error
+	)
+	if isGeneration && g.Pool() != nil && g.Pool().Enabled() {
+		resp, err = g.doUpstreamWithPool(r, targetHost, body, model, false, preserveContentEncoding)
+	} else {
+		if _, isMock := g.isMockBypassRequest(r); isMock && isGeneration {
+			g.writeError(w, http.StatusServiceUnavailable, errors.New("mitm pool unavailable: enable 9router Antigravity pool to call native upstream models while mock auth bypass is active"))
+			return
+		}
+		resp, err = g.doUpstream(r, targetHost, body, false, preserveContentEncoding)
+	}
 	if err != nil {
 		if errors.Is(err, context.Canceled) || r.Context().Err() != nil {
 			// Client disconnected or canceled the upstream passthrough request; do not pollute gateway error stats.
@@ -1105,6 +1141,179 @@ func (g *Gateway) handlePassthrough(w http.ResponseWriter, r *http.Request, preR
 	copyResponseHeaders(w.Header(), resp.Header)
 	w.WriteHeader(resp.StatusCode)
 	streamResponse(w, resp.Body)
+}
+
+func shouldRetryPoolStatus(status int) bool {
+	return status == http.StatusTooManyRequests ||
+		status == http.StatusUnauthorized ||
+		status == http.StatusForbidden ||
+		status >= 500
+}
+
+func cloneResponseErrorHeaders(src http.Header) http.Header {
+	if src == nil {
+		return make(http.Header)
+	}
+	hdr := src.Clone()
+	hdr.Del("Content-Length")
+	hdr.Del("Content-Encoding")
+	return hdr
+}
+
+func decodeOrFallbackErrorBody(raw []byte, contentEncoding string, statusCode int) []byte {
+	if len(raw) == 0 {
+		return raw
+	}
+	if strings.TrimSpace(contentEncoding) == "" {
+		return raw
+	}
+	decoded, err := DecodeBody(raw, contentEncoding, 4096)
+	if err == nil {
+		return decoded
+	}
+	return []byte(fmt.Sprintf(`{"error":{"code":%d,"message":"upstream error (truncated compressed response)"}}`, statusCode))
+}
+
+func (g *Gateway) doUpstreamCatalogWithPool(r *http.Request, body []byte) (*http.Response, error) {
+	if pool := g.Pool(); pool != nil && pool.Enabled() {
+		return g.doUpstreamWithPool(r, r.Host, body, "", true, false)
+	}
+	if _, isMock := g.isMockBypassRequest(r); isMock {
+		return nil, errors.New("mitm pool unavailable: enable 9router Antigravity pool to fetch native upstream catalog while mock auth bypass is active")
+	}
+	return g.doUpstream(r, r.Host, body, true, false)
+}
+
+func (g *Gateway) doUpstreamWithPool(orig *http.Request, targetHost string, body []byte, model string, isCatalog bool, preserveContentEncoding bool) (*http.Response, error) {
+	pool := g.Pool()
+	if pool == nil || !pool.Enabled() {
+		if _, isMock := g.isMockBypassRequest(orig); isMock {
+			return nil, errors.New("mitm pool unavailable")
+		}
+		return g.doUpstream(orig, targetHost, body, isCatalog, preserveContentEncoding)
+	}
+	maxRetries := pool.Config().MaxRetries
+	if maxRetries <= 0 {
+		maxRetries = defaultPoolMaxRetries
+	}
+	maxAttempts := maxRetries + 1
+	excluded := make(map[string]bool, maxAttempts)
+	var (
+		lastResp *http.Response
+		lastErr  error
+	)
+
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		if orig.Context().Err() != nil {
+			return nil, orig.Context().Err()
+		}
+		acc, err := pool.Acquire(orig.Context(), model, excluded)
+		if err != nil {
+			if lastResp != nil {
+				return lastResp, nil
+			}
+			if lastErr != nil {
+				return nil, lastErr
+			}
+			// Never leak a local mock bypass token to real Google upstream when the pool is exhausted.
+			if _, isMock := g.isMockBypassRequest(orig); isMock {
+				return nil, fmt.Errorf("mitm pool unavailable: %w", err)
+			}
+			return g.doUpstream(orig, targetHost, body, isCatalog, preserveContentEncoding)
+		}
+		excluded[acc.ID] = true
+		if attempt > 0 {
+			pool.ReportRetry()
+		}
+
+		attemptBody := body
+		if !preserveContentEncoding && len(body) > 0 && acc.ProjectID != "" {
+			attemptBody = RewriteBodyProject(body, acc.ProjectID)
+		}
+
+		resp, err := g.doUpstreamAttempt(orig, targetHost, attemptBody, isCatalog, preserveContentEncoding, acc.AccessToken)
+		if err != nil {
+			if errors.Is(err, context.Canceled) || orig.Context().Err() != nil {
+				return nil, err
+			}
+			lastErr = err
+			pool.ReportFailure(acc.ID, model, http.StatusBadGateway, 0, err.Error())
+			continue
+		}
+
+		// On 401, try one forced refresh for this same account before rotating.
+		if resp.StatusCode == http.StatusUnauthorized {
+			rawErr, _ := readLimitedBody(resp.Body, 4096)
+			rawErr = decodeOrFallbackErrorBody(rawErr, resp.Header.Get("Content-Encoding"), resp.StatusCode)
+			_ = resp.Body.Close()
+			if orig.Context().Err() != nil {
+				return nil, orig.Context().Err()
+			}
+			refreshedTok, refErr := pool.RefreshAccountToken(orig.Context(), acc.ID)
+			if refErr != nil {
+				if errors.Is(refErr, context.Canceled) || orig.Context().Err() != nil {
+					return nil, refErr
+				}
+				pool.ReportFailure(acc.ID, model, http.StatusUnauthorized, 0, string(rawErr))
+				hdr := cloneResponseErrorHeaders(resp.Header)
+				lastResp = &http.Response{
+					StatusCode: http.StatusUnauthorized,
+					Header:     hdr,
+					Body:       io.NopCloser(bytes.NewReader(rawErr)),
+				}
+				if attempt+1 < maxAttempts {
+					continue
+				}
+				return lastResp, nil
+			}
+			if refreshedTok != "" {
+				if orig.Context().Err() != nil {
+					return nil, orig.Context().Err()
+				}
+				resp2, err2 := g.doUpstreamAttempt(orig, targetHost, attemptBody, isCatalog, preserveContentEncoding, refreshedTok)
+				if err2 != nil {
+					if errors.Is(err2, context.Canceled) || orig.Context().Err() != nil {
+						return nil, err2
+					}
+					lastErr = err2
+					pool.ReportFailure(acc.ID, model, http.StatusBadGateway, 0, err2.Error())
+					continue
+				}
+				resp = resp2
+			}
+		}
+
+		if shouldRetryPoolStatus(resp.StatusCode) {
+			rawErr, _ := readLimitedBody(resp.Body, 4096)
+			rawErr = decodeOrFallbackErrorBody(rawErr, resp.Header.Get("Content-Encoding"), resp.StatusCode)
+			retryAfter := ParseRetryAfter(resp.Header, time.Now())
+			pool.ReportFailure(acc.ID, model, resp.StatusCode, retryAfter, string(rawErr))
+			hdr := cloneResponseErrorHeaders(resp.Header)
+			if attempt+1 < maxAttempts {
+				_ = resp.Body.Close()
+				lastResp = &http.Response{
+					StatusCode: resp.StatusCode,
+					Header:     hdr,
+					Body:       io.NopCloser(bytes.NewReader(rawErr)),
+				}
+				continue
+			}
+			_ = resp.Body.Close()
+			return &http.Response{
+				StatusCode: resp.StatusCode,
+				Header:     hdr,
+				Body:       io.NopCloser(bytes.NewReader(rawErr)),
+			}, nil
+		}
+
+		pool.ReportSuccess(acc.ID, model)
+		return resp, nil
+	}
+
+	if lastResp != nil {
+		return lastResp, nil
+	}
+	return nil, lastErr
 }
 
 func (g *Gateway) buildUpstreamURL(r *http.Request, targetHost, override string) (*url.URL, error) {
@@ -1208,6 +1417,10 @@ func (g *Gateway) handleStreamingPassthrough(w http.ResponseWriter, r *http.Requ
 }
 
 func (g *Gateway) doUpstream(orig *http.Request, targetHost string, body []byte, isCatalog bool, preserveContentEncoding bool) (*http.Response, error) {
+	return g.doUpstreamAttempt(orig, targetHost, body, isCatalog, preserveContentEncoding, "")
+}
+
+func (g *Gateway) doUpstreamAttempt(orig *http.Request, targetHost string, body []byte, isCatalog bool, preserveContentEncoding bool, overrideBearer string) (*http.Response, error) {
 	g.mu.RLock()
 	client := g.upstream
 	override := g.upstreamOverride
@@ -1267,6 +1480,9 @@ func (g *Gateway) doUpstream(orig *http.Request, targetHost string, body []byte,
 		req.Header.Del("If-None-Match")
 		req.Header.Del("If-Modified-Since")
 		req.Header.Set("Accept-Encoding", "gzip, br")
+	}
+	if overrideBearer != "" {
+		req.Header.Set("Authorization", "Bearer "+overrideBearer)
 	}
 	if override == "" {
 		req.Host = normalizeHost(targetHost)

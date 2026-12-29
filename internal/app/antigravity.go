@@ -489,3 +489,50 @@ func (c *antigravityController) Stop(ctx context.Context) error {
 	defer c.mu.Unlock()
 	return c.gateway.Stop(ctx)
 }
+
+func (c *antigravityController) PoolStatus(_ context.Context) (mitm.PoolStatus, error) {
+	pool := c.gateway.Pool()
+	if pool == nil {
+		return mitm.PoolStatus{Accounts: []mitm.PoolAccountView{}}, nil
+	}
+	return pool.Status(), nil
+}
+
+func (c *antigravityController) UpdatePoolConfig(_ context.Context, cfg mitm.PoolConfig, resync bool) (mitm.PoolStatus, error) {
+	pool := c.gateway.Pool()
+	if pool == nil {
+		return mitm.PoolStatus{}, fmt.Errorf("mitm pool is not initialized")
+	}
+	return pool.UpdateConfig(cfg, resync)
+}
+
+func (c *antigravityController) SyncPool(_ context.Context) (mitm.PoolStatus, error) {
+	pool := c.gateway.Pool()
+	if pool == nil {
+		return mitm.PoolStatus{}, fmt.Errorf("mitm pool is not initialized")
+	}
+	if err := pool.Sync(); err != nil {
+		return pool.Status(), err
+	}
+	return pool.Status(), nil
+}
+
+func (c *antigravityController) ResetPoolAccount(_ context.Context, id string) (mitm.PoolStatus, error) {
+	pool := c.gateway.Pool()
+	if pool == nil {
+		return mitm.PoolStatus{}, fmt.Errorf("mitm pool is not initialized")
+	}
+	pool.ResetAccount(id)
+	return pool.Status(), nil
+}
+
+func (c *antigravityController) SetPoolAccountDisabled(_ context.Context, id string, disabled bool) (mitm.PoolStatus, error) {
+	pool := c.gateway.Pool()
+	if pool == nil {
+		return mitm.PoolStatus{}, fmt.Errorf("mitm pool is not initialized")
+	}
+	if !pool.SetAccountDisabled(id, disabled) {
+		return pool.Status(), fmt.Errorf("account %q not found", id)
+	}
+	return pool.Status(), nil
+}

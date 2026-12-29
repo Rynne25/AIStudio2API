@@ -8,6 +8,7 @@ import UiIcon from './UiIcon.vue'
 import AntigravityDoctorDialog from './antigravity/AntigravityDoctorDialog.vue'
 import AntigravityEventsCard from './antigravity/AntigravityEventsCard.vue'
 import AntigravityMitmCard from './antigravity/AntigravityMitmCard.vue'
+import AntigravityPoolCard from './antigravity/AntigravityPoolCard.vue'
 import AntigravitySimulatorDialog from './antigravity/AntigravitySimulatorDialog.vue'
 import AntigravityStatsBar from './antigravity/AntigravityStatsBar.vue'
 import AntigravitySystemCard from './antigravity/AntigravitySystemCard.vue'
@@ -177,6 +178,10 @@ onActivated(() => {
               @open-simulator="showSimulatorDialog = true"
             />
           </section>
+
+          <AntigravityPoolCard
+            @notice="(msg, tone) => emit('notice', msg, tone)"
+          />
 
           <AntigravityModelsCard
             ref="modelsCard"

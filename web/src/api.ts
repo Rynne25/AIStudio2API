@@ -17,6 +17,8 @@ import type {
   AntigravityImportSummary,
   AntigravityMITMConfig,
   AntigravityModelsSnapshot,
+  AntigravityPoolConfig,
+  AntigravityPoolStatus,
   AntigravityStatus,
   CamoufoxLocalReport,
   CamoufoxVersionReport,
@@ -435,6 +437,27 @@ export const api = {
     requestJSON<AntigravityStatus>('/api/antigravity/auth-bypass/remove', {
       method: 'POST',
     }),
+  antigravityPoolStatus: () => requestJSON<AntigravityPoolStatus>('/api/antigravity/pool'),
+  updateAntigravityPool: (cfg: AntigravityPoolConfig, resync = false) =>
+    requestJSON<AntigravityPoolStatus>('/api/antigravity/pool', {
+      method: 'PUT',
+      body: jsonBody({ ...cfg, resync }),
+    }),
+  syncAntigravityPool: () =>
+    requestJSON<AntigravityPoolStatus>('/api/antigravity/pool/sync', { method: 'POST' }),
+  resetAntigravityPool: (id = '') =>
+    requestJSON<AntigravityPoolStatus>('/api/antigravity/pool/reset', {
+      method: 'POST',
+      body: jsonBody({ id }),
+    }),
+  setAntigravityPoolAccountDisabled: (id: string, disabled: boolean) =>
+    requestJSON<AntigravityPoolStatus>(
+      `/api/antigravity/pool/accounts/${encodeURIComponent(id)}/disabled`,
+      {
+        method: 'POST',
+        body: jsonBody({ disabled }),
+      },
+    ),
   updateTokenSaverConfig: (cfg: TokenSaverConfig) =>
     requestJSON<TokenSaverConfig>('/api/antigravity/tokensaver', {
       method: 'PUT',

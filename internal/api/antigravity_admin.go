@@ -79,6 +79,7 @@ func (s *server) registerAntigravity(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/antigravity/tokensaver/events", s.handleAntigravityTokenSaverEvents)
 	s.registerAntigravityDiagnostics(mux)
 	s.registerAntigravitySystem(mux)
+	s.registerAntigravityPool(mux)
 }
 
 func (s *server) antigravityAdmin(w http.ResponseWriter) AntigravityAdmin {
