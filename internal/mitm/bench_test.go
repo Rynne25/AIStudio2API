@@ -132,14 +132,14 @@ func BenchmarkGatewayHandleModelEndpoint_LocalLarge(b *testing.B) {
 	resolver.SetData(
 		map[string]string{"gemini-4-argon-extra": "aistudio2api/gemini-4-neon(extra)"},
 		[]CustomModel{{
-			ID:             "9r-gemini-4-neon",
+			ID:             "as-gemini-4-neon",
 			DisplayName:    "Gemini 4 Neon",
 			TargetModel:    "aistudio2api/gemini-4-neon",
 			ThinkingLevels: []string{"low", "medium", "high", "xhigh"},
 			Enabled:        true,
 		}},
 		nil,
-		PlaceholderMap{"MODEL_PLACEHOLDER_M906": "9r-gemini-4-neon-xhigh"},
+		PlaceholderMap{"MODEL_PLACEHOLDER_M906": "as-gemini-4-neon-xhigh"},
 	)
 	gw := &Gateway{
 		cfg:      Config{Dir: ""},
@@ -220,14 +220,14 @@ func BenchmarkModelResolver_Resolve(b *testing.B) {
 			"claude-opus-5-5":          "ag/claude-opus-5-5",
 		},
 		[]CustomModel{{
-			ID:             "9r-gemini-4-neon",
+			ID:             "as-gemini-4-neon",
 			DisplayName:    "Gemini 4 Neon",
 			TargetModel:    "aistudio2api/gemini-4-neon",
 			ThinkingLevels: []string{"low", "medium", "high", "xhigh"},
 			Enabled:        true,
 		}},
 		nil,
-		PlaceholderMap{"MODEL_PLACEHOLDER_M906": "9r-gemini-4-neon-xhigh"},
+		PlaceholderMap{"MODEL_PLACEHOLDER_M906": "as-gemini-4-neon-xhigh"},
 	)
 
 	inputs := []struct {

@@ -15,7 +15,7 @@ const hostsState = computed(() => {
   }
   if (gw.externalHosts) {
     return {
-      label: '9Router bên ngoài',
+      label: 'Hosts bên ngoài',
       tone: 'text-amber-300 border-amber-400/35 bg-amber-500/12',
     }
   }

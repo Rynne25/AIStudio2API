@@ -8,8 +8,6 @@ defineProps<{
   busyAction: string
 }>()
 
-const importOverwrite = defineModel<boolean>('importOverwrite', { required: true })
-
 const emit = defineEmits<{
   startMITM: []
   stopMITM: []
@@ -79,5 +77,5 @@ const emit = defineEmits<{
   </div>
 
   <!-- Secondary/legacy tools kept inside the Advanced section -->
-  <slot name="advanced" :import-overwrite="importOverwrite" />
+  <slot name="advanced" />
 </template>

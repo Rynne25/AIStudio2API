@@ -76,7 +76,7 @@ func TestCertStoreCreateReloadAndLeafSAN(t *testing.T) {
 		t.Fatalf("leaf failed verification against CA: %v", err)
 	}
 
-	// Verify external PKCS#8 CA PEM reload (e.g. openssl/9router generated).
+	// Verify external PKCS#8 CA PEM reload (e.g. openssl generated).
 	extDir := t.TempDir()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -84,7 +84,7 @@ func TestCertStoreCreateReloadAndLeafSAN(t *testing.T) {
 	}
 	tmpl := &x509.Certificate{
 		SerialNumber:          big.NewInt(42),
-		Subject:               pkix.Name{CommonName: "Mock 9Router Root CA"},
+		Subject:               pkix.Name{CommonName: "Mock External Root CA"},
 		NotBefore:             time.Now().Add(-time.Hour),
 		NotAfter:              time.Now().Add(365 * 24 * time.Hour),
 		BasicConstraintsValid: true,
@@ -128,7 +128,7 @@ func TestModelResolver(t *testing.T) {
 		},
 		[]CustomModel{
 			{
-				ID:             "9r-gemini-4-neon",
+				ID:             "as-gemini-4-neon",
 				DisplayName:    "Gemini 4 Neon",
 				TargetModel:    "aistudio2api/gemini-4-neon",
 				ThinkingLevels: []string{"low", "medium", "high", "xhigh"},
@@ -137,7 +137,7 @@ func TestModelResolver(t *testing.T) {
 		},
 		nil,
 		PlaceholderMap{
-			"MODEL_PLACEHOLDER_M906": "9r-gemini-4-neon-xhigh",
+			"MODEL_PLACEHOLDER_M906": "as-gemini-4-neon-xhigh",
 		},
 	)
 
@@ -197,7 +197,7 @@ func TestCatalogMutation(t *testing.T) {
 		nil,
 		[]CustomModel{
 			{
-				ID:             "9r-neon",
+				ID:             "as-neon",
 				DisplayName:    "Gemini 4 Neon",
 				TargetModel:    "aistudio2api/gemini-4-neon",
 				TagTitle:       "AIStudio",
@@ -206,7 +206,7 @@ func TestCatalogMutation(t *testing.T) {
 				Enabled:        true,
 			},
 			{
-				ID:          "9r-disabled",
+				ID:          "as-disabled",
 				DisplayName: "Hidden Custom",
 				TargetModel: "aistudio2api/disabled",
 				Enabled:     false,
@@ -247,17 +247,17 @@ func TestCatalogMutation(t *testing.T) {
 	if _, exists := models["legacy-model-low"]; exists {
 		t.Fatalf("expected hidden legacy-model-low removed")
 	}
-	if _, exists := models["9r-disabled"]; exists {
+	if _, exists := models["as-disabled"]; exists {
 		t.Fatalf("expected disabled custom model omitted")
 	}
-	low := models["9r-neon-low"].(map[string]any)
+	low := models["as-neon-low"].(map[string]any)
 	if low["model"] != "MODEL_PLACEHOLDER_M901" {
 		t.Fatalf("expected placeholder M901 (skipping occupied M900), got %v", low["model"])
 	}
 	if low["displayName"] != "Gemini 4 Neon (Low) [AIStudio]" {
 		t.Fatalf("expected collision suffix, got %v", low["displayName"])
 	}
-	xhigh := models["9r-neon-xhigh"].(map[string]any)
+	xhigh := models["as-neon-xhigh"].(map[string]any)
 	if int(xhigh["thinkingLevel"].(float64)) != 100 || xhigh["model"] != "MODEL_PLACEHOLDER_M902" {
 		t.Fatalf("unexpected xhigh entry: %+v", xhigh)
 	}
@@ -265,12 +265,12 @@ func TestCatalogMutation(t *testing.T) {
 	if _, exists := grouped["legacy-model"]; exists {
 		t.Fatalf("expected hidden grouped model removed")
 	}
-	if _, exists := grouped["9r-neon"]; !exists {
-		t.Fatalf("expected 9r-neon grouped entry")
+	if _, exists := grouped["as-neon"]; !exists {
+		t.Fatalf("expected as-neon grouped entry")
 	}
 	sorts := got["agentModelSorts"].([]any)
 	firstGroup := sorts[0].(map[string]any)["groups"].([]any)[0].(map[string]any)["modelIds"].([]any)
-	if len(firstGroup) != 3 || firstGroup[1] != "9r-neon-low" || firstGroup[2] != "9r-neon-xhigh" {
+	if len(firstGroup) != 3 || firstGroup[1] != "as-neon-low" || firstGroup[2] != "as-neon-xhigh" {
 		t.Fatalf("unexpected agentModelSorts modelIds: %v", firstGroup)
 	}
 
@@ -279,7 +279,7 @@ func TestCatalogMutation(t *testing.T) {
 	if err := LoadJSONFile(filepath.Join(dir, placeholderFileName), &saved); err != nil {
 		t.Fatalf("load persisted placeholder map: %v", err)
 	}
-	if saved["MODEL_PLACEHOLDER_M901"] != "9r-neon-low" || saved["MODEL_PLACEHOLDER_M902"] != "9r-neon-xhigh" {
+	if saved["MODEL_PLACEHOLDER_M901"] != "as-neon-low" || saved["MODEL_PLACEHOLDER_M902"] != "as-neon-xhigh" {
 		t.Fatalf("unexpected persisted placeholder map: %v", saved)
 	}
 }
@@ -320,9 +320,9 @@ func TestHostsManager(t *testing.T) {
 		t.Fatalf("unexpected hosts after remove:\n%s", after)
 	}
 
-	// Coexist with bare 9router entries when takeOver=false.
-	bare9Router := initial + "127.0.0.1 daily-cloudcode-pa.googleapis.com\r\n"
-	if err := os.WriteFile(path, []byte(bare9Router), 0o644); err != nil {
+	// Coexist with bare external entries when takeOver=false.
+	bareExternal := initial + "127.0.0.1 daily-cloudcode-pa.googleapis.com\r\n"
+	if err := os.WriteFile(path, []byte(bareExternal), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	st, err = hm.Apply(false)
@@ -333,8 +333,8 @@ func TestHostsManager(t *testing.T) {
 		t.Fatalf("expected external coexistence without clobbering, got %+v", st)
 	}
 	coexist, _ := os.ReadFile(path)
-	if string(coexist) != bare9Router {
-		t.Fatalf("expected bare 9router hosts untouched, got:\n%s", coexist)
+	if string(coexist) != bareExternal {
+		t.Fatalf("expected bare external hosts untouched, got:\n%s", coexist)
 	}
 
 	// Empty marker block (stripped entries) must NOT count as ManagedActive,
@@ -462,38 +462,6 @@ func TestEnvelopeAndPassthroughRewrite(t *testing.T) {
 	}
 }
 
-func TestImportFrom9Router(t *testing.T) {
-	src := t.TempDir()
-	dst := t.TempDir()
-	if err := os.WriteFile(filepath.Join(src, "aliases.json"), []byte(`{"antigravity":{"a":"b"}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(src, "custom-models.json"), []byte(`{"antigravity":[]}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	srcBefore, _ := os.ReadFile(filepath.Join(src, "aliases.json"))
-
-	sum, err := ImportFrom9Router(src, dst, false)
-	if err != nil {
-		t.Fatalf("ImportFrom9Router: %v", err)
-	}
-	if len(sum.Copied) != 2 || len(sum.Missing) != 5 {
-		t.Fatalf("unexpected summary: %+v", sum)
-	}
-	// Second import without overwrite skips existing files.
-	sum2, err := ImportFrom9Router(src, dst, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(sum2.Skipped) != 2 {
-		t.Fatalf("expected 2 skipped files, got %+v", sum2)
-	}
-	srcAfter, _ := os.ReadFile(filepath.Join(src, "aliases.json"))
-	if !bytes.Equal(srcBefore, srcAfter) {
-		t.Fatalf("source directory file was modified")
-	}
-}
-
 type mockTokenSaver struct {
 	mu      sync.Mutex
 	applied int
@@ -566,7 +534,7 @@ func TestGatewayEndToEndTLS(t *testing.T) {
 		},
 		[]CustomModel{
 			{
-				ID:             "9r-neon",
+				ID:             "as-neon",
 				DisplayName:    "Gemini 4 Neon",
 				TargetModel:    "aistudio2api/gemini-4-neon",
 				ThinkingLevels: []string{"high"},
@@ -605,8 +573,8 @@ func TestGatewayEndToEndTLS(t *testing.T) {
 	}
 	body, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "9r-neon-high") {
-		t.Fatalf("expected injected 9r-neon-high, status=%d body=%s", resp.StatusCode, body)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "as-neon-high") {
+		t.Fatalf("expected injected as-neon-high, status=%d body=%s", resp.StatusCode, body)
 	}
 
 	// 2. Local :generateContent route + TokenSaver usage recording.
@@ -763,7 +731,7 @@ func TestCatalogMutationHideNativeModels(t *testing.T) {
 	custom := CustomModelsStore{
 		"antigravity": {
 			{
-				ID:               "9r-aistudio-flash",
+				ID:               "as-aistudio-flash",
 				DisplayName:      "Gemini 3.8 Flash",
 				TargetModel:      "aistudio2api/gemini-3.8-flash",
 				TagTitle:         "AIStudio",
@@ -815,10 +783,10 @@ func TestCatalogMutationHideNativeModels(t *testing.T) {
 	if _, exists := parsed.Models["claude-opus"]; exists {
 		t.Fatalf("expected native claude model to be hidden, got models=%v", parsed.Models)
 	}
-	if _, exists := parsed.Models["9r-aistudio-flash"]; !exists {
+	if _, exists := parsed.Models["as-aistudio-flash"]; !exists {
 		t.Fatalf("expected custom AIStudio model to remain, got models=%v", parsed.Models)
 	}
-	if parsed.DefaultAgentModelID != "9r-aistudio-flash" {
+	if parsed.DefaultAgentModelID != "as-aistudio-flash" {
 		t.Fatalf("expected defaultAgentModelId fallback to custom model, got %q", parsed.DefaultAgentModelID)
 	}
 }
@@ -1113,7 +1081,7 @@ func TestMutateCatalogWithQuotasUsesLiveFractionAndResetTime(t *testing.T) {
 	}
 	r.SetData(nil, []CustomModel{
 		{
-			ID:             "9r-neon",
+			ID:             "as-neon",
 			DisplayName:    "Gemini 4 Neon",
 			TargetModel:    "aistudio2api/gemini-4-neon",
 			ThinkingLevels: []string{"medium"},
@@ -1138,7 +1106,7 @@ func TestMutateCatalogWithQuotasUsesLiveFractionAndResetTime(t *testing.T) {
 	if err := json.Unmarshal(out, &parsed); err != nil {
 		t.Fatal(err)
 	}
-	q := parsed.Models["9r-neon-medium"].QuotaInfo
+	q := parsed.Models["as-neon-medium"].QuotaInfo
 	if q.RemainingFraction != 0.5 || q.ResetTime != reset {
 		t.Fatalf("expected quota (0.5, %q), got (%v, %q)", reset, q.RemainingFraction, q.ResetTime)
 	}
@@ -1151,7 +1119,7 @@ func TestMutateCatalogOmitsQuotaInfoWhenUnavailable(t *testing.T) {
 	}
 	r.SetData(nil, []CustomModel{
 		{
-			ID:          "9r-neon",
+			ID:          "as-neon",
 			DisplayName: "Gemini 4 Neon",
 			TargetModel: "aistudio2api/gemini-4-neon",
 			Enabled:     true,
@@ -1172,7 +1140,7 @@ func TestMutateCatalogOmitsQuotaInfoWhenUnavailable(t *testing.T) {
 			t.Fatal(err)
 		}
 		models := parsed["models"].(map[string]any)
-		entry := models["9r-neon"].(map[string]any)
+		entry := models["as-neon"].(map[string]any)
 		if _, hasQuota := entry["quotaInfo"]; hasQuota {
 			t.Fatalf("expected quotaInfo omitted when live quota unavailable (%v), got %v", quotas, entry["quotaInfo"])
 		}
@@ -1244,7 +1212,7 @@ func TestMockBypassAuthEndpointsAndRealTokenPassthrough(t *testing.T) {
 	dir := t.TempDir()
 	custom := map[string][]CustomModel{
 		"antigravity": {{
-			ID:          "9r-neon",
+			ID:          "as-neon",
 			DisplayName: "Gemini 4 Neon",
 			TargetModel: "aistudio2api/gemini-4-neon",
 			Enabled:     true,
@@ -1311,7 +1279,7 @@ func TestMockBypassAuthEndpointsAndRealTokenPassthrough(t *testing.T) {
 		{http.MethodPost, "/v1internal:onboardUserBackgroundTasks", `"done":true`},
 		{http.MethodPost, "/v1internal:fetchUserInfo", `"userSettings"`},
 		{http.MethodPost, "/v1internal:getCodeAssistGlobalUserSetting", `"cloudaicompanionProject":"antigravity-local-bypass"`},
-		{http.MethodPost, "/v1internal:fetchAvailableModels", `"9r-neon"`},
+		{http.MethodPost, "/v1internal:fetchAvailableModels", `"as-neon"`},
 		{http.MethodPost, "/v1internal:fetchAdminControls", `"pluginsDisabled":false`},
 		{http.MethodPost, "/v1internal:fetchAdminControls", `"marketplaceDisabled":false`},
 		{http.MethodPost, "/v1internal:fetchAdminControls", `"remoteAgentsEnabled":true`},

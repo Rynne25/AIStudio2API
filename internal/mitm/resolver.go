@@ -122,7 +122,7 @@ func NewModelResolver(dir string) (*ModelResolver, error) {
 	return r, nil
 }
 
-// Reload re-reads all 9router-compatible JSON mapping files from disk atomically.
+// Reload re-reads all JSON mapping files from disk atomically.
 func (r *ModelResolver) Reload() error {
 	if r.dir == "" {
 		return nil
@@ -345,7 +345,7 @@ func applyTieredRewrite(model string, rawThinkingLevel any) string {
 	return model
 }
 
-// NormalizeThinkingValue converts Antigravity/9router thinkingLevel strings or integers into AIStudio2API values.
+// NormalizeThinkingValue converts Antigravity thinkingLevel strings or integers into AIStudio2API values.
 // Returns omitBudget=true when value is -1 or "auto".
 func NormalizeThinkingValue(raw any) (level string, budget *int, omitBudget bool) {
 	switch v := raw.(type) {

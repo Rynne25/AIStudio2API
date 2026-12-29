@@ -103,7 +103,7 @@ func NewGateway(cfg Config, geminiHandler GeminiHandler, tokenSaver TokenSaverHo
 		slog.Warn("mitm pool initialization failed", "error", poolErr)
 	}
 	if pool != nil && !pool.HasOAuthSecret() {
-		if sec := ResolveDefaultOAuthSecretFrom9Router(); sec != "" {
+		if sec := strings.TrimSpace(os.Getenv("ANTIGRAVITY_OAUTH_CLIENT_SECRET")); sec != "" {
 			pool.SetOAuthClientSecret(sec)
 		}
 	}
@@ -339,38 +339,6 @@ func (g *Gateway) ReloadMappings() error {
 	resolver := g.resolver
 	g.mu.RUnlock()
 	return resolver.Reload()
-}
-
-// Import9Router copies CA and config JSON files from Import9RouterDir into Dir without touching the source.
-func (g *Gateway) Import9Router(overwrite bool) (ImportSummary, error) {
-	g.mu.RLock()
-	srcDir := g.cfg.Import9RouterDir
-	dstDir := g.cfg.Dir
-	certs := g.certs
-	resolver := g.resolver
-	g.mu.RUnlock()
-
-	summary, err := ImportFrom9Router(srcDir, dstDir, overwrite)
-	if err != nil {
-		return summary, err
-	}
-	if err := certs.EnsureCACert(); err != nil {
-		return summary, err
-	}
-	if err := resolver.Reload(); err != nil {
-		return summary, err
-	}
-	if fsCfg, ok, fsErr := ReadLegacyFailsafeConfig(dstDir); fsErr == nil && ok {
-		g.mu.Lock()
-		if !g.cfg.FailsafeEnabled && fsCfg.Enabled {
-			g.cfg.FailsafeEnabled = true
-		}
-		if !g.cfg.FailsafeOn429 && fsCfg.FallbackOn429 {
-			g.cfg.FailsafeOn429 = true
-		}
-		g.mu.Unlock()
-	}
-	return summary, nil
 }
 
 // ApplyHosts adds AIStudio2API's marked entries to the hosts file.
@@ -1123,7 +1091,7 @@ func (g *Gateway) handlePassthrough(w http.ResponseWriter, r *http.Request, preR
 		resp, err = g.doUpstreamWithPool(r, targetHost, body, model, false, preserveContentEncoding)
 	} else {
 		if _, isMock := g.isMockBypassRequest(r); isMock && isGeneration {
-			g.writeError(w, http.StatusServiceUnavailable, errors.New("mitm pool unavailable: enable 9router Antigravity pool to call native upstream models while mock auth bypass is active"))
+			g.writeError(w, http.StatusServiceUnavailable, errors.New("mitm pool unavailable: enable standalone Antigravity account pool to call native upstream models while mock auth bypass is active"))
 			return
 		}
 		resp, err = g.doUpstream(r, targetHost, body, false, preserveContentEncoding)
@@ -1179,7 +1147,7 @@ func (g *Gateway) doUpstreamCatalogWithPool(r *http.Request, body []byte) (*http
 		return g.doUpstreamWithPool(r, r.Host, body, "", true, false)
 	}
 	if _, isMock := g.isMockBypassRequest(r); isMock {
-		return nil, errors.New("mitm pool unavailable: enable 9router Antigravity pool to fetch native upstream catalog while mock auth bypass is active")
+		return nil, errors.New("mitm pool unavailable: enable standalone Antigravity account pool to fetch native upstream catalog while mock auth bypass is active")
 	}
 	return g.doUpstream(r, r.Host, body, true, false)
 }

@@ -57,33 +57,6 @@ func TestUnifiedFailsafeIgnoresRuntimeShadowFile(t *testing.T) {
 	}
 }
 
-func TestImport9RouterMigratesLegacyFailsafe(t *testing.T) {
-	src := t.TempDir()
-	dst := t.TempDir()
-	if err := os.WriteFile(filepath.Join(src, "failsafe-config.json"), []byte(`{"enabled":true,"fallbackOn429":true}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	cfg := DefaultConfig()
-	cfg.Dir = dst
-	cfg.Import9RouterDir = src
-	gw, err := NewGateway(cfg, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := gw.Import9Router(true); err != nil {
-		t.Fatalf("Import9Router: %v", err)
-	}
-	gw.mu.RLock()
-	gotEnabled := gw.cfg.FailsafeEnabled
-	got429 := gw.cfg.FailsafeOn429
-	gw.mu.RUnlock()
-	if !gotEnabled || !got429 {
-		t.Fatalf("expected Import9Router to migrate legacy failsafe flags, got enabled=%v on429=%v", gotEnabled, got429)
-	}
-}
-
 func TestHoldOnDisconnectRetriesAndSucceeds(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "aliases.json"), []byte(`{"antigravity":{"gemini-pro":"aistudio2api/gemini-2.5-pro"}}`), 0o644); err != nil {

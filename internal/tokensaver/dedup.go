@@ -285,7 +285,7 @@ func applyDedupRefs(contents []any, refs []toolTextRef, mode string, fileDedupEn
 
 func hasDedupMarker(s string) bool {
 	trimmed := strings.TrimLeft(s, " \t\r\n")
-	return strings.HasPrefix(trimmed, "[9router-") || strings.HasPrefix(trimmed, "[aistudio2api-")
+	return strings.HasPrefix(trimmed, "[aistudio2api-")
 }
 
 type fileWriteEvent struct {

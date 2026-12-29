@@ -14,7 +14,6 @@ const props = defineProps<{
 }>()
 
 const mitmForm = defineModel<AntigravityMITMConfig>('mitmForm', { required: true })
-const importOverwrite = defineModel<boolean>('importOverwrite', { required: true })
 const showAdvanced = ref(false)
 
 const emit = defineEmits<{
@@ -27,7 +26,6 @@ const emit = defineEmits<{
   removeHosts: []
   injectAuthBypassConfirm: []
   removeAuthBypass: []
-  import9Router: []
   saveMITM: []
   openDoctor: []
 }>()
@@ -166,7 +164,7 @@ const gatewayErrorDisplay = computed(() =>
           :aria-expanded="showAdvanced"
           @click="showAdvanced = !showAdvanced"
         >
-          <span>Nâng cao (TLS, IDE version, Auth Bypass, 9Router, đường dẫn)</span>
+          <span>Nâng cao (TLS, IDE version, Auth Bypass, đường dẫn)</span>
           <ChevronDown
             :size="14"
             class="shrink-0 text-gray-400 transition-transform duration-150"
@@ -277,22 +275,6 @@ const gatewayErrorDisplay = computed(() =>
               />
               {{ status.authBypass?.bypassed ? 'Token giả lập: Bật' : 'Token giả lập' }}
             </button>
-
-            <div class="ml-auto flex flex-wrap items-center gap-2">
-              <label class="flex cursor-pointer items-center gap-1.5 text-[11px] text-gray-400">
-                <input v-model="importOverwrite" type="checkbox" class="accent-indigo-400" />
-                Ghi đè
-              </label>
-              <button
-                type="button"
-                class="glass-btn flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-indigo-100 transition disabled:opacity-40"
-                :disabled="busyAction !== ''"
-                @click="emit('import9Router')"
-              >
-                <UiIcon :name="busyAction === 'import' ? 'spinner' : 'download'" :size="13" />
-                Nhập 9Router
-              </button>
-            </div>
           </div>
         </div>
       </div>
@@ -300,7 +282,6 @@ const gatewayErrorDisplay = computed(() =>
 
     <div class="flex flex-col gap-2 border-t border-line pt-3">
       <AntigravityMitmActions
-        v-model:import-overwrite="importOverwrite"
         :status="status"
         :gateway-running="gatewayRunning"
         :busy-action="busyAction"

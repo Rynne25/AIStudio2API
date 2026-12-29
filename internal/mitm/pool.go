@@ -14,7 +14,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -27,39 +27,43 @@ import (
 )
 
 const (
-	poolConfigFileName = "antigravity-pool-config.json"
-	poolStateFileName  = "antigravity-pool-state.json"
+	poolConfigFileName   = "antigravity-pool-config.json"
+	poolAccountsFileName = "antigravity-pool-accounts.json"
+	poolStateFileName    = "antigravity-pool-state.json"
 
-	defaultPoolMaxRetries      = 3
-	defaultPool429Cooldown     = 60 * time.Second
-	defaultPool403Cooldown     = 5 * time.Minute
-	defaultPool5xxCooldown     = 15 * time.Second
-	defaultPool401Cooldown     = 30 * time.Second
-	defaultPoolRefreshSkew     = 2 * time.Minute
-	defaultPoolRefreshTimeout  = 15 * time.Second
-	defaultOAuthTokenURL       = "https://oauth2.googleapis.com/token"
-	defaultAntigravityClientID = "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com"
+	defaultPoolMaxRetries     = 3
+	defaultPool429Cooldown    = 60 * time.Second
+	defaultPool403Cooldown    = 5 * time.Minute
+	defaultPool5xxCooldown    = 15 * time.Second
+	defaultPool401Cooldown    = 30 * time.Second
+	defaultPoolRefreshSkew    = 2 * time.Minute
+	defaultPoolRefreshTimeout = 15 * time.Second
+	defaultOAuthTokenURL      = "https://oauth2.googleapis.com/token"
+	defaultOAuthAuthURL       = "https://accounts.google.com/o/oauth2/v2/auth"
+	defaultOAuthUserInfoURL   = "https://www.googleapis.com/oauth2/v2/userinfo"
+	defaultAntigravityClient  = "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com"
+	maxSQLiteImportRows = 5000
+	maxJSONImportItems  = 5000
+	maxSQLiteFileBytes  = 64 << 20
+	maxSQLiteJSONBytes  = 2 << 20
+	maxSQLiteQueryTime  = 10 * time.Second
+	maxAccountFieldLen  = 256
+	maxTokenFieldLen    = 4096
 
 	// StrategyRoundRobin distributes requests evenly across healthy accounts.
 	StrategyRoundRobin = "round_robin"
-	// StrategyPriority prefers lower 9router priority first, skipping unhealthy accounts.
+	// StrategyPriority prefers lower priority numbers first, skipping unhealthy accounts.
 	StrategyPriority = "priority"
 )
 
-// Default9RouterDBPath returns the default 9router SQLite database path on Windows.
-func Default9RouterDBPath() string {
-	if runtime.GOOS == "windows" {
-		if appData := strings.TrimSpace(os.Getenv("APPDATA")); appData != "" {
-			return filepath.Join(appData, "9router", "db", "data.sqlite")
-		}
-	}
-	return ""
-}
+var (
+	safeSQLIdentRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	safeAccountID  = regexp.MustCompile(`^[A-Za-z0-9._:@-]{1,128}$`)
+)
 
-// PoolConfig controls native Antigravity upstream account rotation backed by 9router's SQLite DB.
+// PoolConfig controls standalone native Antigravity upstream account rotation.
 type PoolConfig struct {
 	Enabled       bool   `json:"enabled"`
-	SourceDBPath  string `json:"sourceDbPath"`
 	Strategy      string `json:"strategy"`
 	MaxRetries    int    `json:"maxRetries"`
 	PersistTokens bool   `json:"persistTokens"`
@@ -69,9 +73,6 @@ type PoolConfig struct {
 
 // WithDefaults fills omitted PoolConfig fields with safe defaults.
 func (c PoolConfig) WithDefaults() PoolConfig {
-	if strings.TrimSpace(c.SourceDBPath) == "" {
-		c.SourceDBPath = Default9RouterDBPath()
-	}
 	switch strings.TrimSpace(c.Strategy) {
 	case StrategyPriority:
 		c.Strategy = StrategyPriority
@@ -85,9 +86,31 @@ func (c PoolConfig) WithDefaults() PoolConfig {
 		c.MaxRetries = 10
 	}
 	if strings.TrimSpace(c.ClientID) == "" {
-		c.ClientID = defaultAntigravityClientID
+		c.ClientID = defaultAntigravityClient
 	}
 	return c
+}
+
+// PoolAccountInput adds or updates one account in AIStudio2API's standalone pool store.
+type PoolAccountInput struct {
+	ID           string `json:"id,omitempty"`
+	Email        string `json:"email"`
+	Name         string `json:"name,omitempty"`
+	Priority     int    `json:"priority,omitempty"`
+	Tier         string `json:"tier,omitempty"`
+	ProjectID    string `json:"projectId,omitempty"`
+	SourceActive *bool  `json:"sourceActive,omitempty"`
+	RefreshToken string `json:"refreshToken"`
+	AccessToken  string `json:"accessToken,omitempty"`
+	ExpiresAt    string `json:"expiresAt,omitempty"`
+}
+
+// PoolImportResult summarizes a one-time JSON or SQLite import into the standalone store.
+type PoolImportResult struct {
+	Added   int `json:"added"`
+	Updated int `json:"updated"`
+	Skipped int `json:"skipped"`
+	Total   int `json:"total"`
 }
 
 // PoolAccountView is the redacted status snapshot for one account in the rotation pool.
@@ -115,19 +138,20 @@ type PoolAccountView struct {
 	ValidationBlock bool              `json:"validationBlock,omitempty"`
 }
 
-// PoolStatus summarizes the Antigravity native rotation pool state for the admin API/UI.
+// PoolStatus summarizes the standalone Antigravity native rotation pool for the admin API/UI.
 type PoolStatus struct {
-	Config          PoolConfig        `json:"config"`
-	TotalAccounts   int               `json:"totalAccounts"`
-	HealthyAccounts int               `json:"healthyAccounts"`
-	CoolingAccounts int               `json:"coolingAccounts"`
-	DisabledCount   int               `json:"disabledCount"`
-	HasOAuthSecret  bool              `json:"hasOAuthSecret"`
-	LastSyncAt      string            `json:"lastSyncAt,omitempty"`
-	LastSyncError   string            `json:"lastSyncError,omitempty"`
-	RotationsTotal  int64             `json:"rotationsTotal"`
-	RetriesTotal    int64             `json:"retriesTotal"`
-	Accounts        []PoolAccountView `json:"accounts"`
+	Config            PoolConfig        `json:"config"`
+	TotalAccounts     int               `json:"totalAccounts"`
+	HealthyAccounts   int               `json:"healthyAccounts"`
+	CoolingAccounts   int               `json:"coolingAccounts"`
+	DisabledCount     int               `json:"disabledCount"`
+	HasOAuthSecret    bool              `json:"hasOAuthSecret"`
+	OAuthLoginPending bool              `json:"oauthLoginPending,omitempty"`
+	LastImportAt      string            `json:"lastImportAt,omitempty"`
+	LastImportError   string            `json:"lastImportError,omitempty"`
+	RotationsTotal    int64             `json:"rotationsTotal"`
+	RetriesTotal      int64             `json:"retriesTotal"`
+	Accounts          []PoolAccountView `json:"accounts"`
 }
 
 // PoolAccount is a live runtime handle to one selected account from the pool.
@@ -150,30 +174,48 @@ type poolEntry struct {
 	accessToken     string
 	expiresAt       time.Time
 	lastUsedAt      time.Time
-	lastError       string
-	lastErrorCode   int
-	lastErrorAt     time.Time
 	disabled        bool
 	disableReason   string
 	validationBlock bool
-	globalCooldown  time.Time
-	modelCooldowns  map[string]time.Time
+	lastError       string
+	lastErrorCode   int
+	lastErrorAt     time.Time
 	successCount    int64
 	failureCount    int64
+	globalCooldown  time.Time
+	modelCooldowns  map[string]time.Time
+}
+
+type persistedPoolStore struct {
+	Accounts []persistedStoredAccount `json:"accounts"`
+}
+
+type persistedStoredAccount struct {
+	ID              string `json:"id"`
+	Email           string `json:"email"`
+	Name            string `json:"name,omitempty"`
+	Priority        int    `json:"priority,omitempty"`
+	Tier            string `json:"tier,omitempty"`
+	ProjectID       string `json:"projectId,omitempty"`
+	SourceActive    bool   `json:"sourceActive"`
+	RefreshTokenEnc string `json:"refreshTokenEnc"`
+	AccessTokenEnc  string `json:"accessTokenEnc,omitempty"`
+	ExpiresAt       string `json:"expiresAt,omitempty"`
 }
 
 type persistedPoolState struct {
-	Accounts map[string]persistedAccountState `json:"accounts,omitempty"`
+	Accounts map[string]persistedAccountState `json:"accounts"`
 }
 
 type persistedAccountState struct {
-	Disabled       bool              `json:"disabled,omitempty"`
-	DisableReason  string            `json:"disableReason,omitempty"`
-	GlobalCooldown string            `json:"globalCooldown,omitempty"`
-	ModelCooldowns map[string]string `json:"modelCooldowns,omitempty"`
+	Disabled        bool              `json:"disabled,omitempty"`
+	DisableReason   string            `json:"disableReason,omitempty"`
+	ValidationBlock bool              `json:"validationBlock,omitempty"`
 	LastError      string            `json:"lastError,omitempty"`
 	LastErrorCode  int               `json:"lastErrorCode,omitempty"`
 	LastErrorAt    string            `json:"lastErrorAt,omitempty"`
+	GlobalCooldown string            `json:"globalCooldown,omitempty"`
+	ModelCooldowns map[string]string `json:"modelCooldowns,omitempty"`
 	AccessTokenEnc string            `json:"accessTokenEnc,omitempty"`
 	ExpiresAt      string            `json:"expiresAt,omitempty"`
 }
@@ -181,7 +223,6 @@ type persistedAccountState struct {
 // persistedPoolConfig stores non-secret fields plus DPAPI-encrypted user-supplied OAuth secret.
 type persistedPoolConfig struct {
 	Enabled         bool   `json:"enabled"`
-	SourceDBPath    string `json:"sourceDbPath"`
 	Strategy        string `json:"strategy"`
 	MaxRetries      int    `json:"maxRetries"`
 	PersistTokens   bool   `json:"persistTokens"`
@@ -189,28 +230,33 @@ type persistedPoolConfig struct {
 	ClientSecretEnc string `json:"clientSecretEnc,omitempty"`
 }
 
-// AntigravityPool manages read-only synced 9router Antigravity OAuth accounts,
+// AntigravityPool manages AIStudio2API's own DPAPI-encrypted Antigravity OAuth accounts,
 // token refreshes, round-robin/priority selection, and per-model cooldown tracking.
 type AntigravityPool struct {
-	mu               sync.Mutex
-	dir              string
-	cfg              PoolConfig
-	userSecret       string // explicitly entered by user (persisted encrypted when DPAPI is available)
-	discoveredSecret string // env / local 9router runtime (in-memory only, never persisted)
-	entries          []*poolEntry
-	pendingState     map[string]persistedAccountState
-	rrIndex          int
-	lastSyncAt       time.Time
-	lastSyncError    string
-	rotations        atomic.Int64
-	retries          atomic.Int64
+	configMu sync.Mutex
+	mu       sync.Mutex
+	dir             string
+	cfg             PoolConfig
+	userSecret      string // explicitly configured by user (encrypted via DPAPI on disk)
+	entries         []*poolEntry
+	pendingState    map[string]persistedAccountState
+	rrIndex         int
+	lastImportAt    time.Time
+	lastImportError string
+	rotations       atomic.Int64
+	retries         atomic.Int64
 
-	oauthClient   *http.Client
-	oauthTokenURL string
-	now           func() time.Time
+	oauthClient      *http.Client
+	oauthTokenURL    string
+	oauthAuthURL     string
+	oauthUserInfoURL string
+	now              func() time.Time
 
 	refreshMu       sync.Mutex
 	refreshInFlight map[string]*refreshCall
+
+	oauthLoginMu sync.Mutex
+	oauthLogin   *pendingOAuthLogin
 
 	persistTimer *time.Timer
 	persistMu    sync.Mutex
@@ -224,29 +270,34 @@ type refreshCall struct {
 	err   error
 }
 
-// NewAntigravityPool loads persisted pool config/state under dir and optionally syncs from SQLite.
+// NewAntigravityPool loads standalone pool config, encrypted accounts, and cooldown state from dir.
 func NewAntigravityPool(dir string) (*AntigravityPool, error) {
 	p := &AntigravityPool{
-		dir:             dir,
-		cfg:             PoolConfig{}.WithDefaults(),
-		oauthClient:     &http.Client{Timeout: defaultPoolRefreshTimeout},
-		oauthTokenURL:   defaultOAuthTokenURL,
-		now:             time.Now,
-		refreshInFlight: make(map[string]*refreshCall),
+		dir:              dir,
+		cfg:              PoolConfig{}.WithDefaults(),
+		oauthClient: &http.Client{
+			Timeout: defaultPoolRefreshTimeout,
+			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
+		oauthTokenURL:    defaultOAuthTokenURL,
+		oauthAuthURL:     defaultOAuthAuthURL,
+		oauthUserInfoURL: defaultOAuthUserInfoURL,
+		now:              time.Now,
+		refreshInFlight:  make(map[string]*refreshCall),
 	}
-	p.loadConfig()
-	p.loadState()
-	if p.cfg.SourceDBPath != "" {
-		if _, err := os.Stat(p.cfg.SourceDBPath); err == nil {
-			_ = p.Sync()
-		}
+	if dir != "" {
+		p.loadConfig()
+		p.loadAccounts()
+		p.loadState()
 	}
 	return p, nil
 }
 
-// Close cancels any pending debounce timer and flushes current pool state to disk.
-// After Close, the pool will not schedule new background writes unless Reopen is called.
+// Close cancels any pending OAuth login and debounce timer, then flushes current pool state to disk.
 func (p *AntigravityPool) Close() {
+	p.CancelOAuthLogin()
 	p.persistMu.Lock()
 	p.closed = true
 	if p.persistTimer != nil {
@@ -279,6 +330,10 @@ func (p *AntigravityPool) configPath() string {
 	return filepath.Join(p.dir, poolConfigFileName)
 }
 
+func (p *AntigravityPool) accountsPath() string {
+	return filepath.Join(p.dir, poolAccountsFileName)
+}
+
 func (p *AntigravityPool) statePath() string {
 	return filepath.Join(p.dir, poolStateFileName)
 }
@@ -290,7 +345,6 @@ func (p *AntigravityPool) loadConfig() {
 	}
 	p.cfg = PoolConfig{
 		Enabled:       raw.Enabled,
-		SourceDBPath:  raw.SourceDBPath,
 		Strategy:      raw.Strategy,
 		MaxRetries:    raw.MaxRetries,
 		PersistTokens: raw.PersistTokens,
@@ -319,7 +373,6 @@ func (p *AntigravityPool) saveConfig() error {
 	p.mu.Lock()
 	out := persistedPoolConfig{
 		Enabled:       p.cfg.Enabled,
-		SourceDBPath:  p.cfg.SourceDBPath,
 		Strategy:      p.cfg.Strategy,
 		MaxRetries:    p.cfg.MaxRetries,
 		PersistTokens: p.cfg.PersistTokens,
@@ -329,7 +382,9 @@ func (p *AntigravityPool) saveConfig() error {
 	p.mu.Unlock()
 
 	if secret != "" {
-		cipher, err := protectPoolBytes([]byte(secret))
+		secBytes := []byte(secret)
+		cipher, err := protectPoolBytes(secBytes)
+		clear(secBytes)
 		if err != nil {
 			return fmt.Errorf("mitm pool: encrypt OAuth client secret: %w", err)
 		}
@@ -344,17 +399,160 @@ func (p *AntigravityPool) saveConfig() error {
 	return writeFileAtomic(p.configPath(), append(data, '\n'), 0o600)
 }
 
+func (p *AntigravityPool) loadAccounts() {
+	var store persistedPoolStore
+	if err := LoadJSONFile(p.accountsPath(), &store); err != nil || len(store.Accounts) == 0 {
+		return
+	}
+	persistTokens := p.cfg.PersistTokens
+	now := p.now()
+	entries := make([]*poolEntry, 0, len(store.Accounts))
+	for _, rec := range store.Accounts {
+		if strings.TrimSpace(rec.RefreshTokenEnc) == "" {
+			continue
+		}
+		cipher, err := base64.StdEncoding.DecodeString(rec.RefreshTokenEnc)
+		if err != nil {
+			slog.Warn("mitm pool: invalid refreshTokenEnc", "account", rec.ID, "error", err)
+			continue
+		}
+		plain, err := unprotectPoolBytes(cipher)
+		if err != nil {
+			slog.Warn("mitm pool: decrypt refreshToken failed", "account", rec.ID, "error", err)
+			continue
+		}
+		rt := strings.TrimSpace(string(plain))
+		clear(plain)
+		if rt == "" {
+			continue
+		}
+		e := &poolEntry{
+			id:           rec.ID,
+			email:        rec.Email,
+			name:         rec.Name,
+			priority:     rec.Priority,
+			tier:         rec.Tier,
+			projectID:    rec.ProjectID,
+			sourceActive: rec.SourceActive,
+			refreshToken: rt,
+		}
+		if persistTokens && rec.AccessTokenEnc != "" {
+			if atCipher, err := base64.StdEncoding.DecodeString(rec.AccessTokenEnc); err == nil {
+				if atPlain, err := unprotectPoolBytes(atCipher); err == nil {
+					if exp, err := time.Parse(time.RFC3339, rec.ExpiresAt); err == nil && exp.After(now) {
+						e.accessToken = strings.TrimSpace(string(atPlain))
+						e.expiresAt = exp
+					}
+					clear(atPlain)
+				}
+			}
+		}
+		entries = append(entries, e)
+	}
+	p.entries = entries
+}
+
+func (p *AntigravityPool) saveAccounts() error {
+	if p.dir == "" {
+		return nil
+	}
+	p.persistMu.Lock()
+	defer p.persistMu.Unlock()
+
+	type accountSnapshot struct {
+		id           string
+		email        string
+		name         string
+		priority     int
+		tier         string
+		projectID    string
+		sourceActive bool
+		refreshToken string
+		accessToken  string
+		expiresAt    time.Time
+	}
+
+	p.mu.Lock()
+	persistTokens := p.cfg.PersistTokens
+	now := p.now()
+	snaps := make([]accountSnapshot, 0, len(p.entries))
+	for _, e := range p.entries {
+		if strings.TrimSpace(e.refreshToken) == "" {
+			continue
+		}
+		snaps = append(snaps, accountSnapshot{
+			id:           e.id,
+			email:        e.email,
+			name:         e.name,
+			priority:     e.priority,
+			tier:         e.tier,
+			projectID:    e.projectID,
+			sourceActive: e.sourceActive,
+			refreshToken: e.refreshToken,
+			accessToken:  e.accessToken,
+			expiresAt:    e.expiresAt,
+		})
+	}
+	p.mu.Unlock()
+
+	out := persistedPoolStore{Accounts: make([]persistedStoredAccount, 0, len(snaps))}
+	for _, s := range snaps {
+		rtBytes := []byte(s.refreshToken)
+		rtCipher, err := protectPoolBytes(rtBytes)
+		clear(rtBytes)
+		if err != nil {
+			return fmt.Errorf("mitm pool: encrypt refresh token for %s: %w", s.email, err)
+		}
+		rec := persistedStoredAccount{
+			ID:              s.id,
+			Email:           s.email,
+			Name:            s.name,
+			Priority:        s.priority,
+			Tier:            s.tier,
+			ProjectID:       s.projectID,
+			SourceActive:    s.sourceActive,
+			RefreshTokenEnc: base64.StdEncoding.EncodeToString(rtCipher),
+		}
+		if persistTokens && s.accessToken != "" && s.expiresAt.After(now) {
+			atBytes := []byte(s.accessToken)
+			atCipher, atErr := protectPoolBytes(atBytes)
+			clear(atBytes)
+			if atErr == nil && len(atCipher) > 0 {
+				rec.AccessTokenEnc = base64.StdEncoding.EncodeToString(atCipher)
+				rec.ExpiresAt = s.expiresAt.UTC().Format(time.RFC3339)
+			}
+		}
+		out.Accounts = append(out.Accounts, rec)
+	}
+
+	data, err := json.MarshalIndent(out, "", "  ")
+	if err != nil {
+		return fmt.Errorf("mitm pool: marshal accounts: %w", err)
+	}
+	return writeFileAtomic(p.accountsPath(), append(data, '\n'), 0o600)
+}
+
 func (p *AntigravityPool) loadState() {
 	var st persistedPoolState
 	if err := LoadJSONFile(p.statePath(), &st); err != nil || len(st.Accounts) == 0 {
 		return
 	}
+	now := p.now()
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.pendingState == nil {
-		p.pendingState = make(map[string]persistedAccountState, len(st.Accounts))
+	persistTokens := p.cfg.PersistTokens
+	byID := make(map[string]*poolEntry, len(p.entries))
+	for _, e := range p.entries {
+		byID[e.id] = e
 	}
 	for id, saved := range st.Accounts {
+		if e, ok := byID[id]; ok {
+			p.applySavedStateLocked(e, saved, now, persistTokens)
+			continue
+		}
+		if p.pendingState == nil {
+			p.pendingState = make(map[string]persistedAccountState)
+		}
 		p.pendingState[id] = saved
 	}
 }
@@ -362,43 +560,47 @@ func (p *AntigravityPool) loadState() {
 func (p *AntigravityPool) applySavedStateLocked(e *poolEntry, saved persistedAccountState, now time.Time, persistTokens bool) {
 	e.disabled = saved.Disabled
 	e.disableReason = saved.DisableReason
+	e.validationBlock = saved.ValidationBlock
 	e.lastError = saved.LastError
 	e.lastErrorCode = saved.LastErrorCode
-	if t, err := time.Parse(time.RFC3339, saved.LastErrorAt); err == nil {
-		e.lastErrorAt = t
-	}
-	if t, err := time.Parse(time.RFC3339, saved.GlobalCooldown); err == nil && t.After(now) {
-		e.globalCooldown = t
-	}
-	if len(saved.ModelCooldowns) > 0 {
-		if e.modelCooldowns == nil {
-			e.modelCooldowns = make(map[string]time.Time)
+	if saved.LastErrorAt != "" {
+		if t, err := time.Parse(time.RFC3339, saved.LastErrorAt); err == nil {
+			e.lastErrorAt = t
 		}
-		for m, ts := range saved.ModelCooldowns {
-			if t, err := time.Parse(time.RFC3339, ts); err == nil && t.After(now) {
-				e.modelCooldowns[m] = t
+	}
+	if saved.GlobalCooldown != "" {
+		if t, err := time.Parse(time.RFC3339, saved.GlobalCooldown); err == nil && t.After(now) {
+			e.globalCooldown = t
+		}
+	}
+	for m, rawUntil := range saved.ModelCooldowns {
+		if t, err := time.Parse(time.RFC3339, rawUntil); err == nil && t.After(now) {
+			if e.modelCooldowns == nil {
+				e.modelCooldowns = make(map[string]time.Time)
 			}
+			e.modelCooldowns[m] = t
 		}
 	}
-	if persistTokens && saved.AccessTokenEnc != "" {
-		cipher, err := base64.StdEncoding.DecodeString(saved.AccessTokenEnc)
-		if err != nil {
-			slog.Warn("mitm pool: invalid base64 accessTokenEnc", "account", e.id, "error", err)
-			return
-		}
-		plain, decErr := unprotectPoolBytes(cipher)
-		if decErr != nil {
-			slog.Warn("mitm pool: decrypt accessTokenEnc failed", "account", e.id, "error", decErr)
-			return
-		}
-		if len(plain) > 0 {
-			if exp, expErr := time.Parse(time.RFC3339, saved.ExpiresAt); expErr == nil && exp.After(e.expiresAt) {
-				e.accessToken = string(plain)
-				e.expiresAt = exp
-			}
-			clear(plain)
-		}
+	if !persistTokens || saved.AccessTokenEnc == "" || saved.ExpiresAt == "" {
+		return
 	}
+	exp, err := time.Parse(time.RFC3339, saved.ExpiresAt)
+	if err != nil || !exp.After(now) {
+		return
+	}
+	cipher, err := base64.StdEncoding.DecodeString(saved.AccessTokenEnc)
+	if err != nil {
+		return
+	}
+	plain, err := unprotectPoolBytes(cipher)
+	if err != nil {
+		return
+	}
+	if e.accessToken == "" || exp.After(e.expiresAt) {
+		e.accessToken = strings.TrimSpace(string(plain))
+		e.expiresAt = exp
+	}
+	clear(plain)
 }
 
 func (p *AntigravityPool) schedulePersist() {
@@ -427,7 +629,6 @@ func (p *AntigravityPool) persistNow() error {
 	if p.dir == "" {
 		return nil
 	}
-	// Serialize state writes so an older snapshot can never overwrite a newer one.
 	p.persistMu.Lock()
 	defer p.persistMu.Unlock()
 
@@ -442,6 +643,7 @@ func (p *AntigravityPool) persistNow() error {
 		var saved persistedAccountState
 		saved.Disabled = e.disabled
 		saved.DisableReason = e.disableReason
+		saved.ValidationBlock = e.validationBlock
 		saved.LastError = e.lastError
 		saved.LastErrorCode = e.lastErrorCode
 		if !e.lastErrorAt.IsZero() {
@@ -459,7 +661,9 @@ func (p *AntigravityPool) persistNow() error {
 			}
 		}
 		if persistTokens && e.accessToken != "" && e.expiresAt.After(now) {
-			cipher, err := protectPoolBytes([]byte(e.accessToken))
+			atBytes := []byte(e.accessToken)
+			cipher, err := protectPoolBytes(atBytes)
+			clear(atBytes)
 			if err != nil {
 				slog.Warn("mitm pool: DPAPI encrypt accessToken failed", "account", e.id, "error", err)
 			} else if len(cipher) > 0 {
@@ -467,7 +671,7 @@ func (p *AntigravityPool) persistNow() error {
 				saved.ExpiresAt = e.expiresAt.UTC().Format(time.RFC3339)
 			}
 		}
-		if saved.Disabled || saved.GlobalCooldown != "" || len(saved.ModelCooldowns) > 0 || saved.LastError != "" || saved.AccessTokenEnc != "" {
+		if saved.Disabled || saved.ValidationBlock || saved.GlobalCooldown != "" || len(saved.ModelCooldowns) > 0 || saved.LastError != "" || saved.AccessTokenEnc != "" {
 			st.Accounts[e.id] = saved
 		} else {
 			delete(st.Accounts, e.id)
@@ -490,29 +694,43 @@ func (p *AntigravityPool) Config() PoolConfig {
 	return cfg
 }
 
-// Enabled reports whether rotation is enabled and at least one account is loaded.
+// Enabled reports whether standalone native account rotation is turned on.
 func (p *AntigravityPool) Enabled() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.cfg.Enabled && len(p.entries) > 0
+	return p.cfg.Enabled
 }
 
-// UpdateConfig validates and persists new pool settings.
-// In-memory state is only committed after saveConfig succeeds.
-func (p *AntigravityPool) UpdateConfig(next PoolConfig, resync bool) (PoolStatus, error) {
+// HasOAuthSecret reports whether an OAuth client secret is currently available.
+func (p *AntigravityPool) HasOAuthSecret() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.resolveClientSecretLocked() != ""
+}
+
+// SetOAuthClientSecret stores an explicit OAuth client secret in memory only (not written to disk).
+func (p *AntigravityPool) SetOAuthClientSecret(secret string) {
+	p.mu.Lock()
+	p.userSecret = strings.TrimSpace(secret)
+	p.mu.Unlock()
+}
+
+// UpdateConfig validates and persists updated pool settings.
+func (p *AntigravityPool) UpdateConfig(next PoolConfig) (PoolStatus, error) {
+	nextSecret := strings.TrimSpace(next.ClientSecret)
+	next.ClientSecret = ""
 	next = next.WithDefaults()
-	if err := validateSQLiteSourcePath(next.SourceDBPath); err != nil {
-		return PoolStatus{}, err
-	}
+
+	p.configMu.Lock()
+	defer p.configMu.Unlock()
+
 	p.mu.Lock()
 	prevCfg := p.cfg
 	prevSecret := p.userSecret
-	prevPath := p.cfg.SourceDBPath
-	if secret := strings.TrimSpace(next.ClientSecret); secret != "" {
-		p.userSecret = secret
-	}
-	next.ClientSecret = ""
 	p.cfg = next
+	if nextSecret != "" {
+		p.userSecret = nextSecret
+	}
 	p.mu.Unlock()
 
 	if err := p.saveConfig(); err != nil {
@@ -520,41 +738,25 @@ func (p *AntigravityPool) UpdateConfig(next PoolConfig, resync bool) (PoolStatus
 		p.cfg = prevCfg
 		p.userSecret = prevSecret
 		p.mu.Unlock()
-		return PoolStatus{}, err
+		return p.Status(), err
 	}
-	var syncErr error
-	if resync || (next.SourceDBPath != "" && next.SourceDBPath != prevPath) {
-		syncErr = p.Sync()
-	}
-	_ = p.persistNow()
-	if resync && syncErr != nil {
-		return p.Status(), syncErr
+	if prevCfg.PersistTokens && !next.PersistTokens {
+		if err := p.saveAccounts(); err != nil {
+			return p.Status(), fmt.Errorf("mitm pool: scrub cached tokens from accounts store: %w", err)
+		}
+		if err := p.persistNow(); err != nil {
+			return p.Status(), fmt.Errorf("mitm pool: scrub cached tokens from state store: %w", err)
+		}
 	}
 	return p.Status(), nil
 }
 
-func validateSQLiteSourcePath(dbPath string) error {
-	trimmed := strings.TrimSpace(dbPath)
-	if trimmed == "" {
-		return nil
-	}
-	if strings.HasPrefix(trimmed, `\\`) || strings.HasPrefix(trimmed, "//") {
-		return errors.New("mitm pool: UNC/network SQLite paths are not allowed")
-	}
-	ext := strings.ToLower(filepath.Ext(trimmed))
-	if ext != ".sqlite" && ext != ".sqlite3" && ext != ".db" {
-		return fmt.Errorf("mitm pool: SQLite path must end with .sqlite, .sqlite3, or .db (got %q)", ext)
-	}
-	if info, err := os.Lstat(trimmed); err == nil {
-		if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
-			return errors.New("mitm pool: SQLite path must be a regular local file")
-		}
-	}
-	return nil
-}
-
 // Status returns a redacted snapshot of the pool for admin API/UI responses.
 func (p *AntigravityPool) Status() PoolStatus {
+	p.oauthLoginMu.Lock()
+	loginPending := p.oauthLogin != nil
+	p.oauthLoginMu.Unlock()
+
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	now := p.now()
@@ -563,16 +765,17 @@ func (p *AntigravityPool) Status() PoolStatus {
 	cfg.ClientSecret = ""
 
 	st := PoolStatus{
-		Config:         cfg,
-		TotalAccounts:  len(p.entries),
-		HasOAuthSecret: hasSecret,
-		RotationsTotal: p.rotations.Load(),
-		RetriesTotal:   p.retries.Load(),
-		LastSyncError:  p.lastSyncError,
-		Accounts:       make([]PoolAccountView, 0, len(p.entries)),
+		Config:            cfg,
+		TotalAccounts:     len(p.entries),
+		HasOAuthSecret:    hasSecret,
+		OAuthLoginPending: loginPending,
+		RotationsTotal:    p.rotations.Load(),
+		RetriesTotal:      p.retries.Load(),
+		LastImportError:   p.lastImportError,
+		Accounts:          make([]PoolAccountView, 0, len(p.entries)),
 	}
-	if !p.lastSyncAt.IsZero() {
-		st.LastSyncAt = p.lastSyncAt.UTC().Format(time.RFC3339)
+	if !p.lastImportAt.IsZero() {
+		st.LastImportAt = p.lastImportAt.UTC().Format(time.RFC3339)
 	}
 	for _, e := range p.entries {
 		v := PoolAccountView{
@@ -629,241 +832,673 @@ func (p *AntigravityPool) Status() PoolStatus {
 	return st
 }
 
-// resolveClientSecretLocked checks user-supplied secret, environment, and in-memory discovered secret.
+// resolveClientSecretLocked checks user-supplied secret and environment variable.
 func (p *AntigravityPool) resolveClientSecretLocked() string {
 	if s := strings.TrimSpace(p.userSecret); s != "" {
 		return s
 	}
-	if s := strings.TrimSpace(os.Getenv("ANTIGRAVITY_OAUTH_CLIENT_SECRET")); s != "" {
+	return strings.TrimSpace(os.Getenv("ANTIGRAVITY_OAUTH_CLIENT_SECRET"))
+}
+
+// AddOrUpdateAccount inserts or updates a single account in AIStudio2API's standalone encrypted store.
+func (p *AntigravityPool) AddOrUpdateAccount(in PoolAccountInput) (PoolStatus, error) {
+	if _, err := p.upsertInputs([]PoolAccountInput{in}); err != nil {
+		return p.Status(), err
+	}
+	return p.Status(), nil
+}
+
+// ImportAccountsJSON parses a JSON array or {"accounts":[...]} object and imports into the standalone store.
+func (p *AntigravityPool) ImportAccountsJSON(raw []byte) (PoolImportResult, error) {
+	inputs, err := parseAccountInputsJSON(raw)
+	if err != nil {
+		p.setImportError(err)
+		return PoolImportResult{}, err
+	}
+	if len(inputs) == 0 {
+		err := errors.New("mitm pool: no accounts found in JSON")
+		p.setImportError(err)
+		return PoolImportResult{}, err
+	}
+	return p.upsertInputs(inputs)
+}
+
+// ImportAccountsFromSQLite performs a one-time read-only import from a user-selected local SQLite file
+// into AIStudio2API's own DPAPI-encrypted store. No ongoing link to the SQLite file is kept.
+func (p *AntigravityPool) ImportAccountsFromSQLite(dbPath string) (PoolImportResult, error) {
+	dbPath = strings.TrimSpace(dbPath)
+	if dbPath == "" {
+		err := errors.New("mitm pool: SQLite file path is required")
+		p.setImportError(err)
+		return PoolImportResult{}, err
+	}
+	resolvedPath, err := validateSQLiteSourcePath(dbPath)
+	if err != nil {
+		p.setImportError(err)
+		return PoolImportResult{}, err
+	}
+
+	dsn := buildSQLiteReadOnlyURI(resolvedPath)
+	db, err := sql.Open("sqlite3", dsn)
+	if err != nil {
+		err = errors.New("mitm pool: failed to open SQLite file")
+		p.setImportError(err)
+		return PoolImportResult{}, err
+	}
+	defer db.Close()
+
+	qctx, cancel := context.WithTimeout(context.Background(), maxSQLiteQueryTime)
+	defer cancel()
+
+	inputs, skipped, err := readAccountsFromGenericSQLite(qctx, db)
+	if err != nil {
+		p.setImportError(err)
+		return PoolImportResult{}, err
+	}
+	if len(inputs) == 0 {
+		err := errors.New("mitm pool: no Antigravity accounts with refreshToken found in SQLite file")
+		p.setImportError(err)
+		return PoolImportResult{}, err
+	}
+	res, err := p.upsertInputs(inputs)
+	res.Skipped += skipped
+	return res, err
+}
+
+func readAccountsFromGenericSQLite(ctx context.Context, db *sql.DB) ([]PoolAccountInput, int, error) {
+	tables, err := listSQLiteTables(ctx, db)
+	if err != nil {
+		return nil, 0, fmt.Errorf("mitm pool: list sqlite tables: %w", err)
+	}
+	for _, tbl := range tables {
+		if !safeSQLIdentRe.MatchString(tbl) {
+			continue
+		}
+		cols, err := listSQLiteColumns(ctx, db, tbl)
+		if err != nil {
+			continue
+		}
+		colSet := make(map[string]bool, len(cols))
+		for _, c := range cols {
+			colSet[strings.ToLower(c)] = c != ""
+		}
+		// Layout A: table with JSON "data" column and optional "provider" filter.
+		if colSet["data"] && (colSet["email"] || colSet["id"]) {
+			inputs, skipped, ok, qErr := queryJSONDataTable(ctx, db, tbl, colSet)
+			if qErr != nil {
+				return nil, 0, qErr
+			}
+			if ok {
+				return inputs, skipped, nil
+			}
+		}
+		// Layout B: flat accounts table with refresh_token / refreshToken column.
+		if colSet["refreshtoken"] || colSet["refresh_token"] {
+			inputs, skipped, ok, qErr := queryFlatAccountsTable(ctx, db, tbl, cols)
+			if qErr != nil {
+				return nil, 0, qErr
+			}
+			if ok {
+				return inputs, skipped, nil
+			}
+		}
+	}
+	return nil, 0, errors.New("mitm pool: SQLite file does not contain a supported accounts table")
+}
+
+func listSQLiteTables(ctx context.Context, db *sql.DB) ([]string, error) {
+	rows, err := db.QueryContext(ctx, `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name ASC LIMIT 200`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err == nil && name != "" {
+			out = append(out, name)
+		}
+	}
+	return out, rows.Err()
+}
+
+func listSQLiteColumns(ctx context.Context, db *sql.DB, table string) ([]string, error) {
+	if !safeSQLIdentRe.MatchString(table) {
+		return nil, errors.New("invalid SQLite table identifier")
+	}
+	rows, err := db.QueryContext(ctx, `PRAGMA table_info("`+table+`")`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var cols []string
+	for rows.Next() {
+		var cid int
+		var name, ctype string
+		var notnull, pk int
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err == nil {
+			cols = append(cols, name)
+		}
+	}
+	return cols, rows.Err()
+}
+
+func queryJSONDataTable(ctx context.Context, db *sql.DB, table string, colSet map[string]bool) ([]PoolAccountInput, int, bool, error) {
+	if !safeSQLIdentRe.MatchString(table) {
+		return nil, 0, false, errors.New("invalid SQLite table identifier")
+	}
+	idExpr := `''`
+	if colSet["id"] {
+		idExpr = `COALESCE("id", '')`
+	}
+	nameExpr := `''`
+	if colSet["name"] {
+		nameExpr = `COALESCE("name", '')`
+	}
+	emailExpr := `''`
+	if colSet["email"] {
+		emailExpr = `COALESCE("email", '')`
+	}
+	prioExpr := `0`
+	if colSet["priority"] {
+		prioExpr = `COALESCE("priority", 0)`
+	}
+	activeExpr := `1`
+	if colSet["isactive"] {
+		activeExpr = `COALESCE("isActive", 0)`
+	}
+	whereClause := ""
+	if colSet["provider"] {
+		whereClause = ` WHERE lower(COALESCE("provider", '')) = 'antigravity'`
+	}
+	q := fmt.Sprintf(`SELECT %s, %s, %s, %s, %s, COALESCE("data", '{}') FROM "%s"%s LIMIT %d`,
+		idExpr, nameExpr, emailExpr, prioExpr, activeExpr, table, whereClause, maxSQLiteImportRows)
+	rows, err := db.QueryContext(ctx, q)
+	if err != nil {
+		return nil, 0, false, fmt.Errorf("mitm pool: query %s: %w", table, err)
+	}
+	defer rows.Close()
+
+	var (
+		out     []PoolAccountInput
+		skipped int
+		sawAny  bool
+	)
+	for rows.Next() {
+		sawAny = true
+		var id, name, email, rawData string
+		var priority, activeInt int
+		if err := rows.Scan(&id, &name, &email, &priority, &activeInt, &rawData); err != nil {
+			skipped++
+			continue
+		}
+		if len(rawData) > maxSQLiteJSONBytes {
+			skipped++
+			continue
+		}
+		var data map[string]any
+		if err := json.Unmarshal([]byte(rawData), &data); err != nil {
+			skipped++
+			continue
+		}
+		rt := firstStringField(data, "refreshToken", "refresh_token")
+		if rt == "" {
+			skipped++
+			continue
+		}
+		active := activeInt != 0
+		in := PoolAccountInput{
+			ID:           id,
+			Name:         name,
+			Email:        email,
+			Priority:     priority,
+			SourceActive: &active,
+			RefreshToken: rt,
+			AccessToken:  firstStringField(data, "accessToken", "access_token"),
+			ProjectID:    firstStringField(data, "projectId", "project_id"),
+			ExpiresAt:    firstStringField(data, "expiresAt", "expires_at"),
+			Tier:         extractNestedTier(data),
+		}
+		out = append(out, in)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, skipped, false, err
+	}
+	return out, skipped, sawAny || len(out) > 0 || colSet["provider"], nil
+}
+
+func queryFlatAccountsTable(ctx context.Context, db *sql.DB, table string, cols []string) ([]PoolAccountInput, int, bool, error) {
+	if !safeSQLIdentRe.MatchString(table) {
+		return nil, 0, false, errors.New("invalid SQLite table identifier")
+	}
+	colMap := make(map[string]string, len(cols))
+	for _, c := range cols {
+		colMap[strings.ToLower(c)] = c
+	}
+	pickCol := func(names ...string) string {
+		for _, n := range names {
+			if actual, ok := colMap[strings.ToLower(n)]; ok && safeSQLIdentRe.MatchString(actual) {
+				return `COALESCE("` + actual + `", '')`
+			}
+		}
+		return `''`
+	}
+	pickInt := func(names ...string) string {
+		for _, n := range names {
+			if actual, ok := colMap[strings.ToLower(n)]; ok && safeSQLIdentRe.MatchString(actual) {
+				return `COALESCE("` + actual + `", 0)`
+			}
+		}
+		return `0`
+	}
+	q := fmt.Sprintf(`SELECT %s, %s, %s, %s, %s, %s, %s, %s, %s, %s FROM "%s" LIMIT %d`,
+		pickCol("id"),
+		pickCol("name"),
+		pickCol("email"),
+		pickInt("priority"),
+		pickInt("isActive", "is_active", "active"),
+		pickCol("refreshToken", "refresh_token"),
+		pickCol("accessToken", "access_token"),
+		pickCol("projectId", "project_id"),
+		pickCol("tier"),
+		pickCol("expiresAt", "expires_at"),
+		table,
+		maxSQLiteImportRows,
+	)
+	rows, err := db.QueryContext(ctx, q)
+	if err != nil {
+		return nil, 0, false, fmt.Errorf("mitm pool: query %s: %w", table, err)
+	}
+	defer rows.Close()
+
+	var (
+		out     []PoolAccountInput
+		skipped int
+	)
+	for rows.Next() {
+		var id, name, email, rt, at, proj, tier, exp string
+		var prio, activeInt int
+		if err := rows.Scan(&id, &name, &email, &prio, &activeInt, &rt, &at, &proj, &tier, &exp); err != nil {
+			skipped++
+			continue
+		}
+		if strings.TrimSpace(rt) == "" {
+			skipped++
+			continue
+		}
+		active := activeInt != 0
+		out = append(out, PoolAccountInput{
+			ID:           id,
+			Name:         name,
+			Email:        email,
+			Priority:     prio,
+			SourceActive: &active,
+			RefreshToken: rt,
+			AccessToken:  at,
+			ProjectID:    proj,
+			Tier:         tier,
+			ExpiresAt:    exp,
+		})
+	}
+	return out, skipped, len(out) > 0, rows.Err()
+}
+
+func parseAccountInputsJSON(raw []byte) ([]PoolAccountInput, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return nil, errors.New("mitm pool: empty JSON payload")
+	}
+	var items []map[string]any
+	if trimmed[0] == '[' {
+		if err := json.Unmarshal(trimmed, &items); err != nil {
+			return nil, fmt.Errorf("mitm pool: invalid JSON array: %w", err)
+		}
+	} else {
+		var obj map[string]any
+		if err := json.Unmarshal(trimmed, &obj); err != nil {
+			return nil, fmt.Errorf("mitm pool: invalid JSON object: %w", err)
+		}
+		if arr, ok := obj["accounts"].([]any); ok {
+			for _, v := range arr {
+				if m, ok := v.(map[string]any); ok {
+					items = append(items, m)
+				}
+			}
+		} else {
+			items = append(items, obj)
+		}
+	}
+
+	if len(items) > maxJSONImportItems {
+		return nil, fmt.Errorf("mitm pool: too many accounts in JSON (max %d)", maxJSONImportItems)
+	}
+	out := make([]PoolAccountInput, 0, len(items))
+	for _, m := range items {
+		rt := trimMax(firstStringField(m, "refreshToken", "refresh_token"), maxTokenFieldLen)
+		if rt == "" {
+			continue
+		}
+		var activePtr *bool
+		if b, ok := m["sourceActive"].(bool); ok {
+			v := b
+			activePtr = &v
+		} else if b, ok := m["isActive"].(bool); ok {
+			v := b
+			activePtr = &v
+		}
+		prio := 0
+		if n, ok := m["priority"].(float64); ok {
+			prio = int(n)
+		}
+		out = append(out, PoolAccountInput{
+			ID:           trimMax(firstStringField(m, "id"), 128),
+			Email:        trimMax(firstStringField(m, "email"), maxAccountFieldLen),
+			Name:         trimMax(firstStringField(m, "name", "displayName"), maxAccountFieldLen),
+			Priority:     prio,
+			Tier:         trimMax(extractNestedTier(m), 64),
+			ProjectID:    trimMax(firstStringField(m, "projectId", "project_id"), maxAccountFieldLen),
+			SourceActive: activePtr,
+			RefreshToken: rt,
+			AccessToken:  trimMax(firstStringField(m, "accessToken", "access_token"), maxTokenFieldLen),
+			ExpiresAt:    trimMax(firstStringField(m, "expiresAt", "expires_at"), 64),
+		})
+	}
+	return out, nil
+}
+
+func firstStringField(m map[string]any, keys ...string) string {
+	for _, k := range keys {
+		if s, ok := m[k].(string); ok {
+			if s = strings.TrimSpace(s); s != "" {
+				return s
+			}
+		}
+	}
+	return ""
+}
+
+func extractNestedTier(m map[string]any) string {
+	if s := firstStringField(m, "tier"); s != "" {
 		return s
 	}
-	return strings.TrimSpace(p.discoveredSecret)
+	if sub, ok := m["providerSpecificData"].(map[string]any); ok {
+		return firstStringField(sub, "tier", "plan")
+	}
+	if sub, ok := m["meta"].(map[string]any); ok {
+		return firstStringField(sub, "tier", "plan")
+	}
+	return ""
 }
 
-// HasOAuthSecret reports whether any OAuth client secret source is currently configured.
-func (p *AntigravityPool) HasOAuthSecret() bool {
+func (p *AntigravityPool) upsertInputs(inputs []PoolAccountInput) (PoolImportResult, error) {
+	res := PoolImportResult{}
+	now := p.now()
+
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	return p.resolveClientSecretLocked() != ""
+	byID := make(map[string]*poolEntry, len(p.entries))
+	byEmail := make(map[string]*poolEntry, len(p.entries))
+	for _, e := range p.entries {
+		byID[e.id] = e
+		if em := strings.ToLower(strings.TrimSpace(e.email)); em != "" {
+			byEmail[em] = e
+		}
+	}
+
+	for _, in := range inputs {
+		rt := trimMax(in.RefreshToken, maxTokenFieldLen)
+		if rt == "" {
+			res.Skipped++
+			continue
+		}
+		email := trimMax(in.Email, maxAccountFieldLen)
+		name := trimMax(in.Name, maxAccountFieldLen)
+		tier := trimMax(in.Tier, 64)
+		projectID := trimMax(in.ProjectID, maxAccountFieldLen)
+		accessToken := trimMax(in.AccessToken, maxTokenFieldLen)
+		id := strings.TrimSpace(in.ID)
+		if id != "" && !safeAccountID.MatchString(id) {
+			id = "ag-" + sanitizeModelID(strings.ToLower(id))
+		}
+		if id == "" {
+			if email != "" {
+				id = "ag-" + sanitizeModelID(strings.ToLower(email))
+			} else {
+				id = fmt.Sprintf("ag-%d", now.UnixNano())
+			}
+		}
+		var exp time.Time
+		if s := strings.TrimSpace(in.ExpiresAt); s != "" {
+			if t, err := time.Parse(time.RFC3339, s); err == nil {
+				exp = t
+			}
+		}
+
+		existing := byID[id]
+		if existing == nil && email != "" {
+			existing = byEmail[strings.ToLower(email)]
+		}
+		if existing != nil {
+			sameRT := existing.refreshToken == rt
+			existing.refreshToken = rt
+			if email != "" {
+				existing.email = email
+			}
+			if name != "" {
+				existing.name = name
+			}
+			if in.Priority != 0 {
+				existing.priority = in.Priority
+			}
+			if tier != "" {
+				existing.tier = tier
+			}
+			if projectID != "" {
+				existing.projectID = projectID
+			}
+			if in.SourceActive != nil {
+				existing.sourceActive = *in.SourceActive
+			}
+			if accessToken != "" && (!sameRT || exp.After(existing.expiresAt)) {
+				existing.accessToken = accessToken
+				existing.expiresAt = exp
+			} else if !sameRT {
+				existing.accessToken = ""
+				existing.expiresAt = time.Time{}
+			}
+			if !sameRT {
+				existing.disabled = false
+				existing.disableReason = ""
+				existing.validationBlock = false
+				existing.lastError = ""
+				existing.lastErrorCode = 0
+				existing.globalCooldown = time.Time{}
+				existing.modelCooldowns = nil
+			}
+			res.Updated++
+			continue
+		}
+
+		active := true
+		if in.SourceActive != nil {
+			active = *in.SourceActive
+		}
+		entry := &poolEntry{
+			id:           id,
+			email:        email,
+			name:         name,
+			priority:     in.Priority,
+			tier:         tier,
+			projectID:    projectID,
+			sourceActive: active,
+			refreshToken: rt,
+			accessToken:  accessToken,
+			expiresAt:    exp,
+		}
+		if p.pendingState != nil {
+			if saved, ok := p.pendingState[entry.id]; ok {
+				p.applySavedStateLocked(entry, saved, now, p.cfg.PersistTokens)
+				delete(p.pendingState, entry.id)
+			}
+		}
+		p.entries = append(p.entries, entry)
+		byID[entry.id] = entry
+		if em := strings.ToLower(entry.email); em != "" {
+			byEmail[em] = entry
+		}
+		res.Added++
+	}
+	res.Total = len(p.entries)
+	p.lastImportAt = now
+	p.lastImportError = ""
+	p.mu.Unlock()
+
+	if err := p.saveAccounts(); err != nil {
+		p.setImportError(err)
+		return res, err
+	}
+	p.schedulePersist()
+	return res, nil
 }
 
-// SetOAuthClientSecret sets an in-memory-only OAuth client secret (never persisted to disk).
-func (p *AntigravityPool) SetOAuthClientSecret(secret string) {
+// RemoveAccount deletes one account from AIStudio2API's standalone pool store.
+func (p *AntigravityPool) RemoveAccount(id string) (bool, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return false, nil
+	}
 	p.mu.Lock()
-	p.discoveredSecret = strings.TrimSpace(secret)
+	idx := -1
+	for i, e := range p.entries {
+		if e.id == id {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		p.mu.Unlock()
+		return false, nil
+	}
+	p.entries = append(p.entries[:idx], p.entries[idx+1:]...)
+	if p.rrIndex >= len(p.entries) {
+		p.rrIndex = 0
+	}
+	delete(p.pendingState, id)
+	p.mu.Unlock()
+
+	if err := p.saveAccounts(); err != nil {
+		return true, fmt.Errorf("mitm pool: persist removal: %w", err)
+	}
+	p.schedulePersist()
+	return true, nil
+}
+
+func (p *AntigravityPool) setImportError(err error) {
+	p.mu.Lock()
+	if err != nil {
+		p.lastImportError = truncatePoolError(err.Error())
+	} else {
+		p.lastImportError = ""
+	}
 	p.mu.Unlock()
 }
 
 func buildSQLiteReadOnlyURI(dbPath string) string {
-	slashed := filepath.ToSlash(dbPath)
-	if !strings.HasPrefix(slashed, "/") {
-		slashed = "/" + slashed
+	slashPath := filepath.ToSlash(dbPath)
+	if len(slashPath) >= 2 && slashPath[1] == ':' && ((slashPath[0] >= 'A' && slashPath[0] <= 'Z') || (slashPath[0] >= 'a' && slashPath[0] <= 'z')) {
+		slashPath = "/" + slashPath
 	}
 	u := url.URL{
 		Scheme:   "file",
-		Path:     slashed,
-		RawQuery: "mode=ro&_busy_timeout=2000",
+		Path:     slashPath,
+		RawQuery: "mode=ro&immutable=1",
 	}
 	return u.String()
 }
 
-// Sync reads all provider='antigravity' accounts containing a refreshToken from 9router's SQLite DB (read-only).
-func (p *AntigravityPool) Sync() error {
-	p.mu.Lock()
-	dbPath := strings.TrimSpace(p.cfg.SourceDBPath)
-	p.mu.Unlock()
-	if dbPath == "" {
-		err := errors.New("mitm pool: 9router SQLite path is empty")
-		p.setSyncError(err)
-		return err
+func validateSQLiteSourcePath(dbPath string) (string, error) {
+	if strings.HasPrefix(dbPath, `\\`) || strings.HasPrefix(dbPath, "//") {
+		return "", errors.New("mitm pool: network/UNC SQLite paths are not allowed")
 	}
-	if err := validateSQLiteSourcePath(dbPath); err != nil {
-		p.setSyncError(err)
-		return err
-	}
-	if _, err := os.Stat(dbPath); err != nil {
-		err = fmt.Errorf("mitm pool: open %s: %w", dbPath, err)
-		p.setSyncError(err)
-		return err
-	}
-
-	dsn := buildSQLiteReadOnlyURI(dbPath)
-	db, err := sql.Open("sqlite3", dsn)
+	absPath, err := filepath.Abs(filepath.Clean(dbPath))
 	if err != nil {
-		err = fmt.Errorf("mitm pool: sqlite open: %w", err)
-		p.setSyncError(err)
-		return err
+		return "", errors.New("mitm pool: invalid SQLite path")
 	}
-	defer db.Close()
-
-	rows, err := db.Query(`SELECT id, COALESCE(name, ''), COALESCE(email, ''), COALESCE(priority, 0), COALESCE(isActive, 0), COALESCE(data, '{}') FROM providerConnections WHERE provider = 'antigravity' ORDER BY priority ASC, createdAt ASC`)
+	if strings.HasPrefix(absPath, `\\`) || strings.HasPrefix(absPath, "//") {
+		return "", errors.New("mitm pool: network/UNC SQLite paths are not allowed")
+	}
+	ext := strings.ToLower(filepath.Ext(absPath))
+	if ext != ".sqlite" && ext != ".sqlite3" && ext != ".db" {
+		return "", fmt.Errorf("mitm pool: SQLite path must end with .sqlite, .sqlite3, or .db (got %q)", ext)
+	}
+	linfo, err := os.Lstat(absPath)
 	if err != nil {
-		err = fmt.Errorf("mitm pool: sqlite query: %w", err)
-		p.setSyncError(err)
-		return err
+		return "", errors.New("mitm pool: SQLite file does not exist or cannot be accessed")
 	}
-	defer rows.Close()
-
-	type rowData struct {
-		AccessToken          string `json:"accessToken"`
-		RefreshToken         string `json:"refreshToken"`
-		ExpiresAt            string `json:"expiresAt"`
-		ProjectID            string `json:"projectId"`
-		ProviderSpecificData struct {
-			Tier                string `json:"tier"`
-			SubscriptionTier    string `json:"subscriptionTier"`
-			ValidationBlocked   bool   `json:"validationBlocked"`
-			IsValidationBlocked bool   `json:"isValidationBlocked"`
-		} `json:"providerSpecificData"`
+	if !linfo.Mode().IsRegular() {
+		return "", errors.New("mitm pool: SQLite path must be a regular local file")
 	}
-
-	var parsed []*poolEntry
-	var skippedRows int
-	for rows.Next() {
-		var (
-			id, name, email, dataStr string
-			priority                 int
-			isActive                 int
-		)
-		if err := rows.Scan(&id, &name, &email, &priority, &isActive, &dataStr); err != nil {
-			skippedRows++
-			continue
-		}
-		var d rowData
-		if err := json.Unmarshal([]byte(dataStr), &d); err != nil {
-			skippedRows++
-			continue
-		}
-		rt := strings.TrimSpace(d.RefreshToken)
-		if rt == "" {
-			continue
-		}
-		tier := strings.TrimSpace(d.ProviderSpecificData.Tier)
-		if tier == "" {
-			tier = strings.TrimSpace(d.ProviderSpecificData.SubscriptionTier)
-		}
-		var exp time.Time
-		if ts := strings.TrimSpace(d.ExpiresAt); ts != "" {
-			if t, err := time.Parse(time.RFC3339Nano, ts); err == nil {
-				exp = t
-			} else if t, err := time.Parse(time.RFC3339, ts); err == nil {
-				exp = t
-			}
-		}
-		parsed = append(parsed, &poolEntry{
-			id:              id,
-			email:           strings.TrimSpace(email),
-			name:            strings.TrimSpace(name),
-			priority:        priority,
-			tier:            tier,
-			projectID:       strings.TrimSpace(d.ProjectID),
-			sourceActive:    isActive != 0,
-			refreshToken:    rt,
-			accessToken:     strings.TrimSpace(d.AccessToken),
-			expiresAt:       exp,
-			validationBlock: d.ProviderSpecificData.ValidationBlocked || d.ProviderSpecificData.IsValidationBlocked,
-			modelCooldowns:  make(map[string]time.Time),
-		})
+	resolved, err := filepath.EvalSymlinks(absPath)
+	if err != nil {
+		return "", errors.New("mitm pool: cannot resolve SQLite file path")
 	}
-	if err := rows.Err(); err != nil {
-		err = fmt.Errorf("mitm pool: sqlite rows: %w", err)
-		p.setSyncError(err)
-		return err
+	if strings.HasPrefix(resolved, `\\`) || strings.HasPrefix(resolved, "//") {
+		return "", errors.New("mitm pool: network/UNC SQLite targets are not allowed")
 	}
-
-	if skippedRows > 0 {
-		slog.Warn("mitm pool: skipped unreadable rows during sync", "count", skippedRows, "db", dbPath)
+	rinfo, err := os.Stat(resolved)
+	if err != nil || !rinfo.Mode().IsRegular() {
+		return "", errors.New("mitm pool: SQLite target must be a regular local file")
 	}
-
-	p.mu.Lock()
-	now := p.now()
-	persistTokens := p.cfg.PersistTokens
-	existing := make(map[string]*poolEntry, len(p.entries))
-	for _, e := range p.entries {
-		existing[e.id] = e
+	if rinfo.Size() > maxSQLiteFileBytes {
+		return "", fmt.Errorf("mitm pool: SQLite file exceeds maximum size (%d MiB)", maxSQLiteFileBytes>>20)
 	}
-	for _, next := range parsed {
-		if prev, ok := existing[next.id]; ok {
-			// Keep fresher in-memory access token and health counters when refreshToken matches.
-			if prev.refreshToken == next.refreshToken && prev.accessToken != "" && prev.expiresAt.After(next.expiresAt) {
-				next.accessToken = prev.accessToken
-				next.expiresAt = prev.expiresAt
-			}
-			next.lastUsedAt = prev.lastUsedAt
-			next.lastError = prev.lastError
-			next.lastErrorCode = prev.lastErrorCode
-			next.lastErrorAt = prev.lastErrorAt
-			next.disabled = prev.disabled
-			next.disableReason = prev.disableReason
-			next.globalCooldown = prev.globalCooldown
-			next.modelCooldowns = prev.modelCooldowns
-			next.successCount = prev.successCount
-			next.failureCount = prev.failureCount
-		} else if p.pendingState != nil {
-			if saved, ok := p.pendingState[next.id]; ok {
-				p.applySavedStateLocked(next, saved, now, persistTokens)
-				delete(p.pendingState, next.id)
-			}
-		}
-	}
-	p.entries = parsed
-	if p.rrIndex >= len(p.entries) {
-		p.rrIndex = 0
-	}
-	p.lastSyncAt = p.now()
-	p.lastSyncError = ""
-	p.mu.Unlock()
-	return nil
+	return resolved, nil
 }
 
-func (p *AntigravityPool) setSyncError(err error) {
-	p.mu.Lock()
-	if err != nil {
-		p.lastSyncError = err.Error()
-	} else {
-		p.lastSyncError = ""
-	}
-	p.mu.Unlock()
-}
-
-// ResetAccount clears disabled/cooldown/error state for one account (or all if id == "").
+// ResetAccount clears cooldowns, disable flag, and last error for one account ID (or all when id == "").
 func (p *AntigravityPool) ResetAccount(id string) int {
-	p.mu.Lock()
+	target := strings.TrimSpace(id)
 	count := 0
+	p.mu.Lock()
 	for _, e := range p.entries {
-		if id != "" && e.id != id {
+		if target != "" && e.id != target {
 			continue
 		}
 		e.disabled = false
 		e.disableReason = ""
-		e.globalCooldown = time.Time{}
-		e.modelCooldowns = make(map[string]time.Time)
+		e.validationBlock = false
 		e.lastError = ""
 		e.lastErrorCode = 0
 		e.lastErrorAt = time.Time{}
+		e.globalCooldown = time.Time{}
+		e.modelCooldowns = nil
 		count++
 	}
 	p.mu.Unlock()
-	p.schedulePersist()
+	if count > 0 {
+		p.schedulePersist()
+	}
 	return count
 }
 
-// SetAccountDisabled manually enables or disables an account in the rotation pool.
+// SetAccountDisabled manually disables or re-enables an account in the rotation pool.
 func (p *AntigravityPool) SetAccountDisabled(id string, disabled bool) bool {
-	p.mu.Lock()
+	target := strings.TrimSpace(id)
+	if target == "" {
+		return false
+	}
 	found := false
+	p.mu.Lock()
 	for _, e := range p.entries {
-		if e.id == id {
+		if e.id == target {
 			e.disabled = disabled
 			if disabled {
 				e.disableReason = "manual"
 			} else {
 				e.disableReason = ""
+				e.validationBlock = false
 				e.globalCooldown = time.Time{}
-				e.modelCooldowns = make(map[string]time.Time)
-				e.lastError = ""
-				e.lastErrorCode = 0
-				e.lastErrorAt = time.Time{}
+				e.modelCooldowns = nil
 			}
 			found = true
 			break
@@ -877,7 +1512,7 @@ func (p *AntigravityPool) SetAccountDisabled(id string, disabled bool) bool {
 }
 
 // Acquire picks the next eligible account for model (excluding IDs already attempted in this request)
-// and ensures a valid access token (refreshing via Google OAuth if expired or forceRefresh is true).
+// and ensures a valid access token (refreshing via Google OAuth if expired).
 func (p *AntigravityPool) Acquire(ctx context.Context, model string, excluded map[string]bool) (PoolAccount, error) {
 	entry, err := p.pickNext(model, excluded)
 	if err != nil {
@@ -950,7 +1585,7 @@ func (p *AntigravityPool) pickNext(model string, excluded map[string]bool) (*poo
 	modelKey := strings.ToLower(strings.TrimSpace(model))
 
 	isEligible := func(e *poolEntry) bool {
-		if e.disabled {
+		if e.disabled || e.validationBlock {
 			return false
 		}
 		if excluded != nil && excluded[e.id] {
@@ -984,56 +1619,55 @@ func (p *AntigravityPool) pickNext(model string, excluded map[string]bool) (*poo
 		return nil, errors.New("mitm pool: all accounts are cooling down or disabled")
 	}
 
-	// Default: round_robin
 	start := p.rrIndex % n
 	for offset := 0; offset < n; offset++ {
 		idx := (start + offset) % n
-		e := p.entries[idx]
-		if isEligible(e) {
+		if isEligible(p.entries[idx]) {
 			p.rrIndex = (idx + 1) % n
-			return e, nil
+			return p.entries[idx], nil
 		}
 	}
 	return nil, errors.New("mitm pool: all accounts are cooling down or disabled")
 }
 
-// ReportSuccess clears transient error/cooldown markers and increments successCount.
-func (p *AntigravityPool) ReportSuccess(id, model string) {
-	p.mu.Lock()
-	modelKey := strings.ToLower(strings.TrimSpace(model))
-	for _, e := range p.entries {
-		if e.id != id {
-			continue
-		}
-		e.successCount++
-		e.lastError = ""
-		e.lastErrorCode = 0
-		if modelKey != "" && e.modelCooldowns != nil {
-			delete(e.modelCooldowns, modelKey)
-		}
-		break
-	}
-	p.mu.Unlock()
-}
-
-// ReportRetry increments retry counter when switching accounts mid-request.
+// ReportRetry increments the retry/failover counter for admin observability.
 func (p *AntigravityPool) ReportRetry() {
 	p.retries.Add(1)
 }
 
-// ReportFailure updates cooldown/disable state based on HTTP status or error message.
-func (p *AntigravityPool) ReportFailure(id, model string, statusCode int, retryAfter time.Duration, errMsg string) {
+// ReportSuccess records a healthy upstream call and clears stale errors on the account.
+func (p *AntigravityPool) ReportSuccess(id, model string) {
+	modelKey := strings.ToLower(strings.TrimSpace(model))
 	p.mu.Lock()
+	for _, e := range p.entries {
+		if e.id == id {
+			e.successCount++
+			e.lastError = ""
+			e.lastErrorCode = 0
+			e.validationBlock = false
+			if modelKey != "" && e.modelCooldowns != nil {
+				delete(e.modelCooldowns, modelKey)
+			}
+			break
+		}
+	}
+	p.mu.Unlock()
+}
+
+// ReportFailure classifies an upstream HTTP failure into per-model cooldown, global cooldown, or disable.
+func (p *AntigravityPool) ReportFailure(id, model string, statusCode int, retryAfter time.Duration, msg string) {
 	now := p.now()
 	modelKey := strings.ToLower(strings.TrimSpace(model))
-	msg := truncatePoolError(errMsg)
+	shortMsg := truncatePoolError(msg)
+
+	p.mu.Lock()
 	for _, e := range p.entries {
 		if e.id != id {
 			continue
 		}
 		e.failureCount++
+		e.lastError = shortMsg
 		e.lastErrorCode = statusCode
-		e.lastError = msg
 		e.lastErrorAt = now
 
 		switch statusCode {
@@ -1064,7 +1698,10 @@ func (p *AntigravityPool) ReportFailure(id, model string, statusCode int, retryA
 				strings.Contains(lower, "validation_required")
 			if isAccountBlock {
 				e.disabled = true
-				if strings.Contains(lower, "terms of service") {
+				if strings.Contains(lower, "verify your account") || strings.Contains(lower, "validation_required") {
+					e.validationBlock = true
+					e.disableReason = "validation_required"
+				} else if strings.Contains(lower, "terms of service") {
 					e.disableReason = "tos_403"
 				} else {
 					e.disableReason = "forbidden_403"
@@ -1118,7 +1755,6 @@ func (p *AntigravityPool) ensureToken(ctx context.Context, entry *poolEntry, for
 		return "", errors.New("mitm pool: OAuth client secret not configured (set ANTIGRAVITY_OAUTH_CLIENT_SECRET or configure in Pool settings)")
 	}
 
-	// Singleflight refresh per account ID.
 	p.refreshMu.Lock()
 	if call, ok := p.refreshInFlight[entry.id]; ok {
 		p.refreshMu.Unlock()
@@ -1133,7 +1769,6 @@ func (p *AntigravityPool) ensureToken(ctx context.Context, entry *poolEntry, for
 	p.refreshInFlight[entry.id] = call
 	p.refreshMu.Unlock()
 
-	// Run shared OAuth refresh detached from caller A's cancellation so waiters aren't poisoned.
 	refreshCtx, cancelRefresh := context.WithTimeout(context.WithoutCancel(ctx), defaultPoolRefreshTimeout)
 	newTok, newExp, err := p.doRefresh(refreshCtx, client, tokenURL, clientID, clientSecret, rt)
 	cancelRefresh()
@@ -1147,12 +1782,16 @@ func (p *AntigravityPool) ensureToken(ctx context.Context, entry *poolEntry, for
 	p.refreshMu.Unlock()
 
 	p.mu.Lock()
-	target := entry
+	var target *poolEntry
 	for _, e := range p.entries {
 		if e.id == entry.id {
 			target = e
 			break
 		}
+	}
+	if target == nil {
+		p.mu.Unlock()
+		return "", errors.New("mitm pool: account removed during token refresh")
 	}
 	if target.refreshToken != rt {
 		p.mu.Unlock()
@@ -1213,7 +1852,7 @@ func (p *AntigravityPool) doRefresh(ctx context.Context, client *http.Client, to
 		return "", time.Time{}, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return "", time.Time{}, fmt.Errorf("oauth refresh HTTP %d: %s", resp.StatusCode, truncatePoolError(string(raw)))
+		return "", time.Time{}, fmt.Errorf("oauth refresh HTTP %d", resp.StatusCode)
 	}
 	var parsed struct {
 		AccessToken string `json:"access_token"`
@@ -1225,19 +1864,19 @@ func (p *AntigravityPool) doRefresh(ctx context.Context, client *http.Client, to
 		return "", time.Time{}, err
 	}
 	if parsed.Error != "" {
-		return "", time.Time{}, fmt.Errorf("oauth refresh %s: %s", parsed.Error, parsed.ErrorDesc)
+		return "", time.Time{}, fmt.Errorf("oauth refresh %s", truncatePoolError(parsed.Error))
 	}
 	if strings.TrimSpace(parsed.AccessToken) == "" {
 		return "", time.Time{}, errors.New("oauth refresh returned empty access_token")
 	}
 	ttl := time.Duration(parsed.ExpiresIn) * time.Second
 	if ttl <= 0 {
-		ttl = 55 * time.Minute
+		ttl = time.Hour
 	}
 	return parsed.AccessToken, p.now().Add(ttl), nil
 }
 
-// ParseRetryAfter extracts a Retry-After duration from an HTTP response header.
+// ParseRetryAfter parses an HTTP Retry-After header (seconds or HTTP-date).
 func ParseRetryAfter(h http.Header, now time.Time) time.Duration {
 	if h == nil {
 		return 0
@@ -1260,26 +1899,19 @@ func RewriteBodyProject(body []byte, projectID string) []byte {
 	if len(body) == 0 || strings.TrimSpace(projectID) == "" {
 		return body
 	}
-	outer, err := scanTopLevelJSONObject(body)
-	if err != nil || outer == nil {
+	var obj map[string]any
+	if err := json.Unmarshal(body, &obj); err != nil || obj == nil {
 		return body
 	}
-	if _, hasProject := outer["project"]; !hasProject {
+	if _, exists := obj["project"]; !exists {
 		return body
 	}
-	encoded, err := json.Marshal(strings.TrimSpace(projectID))
+	obj["project"] = projectID
+	out, err := json.Marshal(obj)
 	if err != nil {
 		return body
 	}
-	if bytes.Equal(bytes.TrimSpace(outer["project"]), encoded) {
-		return body
-	}
-	outer["project"] = encoded
-	rebuilt, err := assembleRawJSONObject(outer)
-	if err != nil {
-		return body
-	}
-	return rebuilt
+	return out
 }
 
 func truncatePoolError(s string) string {
@@ -1295,42 +1927,14 @@ func truncatePoolError(s string) string {
 	return s[:n]
 }
 
-// ResolveDefaultOAuthSecretFrom9Router attempts to read Antigravity's OAuth client secret
-// from a local 9router installation without hardcoding credentials in source control.
-func ResolveDefaultOAuthSecretFrom9Router() string {
-	if s := strings.TrimSpace(os.Getenv("ANTIGRAVITY_OAUTH_CLIENT_SECRET")); s != "" {
+func trimMax(s string, maxBytes int) string {
+	s = strings.TrimSpace(s)
+	if len(s) <= maxBytes {
 		return s
 	}
-	if runtime.GOOS != "windows" {
-		return ""
+	n := maxBytes
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
 	}
-	appData := strings.TrimSpace(os.Getenv("APPDATA"))
-	if appData == "" {
-		return ""
-	}
-	matches, _ := filepath.Glob(filepath.Join(appData, "npm-9router-*", "node_modules", "9router", "app", ".next-cli-build", "server", "chunks", "*.js"))
-	needle := []byte(defaultAntigravityClientID + `",clientSecret:"`)
-	for _, p := range matches {
-		info, err := os.Lstat(p)
-		if err != nil || !info.Mode().IsRegular() || info.Size() > 4<<20 {
-			continue
-		}
-		data, err := os.ReadFile(p)
-		if err != nil || len(data) > 4<<20 {
-			continue
-		}
-		idx := bytes.Index(data, needle)
-		if idx < 0 {
-			continue
-		}
-		rest := data[idx+len(needle):]
-		end := bytes.IndexByte(rest, '"')
-		if end > 0 && end < 128 {
-			sec := strings.TrimSpace(string(rest[:end]))
-			if strings.HasPrefix(sec, "GOCSPX-") {
-				return sec
-			}
-		}
-	}
-	return ""
+	return s[:n]
 }

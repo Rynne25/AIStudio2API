@@ -13,7 +13,7 @@ import (
 func DefaultCustomModels() []CustomModel {
 	return []CustomModel{
 		{
-			ID:               "9r-aistudio2api-gemini-3.8-flash",
+			ID:               "as-aistudio2api-gemini-3.8-flash",
 			DisplayName:      "Gemini 3.8 Flash",
 			TargetModel:      "aistudio2api/gemini-3.8-flash",
 			TagTitle:         "AIStudio",
@@ -26,7 +26,7 @@ func DefaultCustomModels() []CustomModel {
 			Enabled:          true,
 		},
 		{
-			ID:               "9r-gemini-4-neon",
+			ID:               "as-gemini-4-neon",
 			DisplayName:      "Gemini 4 Neon",
 			TargetModel:      "aistudio2api/gemini-4-neon",
 			TagTitle:         "AIStudio",
@@ -39,7 +39,7 @@ func DefaultCustomModels() []CustomModel {
 			Enabled:          true,
 		},
 		{
-			ID:               "9r-gemini-4-hydrogen",
+			ID:               "as-gemini-4-hydrogen",
 			DisplayName:      "Gemini 4 Hydrogen",
 			TargetModel:      "aistudio2api/gemini-4-hydrogen",
 			TagTitle:         "AIStudio",
@@ -52,7 +52,7 @@ func DefaultCustomModels() []CustomModel {
 			Enabled:          true,
 		},
 		{
-			ID:               "9r-aistudio2api-gemini-3.1-pro-preview",
+			ID:               "as-aistudio2api-gemini-3.1-pro-preview",
 			DisplayName:      "Gemini 3.1 Pro Preview",
 			TargetModel:      "aistudio2api/gemini-3.1-pro-preview",
 			TagTitle:         "AIStudio",
@@ -65,7 +65,7 @@ func DefaultCustomModels() []CustomModel {
 			Enabled:          true,
 		},
 		{
-			ID:               "9r-gemini-helium",
+			ID:               "as-gemini-helium",
 			DisplayName:      "Gemini Helium",
 			TargetModel:      "aistudio2api/gemini-helium",
 			TagTitle:         "AIStudio",
@@ -78,7 +78,7 @@ func DefaultCustomModels() []CustomModel {
 			Enabled:          true,
 		},
 		{
-			ID:               "9r-gemini-4-carbon",
+			ID:               "as-gemini-4-carbon",
 			DisplayName:      "Gemini 4 Carbon",
 			TargetModel:      "aistudio2api/gemini-4-carbon",
 			TagTitle:         "AIStudio",
@@ -91,7 +91,7 @@ func DefaultCustomModels() []CustomModel {
 			Enabled:          false,
 		},
 		{
-			ID:               "9r-gemini-4-argon",
+			ID:               "as-gemini-4-argon",
 			DisplayName:      "Gemini 4 Argon",
 			TargetModel:      "aistudio2api/gemini-4-argon",
 			TagTitle:         "AIStudio",
@@ -175,7 +175,7 @@ func NormalizeCustomModel(m CustomModel) (CustomModel, error) {
 	}
 	if m.ID == "" {
 		base := strings.TrimPrefix(m.TargetModel, localPrefix)
-		m.ID = "9r-" + sanitizeModelID(base)
+		m.ID = "as-" + sanitizeModelID(base)
 	}
 	if strings.ContainsAny(m.ID, " /\\?#") {
 		return m, fmt.Errorf("invalid model id %q", m.ID)

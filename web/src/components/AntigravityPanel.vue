@@ -37,7 +37,6 @@ const {
   savingSaver,
   savingPublicApi,
   tokenSaverPublicApi,
-  importOverwrite,
   showMockTokenConfirm,
   mitmForm,
   saverForm,
@@ -50,7 +49,6 @@ const {
   stopMITM,
   reloadMITM,
   clearMITMError,
-  importFrom9Router,
   applyHosts,
   removeHosts,
   trustCA,
@@ -154,7 +152,6 @@ onActivated(() => {
 
           <section class="grid gap-4 xl:grid-cols-2">
             <AntigravityMitmCard
-              v-model:import-overwrite="importOverwrite"
               v-model:mitm-form="mitmForm"
               :status="status"
               :busy-action="busyAction"
@@ -168,7 +165,6 @@ onActivated(() => {
               @remove-hosts="removeHosts"
               @inject-auth-bypass-confirm="showMockTokenConfirm = true"
               @remove-auth-bypass="removeAuthBypass"
-              @import9-router="importFrom9Router"
               @save-m-i-t-m="saveMITM"
               @open-doctor="showDoctorDialog = true"
             />

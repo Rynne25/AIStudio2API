@@ -335,12 +335,24 @@ export interface RemoteSyncPushResult {
 
 export interface AntigravityPoolConfig {
   enabled: boolean
-  sourceDbPath: string
   strategy: 'round_robin' | 'priority'
   maxRetries: number
   persistTokens: boolean
   clientId?: string
   clientSecret?: string
+}
+
+export interface AntigravityPoolImportResult {
+  added: number
+  updated: number
+  skipped: number
+  total: number
+}
+
+export interface AntigravityPoolOAuthStart {
+  authUrl: string
+  redirectUri: string
+  expiresAt: string
 }
 
 export interface AntigravityPoolAccount {
@@ -374,8 +386,9 @@ export interface AntigravityPoolStatus {
   coolingAccounts: number
   disabledCount: number
   hasOAuthSecret: boolean
-  lastSyncAt?: string
-  lastSyncError?: string
+  oauthLoginPending?: boolean
+  lastImportAt?: string
+  lastImportError?: string
   rotationsTotal: number
   retriesTotal: number
   accounts: AntigravityPoolAccount[]

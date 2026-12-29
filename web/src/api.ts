@@ -14,10 +14,11 @@ import type {
   AntigravityAutoUpdateStatus,
   AntigravityCustomModel,
   AntigravityHostsStatus,
-  AntigravityImportSummary,
   AntigravityMITMConfig,
   AntigravityModelsSnapshot,
   AntigravityPoolConfig,
+  AntigravityPoolImportResult,
+  AntigravityPoolOAuthStart,
   AntigravityPoolStatus,
   AntigravityStatus,
   CamoufoxLocalReport,
@@ -414,11 +415,6 @@ export const api = {
     requestJSON<{ ok: boolean }>('/api/antigravity/mitm/reload', { method: 'POST' }),
   clearAntigravityMITMError: () =>
     requestJSON<AntigravityStatus>('/api/antigravity/mitm/error/clear', { method: 'POST' }),
-  importAntigravity9Router: (overwrite = false) =>
-    requestJSON<AntigravityImportSummary>('/api/antigravity/mitm/import', {
-      method: 'POST',
-      body: jsonBody({ overwrite }),
-    }),
   applyAntigravityHosts: (takeOver = false) =>
     requestJSON<AntigravityHostsStatus>('/api/antigravity/mitm/hosts/apply', {
       method: 'POST',
@@ -438,13 +434,39 @@ export const api = {
       method: 'POST',
     }),
   antigravityPoolStatus: () => requestJSON<AntigravityPoolStatus>('/api/antigravity/pool'),
-  updateAntigravityPool: (cfg: AntigravityPoolConfig, resync = false) =>
+  updateAntigravityPool: (cfg: AntigravityPoolConfig) =>
     requestJSON<AntigravityPoolStatus>('/api/antigravity/pool', {
       method: 'PUT',
-      body: jsonBody({ ...cfg, resync }),
+      body: jsonBody(cfg),
     }),
-  syncAntigravityPool: () =>
-    requestJSON<AntigravityPoolStatus>('/api/antigravity/pool/sync', { method: 'POST' }),
+  addAntigravityPoolAccounts: (payload: unknown) =>
+    requestJSON<{ result: AntigravityPoolImportResult; status: AntigravityPoolStatus }>(
+      '/api/antigravity/pool/accounts',
+      {
+        method: 'POST',
+        body: jsonBody(payload),
+      },
+    ),
+  importAntigravityPoolSQLite: (path: string) =>
+    requestJSON<{ result: AntigravityPoolImportResult; status: AntigravityPoolStatus }>(
+      '/api/antigravity/pool/import-sqlite',
+      {
+        method: 'POST',
+        body: jsonBody({ path }),
+      },
+    ),
+  removeAntigravityPoolAccount: (id: string) =>
+    requestJSON<AntigravityPoolStatus>(`/api/antigravity/pool/accounts/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+  startAntigravityPoolOAuth: () =>
+    requestJSON<AntigravityPoolOAuthStart>('/api/antigravity/pool/oauth/start', {
+      method: 'POST',
+    }),
+  cancelAntigravityPoolOAuth: () =>
+    requestJSON<AntigravityPoolStatus>('/api/antigravity/pool/oauth/cancel', {
+      method: 'POST',
+    }),
   resetAntigravityPool: (id = '') =>
     requestJSON<AntigravityPoolStatus>('/api/antigravity/pool/reset', {
       method: 'POST',

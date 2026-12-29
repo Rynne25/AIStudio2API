@@ -215,8 +215,7 @@ func splitWrapperPrefix(s string) (prefix, body string) {
 
 func hasMarkerPrefix(s string) bool {
 	trimmed := strings.TrimLeft(s, " \t\r\n")
-	return strings.HasPrefix(trimmed, "[9router-") ||
-		strings.HasPrefix(trimmed, "[aistudio2api-") ||
+	return strings.HasPrefix(trimmed, "[aistudio2api-") ||
 		strings.HasPrefix(trimmed, "[TOON]") ||
 		strings.HasPrefix(trimmed, "[JSON-SAMPLE")
 }

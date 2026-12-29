@@ -101,7 +101,7 @@ func TestHostsManagerStatusCacheInvalidationOnExternalEdit(t *testing.T) {
 		t.Fatalf("cached status corrupted by caller mutation: %+v", st2)
 	}
 
-	// Simulate external tool (9router) editing hosts file directly.
+	// Simulate external tool editing hosts file directly.
 	if err := os.WriteFile(path, []byte("127.0.0.1 localhost\r\n127.0.0.1 daily-cloudcode-pa.googleapis.com\r\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

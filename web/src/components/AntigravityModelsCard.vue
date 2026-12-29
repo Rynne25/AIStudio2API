@@ -96,7 +96,7 @@ function suggestId(raw: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9._-]+/g, '-')
     .replace(/^-+|-+$/g, '')
-  return clean ? `9r-${clean}` : ''
+  return clean ? `as-${clean}` : ''
 }
 
 function onTargetInput(value: string): void {
@@ -104,7 +104,7 @@ function onTargetInput(value: string): void {
   if (!form.displayName || form.displayName === suggestName(value.slice(0, -1))) {
     form.displayName = suggestName(value)
   }
-  if (!form.id || form.id.startsWith('9r-')) {
+  if (!form.id || form.id.startsWith('as-')) {
     form.id = suggestId(value)
   }
 }
@@ -438,7 +438,7 @@ defineExpose({ reload: load })
           <input
             v-model="form.id"
             type="text"
-            placeholder="vd: 9r-gemini-4-neon"
+            placeholder="vd: as-gemini-4-neon"
             class="glass-sub h-8 w-full rounded-lg border border-line px-2.5 font-mono text-xs text-white placeholder:text-gray-500"
           />
         </label>

@@ -27,7 +27,7 @@ func DefaultHostsPath() string {
 	return "/etc/hosts"
 }
 
-// HostsStatus summarizes whether AIStudio2API or external tools (e.g. 9router) manage intercepted hosts.
+// HostsStatus summarizes whether AIStudio2API or an external tool manages intercepted hosts.
 type HostsStatus struct {
 	Path            string   `json:"path"`
 	ManagedActive   bool     `json:"managedActive"`
@@ -94,8 +94,8 @@ func cloneHostsStatus(in HostsStatus) HostsStatus {
 	return in
 }
 
-// Apply writes the marked MITM block. When external bare entries exist (e.g. 9router) and takeOver is false,
-// the file is left untouched so both tools can coexist safely.
+// Apply writes the marked MITM block. When external bare entries exist and takeOver is false,
+// the file is left untouched to avoid conflicting with another local proxy.
 func (hm *HostsManager) Apply(takeOver bool) (HostsStatus, error) {
 	hm.mu.Lock()
 	defer hm.mu.Unlock()

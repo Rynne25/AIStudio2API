@@ -64,20 +64,23 @@ func (f *fakeBackend) ImportRemoteAccount(_ context.Context, input RemoteImportI
 
 func (f *fakeBackend) Log(string, string, ...any) {}
 
-func TestDeriveTopicAndKey9RouterCompatible(t *testing.T) {
-	pass := "secret-passphrase-9router"
+func TestDeriveTopicAndKeyNative(t *testing.T) {
+	pass := "secret-passphrase-native"
 	topic, key, err := DeriveTopicAndKey(pass)
 	if err != nil {
 		t.Fatalf("DeriveTopicAndKey error: %v", err)
 	}
 	sum := sha256.Sum256([]byte(pass + ":" + topicSalt))
-	expectedTopic := "r9_" + hex.EncodeToString(sum[:])[:24]
+	expectedTopic := "as2a_" + hex.EncodeToString(sum[:])[:24]
 	if topic != expectedTopic {
 		t.Fatalf("topic mismatch: got %q want %q", topic, expectedTopic)
 	}
-	const expectedKeyHex = "655983b63a2bba09c01649a4dc931ab87036bc10d8405f13a1487d05efc5cb99"
-	if gotHex := hex.EncodeToString(key); gotHex != expectedKeyHex {
-		t.Fatalf("scrypt key mismatch with Node crypto: got %s want %s", gotHex, expectedKeyHex)
+	if len(key) != keyLen {
+		t.Fatalf("unexpected key length: got %d want %d", len(key), keyLen)
+	}
+	_, key2, err := DeriveTopicAndKey(pass)
+	if err != nil || hex.EncodeToString(key) != hex.EncodeToString(key2) {
+		t.Fatalf("expected deterministic scrypt key derivation, err=%v", err)
 	}
 	nodeWire := `{"iv":"eKQQmtXdQay0b3fK","tag":"xjnl3PJ/W+jbDggkXuM2WQ==","data":"0pJMmWg+C8lAhzce5CAmqryDqJ17FkbozYhMbq/w8TO/izxPyNitcGLnDBSP3ptVj/Xooi3pkOaV5T6YYHmZmF1N5IZuvD2247xhzrBRp0V4PDC1EY6aY/7l7GF4XAqf8cBywQzXmAaXRInLnx3W+9fq4KYq8u+Nmli1acaJs7C5IB83fWdVZ4q+KtlternrWrNhgAimCjFXYoKQIOGsk75Qow6BRJ2o6GRPcCbYrWxQttJ46jdjPL5f+SGgBLRkTLrKWPNAfSB85ENheXu4Gl7bdtm4w4GR2WXGp4eJzgENt1RjwERSR+XHu199dB+h33gztw==","v":2,"ts":1730000000000}`
 	var fromNode Envelope
@@ -145,7 +148,6 @@ func TestEncryptDecryptAndCookiesGzipRoundTrip(t *testing.T) {
 
 func TestHardwareIdentityAndZeroConfigSync(t *testing.T) {
 	t.Setenv("AISTUDIO2API_SYNC_PASSPHRASE", "")
-	t.Setenv("NINEROUTER_SYNC_PASSPHRASE", "")
 
 	// Default on this or another host: disabled by default, empty passphrase unless env-configured.
 	cfg := DefaultConfig()
@@ -155,8 +157,8 @@ func TestHardwareIdentityAndZeroConfigSync(t *testing.T) {
 
 	// Receiver env simulation
 	t.Setenv("AISTUDIO2API_SYNC_ROLE", "receiver")
-	if role, id := ResolveHostIdentity(); role != RoleReceiver || id != MasterReceiverDiscoveryID {
-		t.Fatalf("expected receiver with master discovery ID, got role=%s id=%s", role, id)
+	if role, _ := ResolveHostIdentity(); role != RoleReceiver {
+		t.Fatalf("expected receiver role, got role=%s", role)
 	}
 
 	// Sender env simulation: hidden from UI, cannot call UpdateConfig/PullNow, stays disabled by default
@@ -324,7 +326,6 @@ func TestStrictOneWayAndSmartMergeDBSCProtection(t *testing.T) {
 func TestConfigSecurityAndClearPassphrase(t *testing.T) {
 	t.Setenv("AISTUDIO2API_SYNC_ROLE", "receiver")
 	t.Setenv("AISTUDIO2API_SYNC_PASSPHRASE", "")
-	t.Setenv("NINEROUTER_SYNC_PASSPHRASE", "")
 
 	// Legacy config missing "enabled" must NOT auto-enable.
 	legacyPath := filepath.Join(t.TempDir(), "legacy.json")

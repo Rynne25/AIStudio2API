@@ -10,11 +10,15 @@ import (
 	"github.com/Mag1cFall/AIStudio2API/internal/mitm"
 )
 
-// AntigravityPoolAdmin exposes 9router-backed Antigravity native account pool controls.
+// AntigravityPoolAdmin exposes standalone native Antigravity account pool controls.
 type AntigravityPoolAdmin interface {
 	PoolStatus(ctx context.Context) (mitm.PoolStatus, error)
-	UpdatePoolConfig(ctx context.Context, cfg mitm.PoolConfig, resync bool) (mitm.PoolStatus, error)
-	SyncPool(ctx context.Context) (mitm.PoolStatus, error)
+	UpdatePoolConfig(ctx context.Context, cfg mitm.PoolConfig) (mitm.PoolStatus, error)
+	AddPoolAccountsJSON(ctx context.Context, raw []byte) (mitm.PoolImportResult, mitm.PoolStatus, error)
+	ImportPoolSQLite(ctx context.Context, dbPath string) (mitm.PoolImportResult, mitm.PoolStatus, error)
+	RemovePoolAccount(ctx context.Context, id string) (mitm.PoolStatus, error)
+	StartPoolOAuth(ctx context.Context) (mitm.OAuthStartResult, error)
+	CancelPoolOAuth(ctx context.Context) mitm.PoolStatus
 	ResetPoolAccount(ctx context.Context, id string) (mitm.PoolStatus, error)
 	SetPoolAccountDisabled(ctx context.Context, id string, disabled bool) (mitm.PoolStatus, error)
 }
@@ -22,7 +26,11 @@ type AntigravityPoolAdmin interface {
 func (s *server) registerAntigravityPool(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/antigravity/pool", s.handleAntigravityPoolStatus)
 	mux.HandleFunc("PUT /api/antigravity/pool", s.handleAntigravityPoolUpdate)
-	mux.HandleFunc("POST /api/antigravity/pool/sync", s.handleAntigravityPoolSync)
+	mux.HandleFunc("POST /api/antigravity/pool/accounts", s.handleAntigravityPoolAddAccounts)
+	mux.HandleFunc("DELETE /api/antigravity/pool/accounts/{id}", s.handleAntigravityPoolDeleteAccount)
+	mux.HandleFunc("POST /api/antigravity/pool/import-sqlite", s.handleAntigravityPoolImportSQLite)
+	mux.HandleFunc("POST /api/antigravity/pool/oauth/start", s.handleAntigravityPoolOAuthStart)
+	mux.HandleFunc("POST /api/antigravity/pool/oauth/cancel", s.handleAntigravityPoolOAuthCancel)
 	mux.HandleFunc("POST /api/antigravity/pool/reset", s.handleAntigravityPoolReset)
 	mux.HandleFunc("POST /api/antigravity/pool/accounts/{id}/disabled", s.handleAntigravityPoolAccountDisabled)
 }
@@ -58,33 +66,109 @@ func (s *server) handleAntigravityPoolUpdate(w http.ResponseWriter, r *http.Requ
 	if pa == nil {
 		return
 	}
-	var body struct {
-		mitm.PoolConfig
-		Resync bool `json:"resync"`
-	}
-	if err := decodeJSON(r, &body); err != nil {
+	var cfg mitm.PoolConfig
+	if err := decodeJSON(r, &cfg); err != nil {
 		writeAdminError(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
-	st, err := pa.UpdatePoolConfig(r.Context(), body.PoolConfig, body.Resync)
+	st, err := pa.UpdatePoolConfig(r.Context(), cfg)
 	if err != nil {
-		writeAdminError(w, http.StatusBadRequest, "pool_update_failed", err.Error())
+		writePoolError(w, http.StatusBadRequest, "pool_update_failed", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, st)
 }
 
-func (s *server) handleAntigravityPoolSync(w http.ResponseWriter, r *http.Request) {
+func (s *server) handleAntigravityPoolAddAccounts(w http.ResponseWriter, r *http.Request) {
 	pa := s.antigravityPoolAdmin(w)
 	if pa == nil {
 		return
 	}
-	st, err := pa.SyncPool(r.Context())
+	const maxBodyBytes = 1 << 20
+	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes+1))
 	if err != nil {
-		writeAdminError(w, http.StatusInternalServerError, "pool_sync_failed", err.Error())
+		writeAdminError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	if len(raw) > maxBodyBytes {
+		writeAdminError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "JSON payload exceeds 1 MiB limit")
+		return
+	}
+	res, st, err := pa.AddPoolAccountsJSON(r.Context(), raw)
+	if err != nil {
+		writePoolError(w, http.StatusBadRequest, "pool_import_failed", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"result": res, "status": st})
+}
+
+func (s *server) handleAntigravityPoolImportSQLite(w http.ResponseWriter, r *http.Request) {
+	pa := s.antigravityPoolAdmin(w)
+	if pa == nil {
+		return
+	}
+	var body struct {
+		Path string `json:"path"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeAdminError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	if strings.TrimSpace(body.Path) == "" {
+		writeAdminError(w, http.StatusBadRequest, "invalid_request", "path is required")
+		return
+	}
+	res, st, err := pa.ImportPoolSQLite(r.Context(), body.Path)
+	if err != nil {
+		writePoolError(w, http.StatusBadRequest, "pool_sqlite_import_failed", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"result": res, "status": st})
+}
+
+func (s *server) handleAntigravityPoolDeleteAccount(w http.ResponseWriter, r *http.Request) {
+	pa := s.antigravityPoolAdmin(w)
+	if pa == nil {
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		writeAdminError(w, http.StatusBadRequest, "invalid_request", "account id is required")
+		return
+	}
+	st, err := pa.RemovePoolAccount(r.Context(), id)
+	if err != nil {
+		code := http.StatusNotFound
+		errKey := "pool_account_not_found"
+		if strings.Contains(err.Error(), "not initialized") {
+			code = http.StatusServiceUnavailable
+			errKey = "pool_unavailable"
+		}
+		writeAdminError(w, code, errKey, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, st)
+}
+
+func (s *server) handleAntigravityPoolOAuthStart(w http.ResponseWriter, r *http.Request) {
+	pa := s.antigravityPoolAdmin(w)
+	if pa == nil {
+		return
+	}
+	res, err := pa.StartPoolOAuth(r.Context())
+	if err != nil {
+		writePoolError(w, http.StatusBadRequest, "pool_oauth_start_failed", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *server) handleAntigravityPoolOAuthCancel(w http.ResponseWriter, r *http.Request) {
+	pa := s.antigravityPoolAdmin(w)
+	if pa == nil {
+		return
+	}
+	writeJSON(w, http.StatusOK, pa.CancelPoolOAuth(r.Context()))
 }
 
 func (s *server) handleAntigravityPoolReset(w http.ResponseWriter, r *http.Request) {
@@ -95,13 +179,15 @@ func (s *server) handleAntigravityPoolReset(w http.ResponseWriter, r *http.Reque
 	var body struct {
 		ID string `json:"id"`
 	}
-	if err := decodeJSON(r, &body); err != nil && !errors.Is(err, io.EOF) {
-		writeAdminError(w, http.StatusBadRequest, "invalid_request", err.Error())
-		return
+	if r.Body != nil && r.ContentLength != 0 {
+		if err := decodeJSON(r, &body); err != nil && !errors.Is(err, io.EOF) {
+			writeAdminError(w, http.StatusBadRequest, "invalid_request", err.Error())
+			return
+		}
 	}
 	st, err := pa.ResetPoolAccount(r.Context(), strings.TrimSpace(body.ID))
 	if err != nil {
-		writeAdminError(w, http.StatusInternalServerError, "pool_reset_failed", err.Error())
+		writePoolError(w, http.StatusInternalServerError, "pool_reset_failed", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, st)
@@ -136,4 +222,13 @@ func (s *server) handleAntigravityPoolAccountDisabled(w http.ResponseWriter, r *
 		return
 	}
 	writeJSON(w, http.StatusOK, st)
+}
+
+func writePoolError(w http.ResponseWriter, fallbackCode int, errKey string, err error) {
+	code := fallbackCode
+	if strings.Contains(err.Error(), "not initialized") {
+		code = http.StatusServiceUnavailable
+		errKey = "pool_unavailable"
+	}
+	writeAdminError(w, code, errKey, err.Error())
 }

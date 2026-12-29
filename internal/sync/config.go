@@ -31,9 +31,8 @@ const (
 	MaxTrackedDevices   = 64
 	MaxProcessedIDs     = 5000
 
-	// MasterReceiverDiscoveryID matches 9Router's hardware-bound primary receiver ID (sha256(hwHash + "9r-lan-discovery")[:16]).
-	MasterReceiverDiscoveryID = "12e54d70e966a481"
-	discoverySalt             = "9r-lan-discovery"
+	// Primary receiver hardware ID can be overridden via AISTUDIO2API_SYNC_MASTER_ID.
+	discoverySalt = "aistudio2api-lan-discovery"
 )
 
 var (
@@ -47,9 +46,6 @@ func ResolveDefaultPassphrase() string {
 	if v := strings.TrimSpace(os.Getenv("AISTUDIO2API_SYNC_PASSPHRASE")); v != "" {
 		return v
 	}
-	if v := strings.TrimSpace(os.Getenv("NINEROUTER_SYNC_PASSPHRASE")); v != "" {
-		return v
-	}
 	return ""
 }
 
@@ -58,7 +54,7 @@ func ResolveHostIdentity() (Role, string) {
 	if envRole := strings.ToLower(strings.TrimSpace(os.Getenv("AISTUDIO2API_SYNC_ROLE"))); envRole != "" {
 		switch Role(envRole) {
 		case RoleReceiver:
-			return RoleReceiver, MasterReceiverDiscoveryID
+			return RoleReceiver, readHardwareDiscoveryID()
 		case RoleSender:
 			return RoleSender, ""
 		}
@@ -66,7 +62,7 @@ func ResolveHostIdentity() (Role, string) {
 	if envRole := strings.ToLower(strings.TrimSpace(os.Getenv("SYNC_ROLE"))); envRole != "" {
 		switch Role(envRole) {
 		case RoleReceiver:
-			return RoleReceiver, MasterReceiverDiscoveryID
+			return RoleReceiver, readHardwareDiscoveryID()
 		case RoleSender:
 			return RoleSender, ""
 		}
@@ -75,7 +71,8 @@ func ResolveHostIdentity() (Role, string) {
 	hostRoleOnce.Do(func() {
 		id := readHardwareDiscoveryID()
 		hostDiscID = id
-		if id == MasterReceiverDiscoveryID {
+		masterID := strings.TrimSpace(strings.ToLower(os.Getenv("AISTUDIO2API_SYNC_MASTER_ID")))
+		if masterID != "" && id != "" && id == masterID {
 			hostRole = RoleReceiver
 		} else {
 			hostRole = RoleSender
@@ -199,7 +196,7 @@ type PushResult struct {
 	Errors  int `json:"errors"`
 }
 
-// Envelope matches 9Router universalSyncEngine v2 JSON wire payload.
+// Envelope defines AIStudio2API's encrypted sync v2 JSON wire payload.
 type Envelope struct {
 	SenderMachineID string         `json:"senderMachineId"`
 	Hostname        string         `json:"hostname,omitempty"`
@@ -220,7 +217,7 @@ type AccountPayload struct {
 	ProviderSpecificData *ProviderSpecificData `json:"providerSpecificData,omitempty"`
 }
 
-// ProviderSpecificData matches 9Router's aistudio2apiSync providerSpecificData layout.
+// ProviderSpecificData carries account cookie sync metadata inside AccountPayload.
 type ProviderSpecificData struct {
 	AIStudioAccount           string `json:"aistudioAccount,omitempty"`
 	AIStudioCookiesGzip       string `json:"aistudioCookiesGzip,omitempty"`
@@ -303,14 +300,36 @@ func SaveConfig(path string, cfg Config) error {
 	if err != nil {
 		return err
 	}
-	tmp := fmt.Sprintf("%s.tmp.%d", path, time.Now().UnixNano())
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	tmpFile, err := os.CreateTemp(dir, ".sync-cfg-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmp := tmpFile.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmp)
+		}
+	}()
+	if err := tmpFile.Chmod(0o600); err != nil {
+		_ = tmpFile.Close()
+		return err
+	}
+	if _, err := tmpFile.Write(data); err != nil {
+		_ = tmpFile.Close()
+		return err
+	}
+	if err := tmpFile.Sync(); err != nil {
+		_ = tmpFile.Close()
+		return err
+	}
+	if err := tmpFile.Close(); err != nil {
 		return err
 	}
 	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
 		return err
 	}
+	cleanup = false
 	return nil
 }
 

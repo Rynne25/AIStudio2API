@@ -409,12 +409,6 @@ func (c *antigravityController) ClearMITMError(_ context.Context) (api.Antigravi
 	return c.statusLocked(), nil
 }
 
-func (c *antigravityController) Import9Router(_ context.Context, overwrite bool) (mitm.ImportSummary, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.gateway.Import9Router(overwrite)
-}
-
 func (c *antigravityController) ApplyHosts(_ context.Context, takeOver bool) (mitm.HostsStatus, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -498,23 +492,62 @@ func (c *antigravityController) PoolStatus(_ context.Context) (mitm.PoolStatus, 
 	return pool.Status(), nil
 }
 
-func (c *antigravityController) UpdatePoolConfig(_ context.Context, cfg mitm.PoolConfig, resync bool) (mitm.PoolStatus, error) {
+func (c *antigravityController) UpdatePoolConfig(_ context.Context, cfg mitm.PoolConfig) (mitm.PoolStatus, error) {
 	pool := c.gateway.Pool()
 	if pool == nil {
 		return mitm.PoolStatus{}, fmt.Errorf("mitm pool is not initialized")
 	}
-	return pool.UpdateConfig(cfg, resync)
+	return pool.UpdateConfig(cfg)
 }
 
-func (c *antigravityController) SyncPool(_ context.Context) (mitm.PoolStatus, error) {
+func (c *antigravityController) AddPoolAccountsJSON(_ context.Context, raw []byte) (mitm.PoolImportResult, mitm.PoolStatus, error) {
+	pool := c.gateway.Pool()
+	if pool == nil {
+		return mitm.PoolImportResult{}, mitm.PoolStatus{}, fmt.Errorf("mitm pool is not initialized")
+	}
+	res, err := pool.ImportAccountsJSON(raw)
+	return res, pool.Status(), err
+}
+
+func (c *antigravityController) ImportPoolSQLite(_ context.Context, dbPath string) (mitm.PoolImportResult, mitm.PoolStatus, error) {
+	pool := c.gateway.Pool()
+	if pool == nil {
+		return mitm.PoolImportResult{}, mitm.PoolStatus{}, fmt.Errorf("mitm pool is not initialized")
+	}
+	res, err := pool.ImportAccountsFromSQLite(dbPath)
+	return res, pool.Status(), err
+}
+
+func (c *antigravityController) RemovePoolAccount(_ context.Context, id string) (mitm.PoolStatus, error) {
 	pool := c.gateway.Pool()
 	if pool == nil {
 		return mitm.PoolStatus{}, fmt.Errorf("mitm pool is not initialized")
 	}
-	if err := pool.Sync(); err != nil {
+	removed, err := pool.RemoveAccount(id)
+	if err != nil {
 		return pool.Status(), err
 	}
+	if !removed {
+		return pool.Status(), fmt.Errorf("account %q not found", id)
+	}
 	return pool.Status(), nil
+}
+
+func (c *antigravityController) StartPoolOAuth(ctx context.Context) (mitm.OAuthStartResult, error) {
+	pool := c.gateway.Pool()
+	if pool == nil {
+		return mitm.OAuthStartResult{}, fmt.Errorf("mitm pool is not initialized")
+	}
+	return pool.StartOAuthLogin(ctx)
+}
+
+func (c *antigravityController) CancelPoolOAuth(_ context.Context) mitm.PoolStatus {
+	pool := c.gateway.Pool()
+	if pool == nil {
+		return mitm.PoolStatus{Accounts: []mitm.PoolAccountView{}}
+	}
+	pool.CancelOAuthLogin()
+	return pool.Status()
 }
 
 func (c *antigravityController) ResetPoolAccount(_ context.Context, id string) (mitm.PoolStatus, error) {

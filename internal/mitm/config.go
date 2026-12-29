@@ -19,16 +19,6 @@ func DefaultUpstreamDNS() []string {
 	return []string{"1.1.1.1:53", "8.8.8.8:53", "8.8.4.4:53", "1.0.0.1:53"}
 }
 
-// Default9RouterDir returns the default 9router MITM directory on Windows when APPDATA is set.
-func Default9RouterDir() string {
-	if runtime.GOOS == "windows" {
-		if appData := strings.TrimSpace(os.Getenv("APPDATA")); appData != "" {
-			return filepath.Join(appData, "9router", "mitm")
-		}
-	}
-	return ""
-}
-
 // Config configures the native Antigravity MITM gateway.
 type Config struct {
 	Enabled            bool     `json:"enabled"`
@@ -43,19 +33,17 @@ type Config struct {
 	OverrideIDEVersion bool     `json:"overrideIdeVersion"`
 	BypassMode         bool     `json:"bypassMode"`
 	HideNativeModels   bool     `json:"hideNativeModels"`
-	Import9RouterDir   string   `json:"import9RouterDir"`
 	HostsPath          string   `json:"hostsPath,omitempty"`
 }
 
 // DefaultConfig returns safe defaults (disabled listener, hosts auto-manage off).
 func DefaultConfig() Config {
 	return Config{
-		ListenAddr:       DefaultListenAddr,
-		Dir:              DefaultDir,
-		HostsAutoManage:  false,
-		UpstreamDNS:      DefaultUpstreamDNS(),
-		HoldOnRestartMs:  DefaultHoldOnRestartMs,
-		Import9RouterDir: Default9RouterDir(),
+		ListenAddr:      DefaultListenAddr,
+		Dir:             DefaultDir,
+		HostsAutoManage: false,
+		UpstreamDNS:     DefaultUpstreamDNS(),
+		HoldOnRestartMs: DefaultHoldOnRestartMs,
 	}
 }
 
@@ -72,9 +60,6 @@ func (c Config) WithDefaults() Config {
 	} else {
 		c.UpstreamDNS = append([]string(nil), c.UpstreamDNS...)
 	}
-	if strings.TrimSpace(c.Import9RouterDir) == "" {
-		c.Import9RouterDir = Default9RouterDir()
-	}
 	if strings.TrimSpace(c.HostsPath) == "" {
 		c.HostsPath = DefaultHostsPath()
 	}
@@ -84,10 +69,10 @@ func (c Config) WithDefaults() Config {
 	return c
 }
 
-// AliasStore matches 9router aliases.json: {"antigravity": {"src": "target"}}.
+// AliasStore maps tool names to alias definitions: {"antigravity": {"src": "target"}}.
 type AliasStore map[string]map[string]string
 
-// CustomModel matches an entry in 9router custom-models.json.
+// CustomModel defines one mapped custom model entry in custom-models.json.
 type CustomModel struct {
 	ID               string   `json:"id"`
 	DisplayName      string   `json:"displayName"`
@@ -102,87 +87,14 @@ type CustomModel struct {
 	Enabled          bool     `json:"enabled"`
 }
 
-// CustomModelsStore matches 9router custom-models.json: {"antigravity": [...]}.
+// CustomModelsStore maps tool names to custom model definitions: {"antigravity": [...]}.
 type CustomModelsStore map[string][]CustomModel
 
-// HiddenModels matches 9router hidden-models.json: {"antigravity": [...]}.
+// HiddenModels maps tool names to hidden native model IDs: {"antigravity": [...]}.
 type HiddenModels map[string][]string
 
-// PlaceholderMap matches 9router placeholder-map.json: {"MODEL_PLACEHOLDER_M900": "id"}.
+// PlaceholderMap maps placeholder enum keys to model IDs: {"MODEL_PLACEHOLDER_M900": "id"}.
 type PlaceholderMap map[string]string
-
-// FailsafeConfig matches legacy 9router failsafe-config.json for optional import migration.
-type FailsafeConfig struct {
-	Enabled       bool `json:"enabled"`
-	FallbackOn429 bool `json:"fallbackOn429"`
-}
-
-// ReadLegacyFailsafeConfig reads failsafe-config.json from dir solely for one-time 9Router migration.
-func ReadLegacyFailsafeConfig(dir string) (FailsafeConfig, bool, error) {
-	if strings.TrimSpace(dir) == "" {
-		return FailsafeConfig{}, false, nil
-	}
-	var cfg FailsafeConfig
-	ok, err := loadJSONOptional(filepath.Join(dir, "failsafe-config.json"), &cfg)
-	return cfg, ok, err
-}
-
-var importFileList = []struct {
-	name string
-	perm os.FileMode
-}{
-	{name: "rootCA.crt", perm: 0o644},
-	{name: "rootCA.key", perm: 0o600},
-	{name: "aliases.json", perm: 0o644},
-	{name: "custom-models.json", perm: 0o644},
-	{name: "hidden-models.json", perm: 0o644},
-	{name: "placeholder-map.json", perm: 0o644},
-	{name: "failsafe-config.json", perm: 0o644},
-}
-
-// ImportSummary reports which files were copied, skipped, or missing during import.
-type ImportSummary struct {
-	Copied  []string `json:"copied"`
-	Skipped []string `json:"skipped"`
-	Missing []string `json:"missing"`
-}
-
-// ImportFrom9Router copies CA and mapping files from srcDir to dstDir without modifying srcDir.
-func ImportFrom9Router(srcDir, dstDir string, overwrite bool) (ImportSummary, error) {
-	var summary ImportSummary
-	if strings.TrimSpace(srcDir) == "" {
-		return summary, fmt.Errorf("mitm: source 9router directory is empty")
-	}
-	if strings.TrimSpace(dstDir) == "" {
-		return summary, fmt.Errorf("mitm: destination directory is empty")
-	}
-	if err := os.MkdirAll(dstDir, 0o755); err != nil {
-		return summary, fmt.Errorf("mitm: create dir %s: %w", dstDir, err)
-	}
-	for _, entry := range importFileList {
-		srcPath := filepath.Join(srcDir, entry.name)
-		data, err := os.ReadFile(srcPath)
-		if err != nil {
-			if os.IsNotExist(err) {
-				summary.Missing = append(summary.Missing, entry.name)
-				continue
-			}
-			return summary, fmt.Errorf("mitm: read %s: %w", srcPath, err)
-		}
-		dstPath := filepath.Join(dstDir, entry.name)
-		if !overwrite {
-			if _, statErr := os.Stat(dstPath); statErr == nil {
-				summary.Skipped = append(summary.Skipped, entry.name)
-				continue
-			}
-		}
-		if err := writeFileAtomic(dstPath, data, entry.perm); err != nil {
-			return summary, fmt.Errorf("mitm: copy %s: %w", entry.name, err)
-		}
-		summary.Copied = append(summary.Copied, entry.name)
-	}
-	return summary, nil
-}
 
 // LoadJSONFile reads and decodes a JSON file into dst.
 func LoadJSONFile(path string, dst any) error {

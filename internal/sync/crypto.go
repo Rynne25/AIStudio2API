@@ -22,8 +22,8 @@ import (
 )
 
 const (
-	topicSalt  = "9r-universal-topic-v2"
-	cipherSalt = "9r-universal-cipher-v2"
+	topicSalt  = "aistudio2api-sync-topic-v2"
+	cipherSalt = "aistudio2api-sync-cipher-v2"
 
 	scryptN = 16384
 	scryptR = 8
@@ -55,8 +55,8 @@ type encryptedWireV2 struct {
 	TS   int64  `json:"ts"`
 }
 
-// DeriveTopicAndKey computes the 9Router-compatible ntfy topic and AES-256 key.
-// Both values match crypto.createHash('sha256') and crypto.scryptSync defaults in Node.js.
+// DeriveTopicAndKey computes the AIStudio2API ntfy topic and AES-256 key.
+// Values are derived deterministically via SHA-256 and scrypt.
 func DeriveTopicAndKey(passphrase string) (topic string, key []byte, err error) {
 	if len(passphrase) < MinPassphraseLength {
 		return "", nil, fmt.Errorf("passphrase must be at least %d characters", MinPassphraseLength)
@@ -72,7 +72,7 @@ func DeriveTopicAndKey(passphrase string) (topic string, key []byte, err error) 
 	derivedKeyCache.mu.RUnlock()
 
 	sum := sha256.Sum256([]byte(passphrase + ":" + topicSalt))
-	topic = "r9_" + hex.EncodeToString(sum[:])[:24]
+	topic = "as2a_" + hex.EncodeToString(sum[:])[:24]
 
 	derived, err := scrypt.Key([]byte(passphrase), []byte(cipherSalt), scryptN, scryptR, scryptP, keyLen)
 	if err != nil {
@@ -88,7 +88,7 @@ func DeriveTopicAndKey(passphrase string) (topic string, key []byte, err error) 
 	return topic, derived, nil
 }
 
-// EncryptPayload encodes and encrypts any JSON-serializable object in 9Router v2 wire format.
+// EncryptPayload encodes and encrypts any JSON-serializable object in AIStudio2API v2 wire format.
 func EncryptPayload(payload any, key []byte) (string, error) {
 	if len(key) != keyLen {
 		return "", errors.New("invalid AES-256 key length")
@@ -134,7 +134,7 @@ func EncryptPayload(payload any, key []byte) (string, error) {
 	return string(out), nil
 }
 
-// DecryptPayload decrypts a 9Router v2 wire string into out.
+// DecryptPayload decrypts an AIStudio2API v2 wire string into out.
 func DecryptPayload(raw string, key []byte, out any) error {
 	if len(key) != keyLen {
 		return errors.New("invalid AES-256 key length")
@@ -207,7 +207,7 @@ func validateWireMetadata(version int, ts int64, now time.Time) error {
 	return nil
 }
 
-// CompressCookiesGzip serializes cookies as gzip-compressed base64 JSON matching 9Router.
+// CompressCookiesGzip serializes cookies as gzip-compressed base64 JSON.
 func CompressCookiesGzip(cookies []aistudio.StateCookie) (string, error) {
 	if len(cookies) == 0 {
 		return "", errors.New("no cookies to compress")

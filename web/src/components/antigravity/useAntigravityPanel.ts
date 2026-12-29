@@ -21,7 +21,6 @@ export function useAntigravityPanel(
   const savingSaver = ref(false)
   const savingPublicApi = ref(false)
   const tokenSaverPublicApi = ref(Boolean(cachedAntigravityStatus?.tokenSaverPublicApi))
-  const importOverwrite = ref(false)
   const mitmReady = ref(false)
   const saverReady = ref(false)
   const showMockTokenConfirm = ref(false)
@@ -170,17 +169,11 @@ export function useAntigravityPanel(
       'none',
     )
 
-  const importFrom9Router = () =>
-    runAction('import', async () => {
-      const res = await api.importAntigravity9Router(importOverwrite.value)
-      return `Đã nhập từ 9Router: chép ${res.copied.length}, bỏ qua ${res.skipped.length}, thiếu ${res.missing.length}.`
-    })
-
   const applyHosts = () =>
     runAction('hostsApply', async () => {
       const res = await api.applyAntigravityHosts(false)
       if (res.externalEntries && !res.managedActive) {
-        return 'Phát hiện mục hosts của 9Router bên ngoài, giữ nguyên để tránh xung đột.'
+        return 'Phát hiện mục hosts bên ngoài, giữ nguyên để tránh xung đột.'
       }
       return 'Đã áp dụng cấu hình hosts.'
     })
@@ -347,7 +340,6 @@ export function useAntigravityPanel(
     savingSaver,
     savingPublicApi,
     tokenSaverPublicApi,
-    importOverwrite,
     showMockTokenConfirm,
     mitmForm,
     saverForm,
@@ -360,7 +352,6 @@ export function useAntigravityPanel(
     stopMITM,
     reloadMITM,
     clearMITMError,
-    importFrom9Router,
     applyHosts,
     removeHosts,
     trustCA,

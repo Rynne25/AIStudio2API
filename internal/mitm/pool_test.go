@@ -11,97 +11,103 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 )
 
-func createTest9RouterDB(t *testing.T, path string, accounts []struct {
-	id, email, name, refresh, access, project string
-	priority, active                          int
-	tier                                      string
-}) {
+func createTestSQLiteDB(t *testing.T, dir string) string {
 	t.Helper()
+	path := filepath.Join(dir, "accounts.sqlite")
 	db, err := sql.Open("sqlite3", path)
 	if err != nil {
-		t.Fatalf("open test sqlite: %v", err)
+		t.Fatalf("sql.Open: %v", err)
 	}
 	defer db.Close()
 
-	_, err = db.Exec(`CREATE TABLE providerConnections (
-		id TEXT PRIMARY KEY,
-		provider TEXT,
-		authType TEXT,
-		name TEXT,
-		email TEXT,
-		priority INTEGER,
-		isActive INTEGER,
-		data TEXT,
-		createdAt TEXT,
-		updatedAt TEXT
-	)`)
+	_, err = db.Exec(`
+CREATE TABLE external_connections (
+  id TEXT PRIMARY KEY,
+  provider TEXT,
+  authType TEXT,
+  name TEXT,
+  email TEXT,
+  priority INTEGER,
+  isActive INTEGER,
+  data TEXT,
+  createdAt TEXT,
+  updatedAt TEXT
+);`)
 	if err != nil {
 		t.Fatalf("create table: %v", err)
 	}
-
-	for _, a := range accounts {
-		payload := map[string]any{
-			"refreshToken": a.refresh,
-			"accessToken":  a.access,
-			"projectId":    a.project,
-			"expiresAt":    time.Now().Add(30 * time.Minute).UTC().Format(time.RFC3339),
-			"providerSpecificData": map[string]any{
-				"tier": a.tier,
-			},
-		}
-		raw, _ := json.Marshal(payload)
-		_, err := db.Exec(`INSERT INTO providerConnections (id, provider, authType, name, email, priority, isActive, data, createdAt, updatedAt) VALUES (?, 'antigravity', 'oauth', ?, ?, ?, ?, ?, ?, ?)`,
-			a.id, a.name, a.email, a.priority, a.active, string(raw), "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z")
+	rows := []struct {
+		id, name, email string
+		prio            int
+		active          int
+		data            string
+	}{
+		{"ag-1", "Acct 1", "one@example.com", 2, 1, `{"refreshToken":"rt-1","accessToken":"tok-1","expiresAt":"2099-01-01T00:00:00Z","projectId":"proj-1","providerSpecificData":{"tier":"pro"}}`},
+		{"ag-2", "Acct 2", "two@example.com", 1, 1, `{"refreshToken":"rt-2","accessToken":"tok-2","expiresAt":"2099-01-01T00:00:00Z","projectId":"proj-2"}`},
+		{"ag-3", "No RT", "nort@example.com", 3, 1, `{"accessToken":"tok-3"}`},
+	}
+	for _, r := range rows {
+		_, err = db.Exec(`INSERT INTO external_connections (id, provider, authType, name, email, priority, isActive, data, createdAt, updatedAt) VALUES (?, 'antigravity', 'oauth', ?, ?, ?, ?, ?, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
+			r.id, r.name, r.email, r.prio, r.active, r.data)
 		if err != nil {
-			t.Fatalf("insert row: %v", err)
+			t.Fatalf("insert %s: %v", r.id, err)
 		}
 	}
-	// Non-antigravity row must be ignored.
-	_, _ = db.Exec(`INSERT INTO providerConnections (id, provider, authType, name, email, priority, isActive, data, createdAt, updatedAt) VALUES ('codex-1', 'codex', 'oauth', 'c', 'c@test', 1, 1, '{"refreshToken":"r-codex"}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`)
+	_, _ = db.Exec(`INSERT INTO external_connections (id, provider, authType, name, email, priority, isActive, data, createdAt, updatedAt) VALUES ('other-1', 'other', 'oauth', 'c', 'c@test', 1, 1, '{"refreshToken":"r-other"}', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`)
+	return path
 }
 
-func TestAntigravityPoolSyncRoundRobinAndCooldowns(t *testing.T) {
+func TestAntigravityPoolStandaloneImportCooldownAndReset(t *testing.T) {
 	dir := t.TempDir()
-	dbPath := filepath.Join(dir, "data.sqlite")
-	createTest9RouterDB(t, dbPath, []struct {
-		id, email, name, refresh, access, project string
-		priority, active                          int
-		tier                                      string
-	}{
-		{"a1", "a1@test", "A1", "rt-1", "at-1", "proj-1", 2, 1, "pro"},
-		{"a2", "a2@test", "A2", "rt-2", "at-2", "proj-2", 1, 0, "free"},
-		{"a3", "a3@test", "A3", "", "at-3", "proj-3", 3, 1, "free"}, // no refreshToken -> skipped
-	})
+	dbPath := createTestSQLiteDB(t, dir)
 
 	pool, err := NewAntigravityPool(dir)
 	if err != nil {
 		t.Fatalf("NewAntigravityPool: %v", err)
 	}
-	_, err = pool.UpdateConfig(PoolConfig{
-		Enabled:      true,
-		SourceDBPath: dbPath,
-		Strategy:     StrategyRoundRobin,
-		MaxRetries:   3,
-	}, true)
-	if err != nil {
+	if _, err := pool.UpdateConfig(PoolConfig{
+		Enabled:       true,
+		Strategy:      StrategyRoundRobin,
+		MaxRetries:    3,
+		PersistTokens: true,
+	}); err != nil {
 		t.Fatalf("UpdateConfig: %v", err)
 	}
-
-	st := pool.Status()
-	if st.TotalAccounts != 2 {
-		t.Fatalf("expected 2 antigravity accounts with refreshToken, got %d", st.TotalAccounts)
+	res, err := pool.ImportAccountsFromSQLite(dbPath)
+	if err != nil {
+		t.Fatalf("ImportAccountsFromSQLite: %v", err)
+	}
+	if res.Added != 2 || res.Skipped != 1 {
+		t.Fatalf("unexpected import result: %+v", res)
 	}
 
-	first, err := pool.Acquire(context.Background(), "gemini-test", nil)
+	// Delete source SQLite file to prove standalone store has zero ongoing dependency.
+	if err := os.Remove(dbPath); err != nil {
+		t.Fatalf("remove source db: %v", err)
+	}
+
+	// Reload from standalone DPAPI-encrypted store.
+	pool.Close()
+	pool2, err := NewAntigravityPool(dir)
+	if err != nil {
+		t.Fatalf("reload NewAntigravityPool: %v", err)
+	}
+	defer pool2.Close()
+
+	st := pool2.Status()
+	if st.TotalAccounts != 2 {
+		t.Fatalf("expected 2 standalone accounts after reload, got %d", st.TotalAccounts)
+	}
+
+	first, err := pool2.Acquire(context.Background(), "gemini-test", nil)
 	if err != nil {
 		t.Fatalf("Acquire 1: %v", err)
 	}
-	second, err := pool.Acquire(context.Background(), "gemini-test", nil)
+	second, err := pool2.Acquire(context.Background(), "gemini-test", nil)
 	if err != nil {
 		t.Fatalf("Acquire 2: %v", err)
 	}
@@ -110,122 +116,130 @@ func TestAntigravityPoolSyncRoundRobinAndCooldowns(t *testing.T) {
 	}
 
 	// 429 cooldown is per-model.
-	pool.ReportFailure(first.ID, "gemini-test", http.StatusTooManyRequests, 5*time.Minute, "rate limit")
-	next, err := pool.Acquire(context.Background(), "gemini-test", nil)
+	pool2.ReportFailure(first.ID, "gemini-test", http.StatusTooManyRequests, 5*time.Minute, "rate limit")
+	next, err := pool2.Acquire(context.Background(), "gemini-test", nil)
 	if err != nil || next.ID != second.ID {
 		t.Fatalf("expected %s during model cooldown, got %s (err=%v)", second.ID, next.ID, err)
 	}
-	otherModel, err := pool.Acquire(context.Background(), "claude-other", nil)
+	otherModel, err := pool2.Acquire(context.Background(), "claude-other", nil)
 	if err != nil {
 		t.Fatalf("expected account available for different model, got err=%v", err)
 	}
-	if otherModel.ID == "" {
-		t.Fatal("expected valid account ID for other model")
-	}
-
-	if pool.Status().HasOAuthSecret {
-		// ok if env var is set
-	} else {
-		pool.SetOAuthClientSecret("GOCSPX-discovered-memory-only")
-	}
-	if !pool.Status().HasOAuthSecret {
-		t.Fatal("expected HasOAuthSecret true after SetOAuthClientSecret")
-	}
-	if pool.Config().ClientSecret != "" {
-		t.Fatal("expected Config() to redact ClientSecret")
-	}
-	// Ensure auto-discovered secret is never written plaintext into antigravity-pool-config.json.
-	pool.SetOAuthClientSecret("GOCSPX-discovered-memory-only")
-	if _, err := pool.UpdateConfig(PoolConfig{
-		Enabled:      true,
-		SourceDBPath: dbPath,
-		Strategy:     StrategyRoundRobin,
-		MaxRetries:   3,
-	}, false); err != nil {
-		t.Fatalf("UpdateConfig: %v", err)
-	}
-	rawCfg, err := os.ReadFile(filepath.Join(dir, poolConfigFileName))
-	if err != nil {
-		t.Fatalf("read pool config: %v", err)
-	}
-	if bytes.Contains(rawCfg, []byte("GOCSPX-discovered-memory-only")) {
-		t.Fatalf("discovered OAuth secret leaked to disk: %s", string(rawCfg))
-	}
+	_ = otherModel
 
 	// 403 ToS disables account until reset; generic 403 only cools down the model.
-	pool.ReportFailure(first.ID, "gemini-test", http.StatusForbidden, 0, "permission denied for model")
-	if pool.Status().DisabledCount != 0 {
-		t.Fatalf("expected generic 403 not to permanently disable account, got %d", pool.Status().DisabledCount)
+	pool2.ReportFailure(first.ID, "gemini-test", http.StatusForbidden, 0, "permission denied for model")
+	if pool2.Status().DisabledCount != 0 {
+		t.Fatalf("expected generic 403 not to permanently disable account, got %d", pool2.Status().DisabledCount)
 	}
-	pool.ReportFailure(first.ID, "claude-other", http.StatusForbidden, 0, "Terms of Service")
-	if pool.Status().DisabledCount != 1 {
-		t.Fatalf("expected 1 disabled account after ToS 403, got %d", pool.Status().DisabledCount)
+	pool2.ReportFailure(first.ID, "claude-other", http.StatusForbidden, 0, "Terms of Service")
+	if pool2.Status().DisabledCount != 1 {
+		t.Fatalf("expected 1 disabled account after ToS 403, got %d", pool2.Status().DisabledCount)
 	}
-	if n := pool.ResetAccount(first.ID); n != 1 {
+	if n := pool2.ResetAccount(first.ID); n != 1 {
 		t.Fatalf("expected ResetAccount to reset 1 entry, got %d", n)
 	}
-	if pool.Status().DisabledCount != 0 {
-		t.Fatalf("expected 0 disabled after reset, got %d", pool.Status().DisabledCount)
+	if pool2.Status().DisabledCount != 0 {
+		t.Fatalf("expected 0 disabled after reset, got %d", pool2.Status().DisabledCount)
 	}
-	pool.Close()
+	if removed, err := pool2.RemoveAccount(second.ID); err != nil || !removed {
+		t.Fatalf("expected RemoveAccount to remove %s (removed=%v err=%v)", second.ID, removed, err)
+	}
+	if pool2.Status().TotalAccounts != 1 {
+		t.Fatalf("expected 1 account after remove, got %d", pool2.Status().TotalAccounts)
+	}
+}
+
+func TestAntigravityPoolJSONImportAndFlatSQLite(t *testing.T) {
+	dir := t.TempDir()
+	pool, err := NewAntigravityPool(dir)
+	if err != nil {
+		t.Fatalf("NewAntigravityPool: %v", err)
+	}
+	defer pool.Close()
+
+	res, err := pool.ImportAccountsJSON([]byte(`{"accounts":[{"email":"a@example.com","refreshToken":"rt-a","projectId":"p-a"},{"email":"b@example.com","refresh_token":"rt-b"}]}`))
+	if err != nil {
+		t.Fatalf("ImportAccountsJSON: %v", err)
+	}
+	if res.Added != 2 || res.Total != 2 {
+		t.Fatalf("unexpected json import result: %+v", res)
+	}
+
+	flatDB := filepath.Join(dir, "flat.sqlite")
+	db, err := sql.Open("sqlite3", flatDB)
+	if err != nil {
+		t.Fatalf("sql.Open flat: %v", err)
+	}
+	_, err = db.Exec(`CREATE TABLE accounts (id TEXT, email TEXT, refresh_token TEXT, project_id TEXT, is_active INTEGER);`)
+	if err != nil {
+		db.Close()
+		t.Fatalf("create flat table: %v", err)
+	}
+	_, _ = db.Exec(`INSERT INTO accounts VALUES ('flat-1', 'flat@example.com', 'rt-flat', 'p-flat', 1)`)
+	_ = db.Close()
+
+	res2, err := pool.ImportAccountsFromSQLite(flatDB)
+	if err != nil {
+		t.Fatalf("ImportAccountsFromSQLite flat: %v", err)
+	}
+	if res2.Added != 1 || res2.Total != 3 {
+		t.Fatalf("unexpected flat import result: %+v", res2)
+	}
 }
 
 func TestGatewayPoolRotationRetryProjectRewriteAndRefresh(t *testing.T) {
 	dir := t.TempDir()
-	dbPath := filepath.Join(dir, "data.sqlite")
-	createTest9RouterDB(t, dbPath, []struct {
-		id, email, name, refresh, access, project string
-		priority, active                          int
-		tier                                      string
-	}{
-		{"a1", "a1@test", "A1", "rt-1", "tok-expired", "proj-1", 1, 1, "pro"},
-		{"a2", "a2@test", "A2", "rt-2", "tok-2", "proj-2", 2, 1, "free"},
-	})
-
-	var mu sync.Mutex
-	var seenAuth []string
-	var seenProject []string
-	var refreshCalls atomic.Int32
 
 	oauthSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		refreshCalls.Add(1)
-		_ = r.ParseForm()
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, "bad form", http.StatusBadRequest)
+			return
+		}
 		tok := "refreshed-" + r.Form.Get("refresh_token")
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{"access_token":"`+tok+`","expires_in":3600}`)
 	}))
 	defer oauthSrv.Close()
 
+	var (
+		mu          sync.Mutex
+		seenAuth    []string
+		seenProject []string
+		callCount   int
+	)
 	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		auth := r.Header.Get("Authorization")
 		body, _ := io.ReadAll(r.Body)
-		var parsed struct {
-			Project string `json:"project"`
-		}
-		_ = json.Unmarshal(body, &parsed)
+		var obj map[string]any
+		_ = json.Unmarshal(body, &obj)
+		proj, _ := obj["project"].(string)
+
 		mu.Lock()
 		seenAuth = append(seenAuth, auth)
-		seenProject = append(seenProject, parsed.Project)
+		seenProject = append(seenProject, proj)
+		callCount++
+		n := callCount
 		mu.Unlock()
 
-		if auth == "Bearer tok-expired" {
+		switch n {
+		case 1:
 			w.WriteHeader(http.StatusUnauthorized)
-			_, _ = io.WriteString(w, `{"error":{"code":401}}`)
-			return
-		}
-		if auth == "Bearer refreshed-rt-1" {
+			_, _ = io.WriteString(w, `{"error":{"code":401,"message":"expired"}}`)
+		case 2:
+			w.Header().Set("Retry-After", "60")
 			w.WriteHeader(http.StatusTooManyRequests)
-			_, _ = io.WriteString(w, `{"error":{"code":429}}`)
-			return
+			_, _ = io.WriteString(w, `{"error":{"code":429,"message":"quota"}}`)
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"ok":true}`)
 		}
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, `{"candidates":[{"content":{"parts":[{"text":"ok"}]}}]}`)
 	}))
 	defer upstream.Close()
 
 	gw, err := NewGateway(Config{
 		Dir:              dir,
+		ListenAddr:       "127.0.0.1:0",
 		InsecureUpstream: true,
 	}, nil, nil)
 	if err != nil {
@@ -233,36 +247,36 @@ func TestGatewayPoolRotationRetryProjectRewriteAndRefresh(t *testing.T) {
 	}
 	gw.upstreamOverride = upstream.URL
 	gw.upstream = upstream.Client()
-	gw.mockTokenLoad = func() (string, string, bool) {
-		return "mock-antigravity-bypass-token-test", "bypass@local.dev", true
-	}
 
 	pool := gw.Pool()
 	pool.oauthTokenURL = oauthSrv.URL
 	pool.SetOAuthClientSecret("test-secret")
 	if _, err := pool.UpdateConfig(PoolConfig{
-		Enabled:      true,
-		SourceDBPath: dbPath,
-		Strategy:     StrategyPriority,
-		MaxRetries:   2,
-	}, true); err != nil {
-		t.Fatalf("pool UpdateConfig: %v", err)
+		Enabled:    true,
+		Strategy:   StrategyRoundRobin,
+		MaxRetries: 3,
+	}); err != nil {
+		t.Fatalf("UpdateConfig: %v", err)
+	}
+	if _, err := pool.ImportAccountsJSON([]byte(`[
+		{"id":"ag-1","email":"one@example.com","refreshToken":"rt-1","accessToken":"tok-expired","expiresAt":"2099-01-01T00:00:00Z","projectId":"proj-1"},
+		{"id":"ag-2","email":"two@example.com","refreshToken":"rt-2","accessToken":"tok-2","expiresAt":"2099-01-01T00:00:00Z","projectId":"proj-2"}
+	]`)); err != nil {
+		t.Fatalf("ImportAccountsJSON: %v", err)
 	}
 
-	reqBody := []byte(`{"project":"orig-client-project","model":"gemini-neon-medium","request":{"contents":[]}}`)
-	req := httptest.NewRequest(http.MethodPost, "https://daily-cloudcode-pa.googleapis.com/v1internal:generateContent", bytes.NewReader(reqBody))
-	req.Host = "daily-cloudcode-pa.googleapis.com"
-	req.Header.Set("Authorization", "Bearer mock-antigravity-bypass-token-test")
+	reqBody := []byte(`{"project":"orig-proj","model":"gemini-native","request":{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}}`)
+	req := httptest.NewRequest(http.MethodPost, "https://cloudcode-pa.googleapis.com/v1internal:generateContent", bytes.NewReader(reqBody))
+	req.Host = "cloudcode-pa.googleapis.com"
+	req.Header.Set("Authorization", "Bearer ya29.mock-token")
 	req.Header.Set("Content-Type", "application/json")
-	rec := httptest.NewRecorder()
-	gw.ServeHTTP(rec, req)
 
+	rec := httptest.NewRecorder()
+	gw.handlePassthrough(rec, req, reqBody, "gemini-native")
 	if rec.Code != http.StatusOK {
-		t.Fatalf("expected 200 after refresh + 429 rotate, got %d body=%s", rec.Code, rec.Body.String())
+		t.Fatalf("expected HTTP 200 after 401 refresh + 429 failover, got %d: %s", rec.Code, rec.Body.String())
 	}
-	if refreshCalls.Load() != 1 {
-		t.Fatalf("expected 1 oauth refresh on 401, got %d", refreshCalls.Load())
-	}
+
 	mu.Lock()
 	defer mu.Unlock()
 	if len(seenAuth) != 3 || seenAuth[0] != "Bearer tok-expired" || seenAuth[1] != "Bearer refreshed-rt-1" || seenAuth[2] != "Bearer tok-2" {

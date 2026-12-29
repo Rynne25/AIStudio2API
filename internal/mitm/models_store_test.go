@@ -33,7 +33,7 @@ func TestCustomModelCRUD(t *testing.T) {
 		t.Fatalf("expected 1 model, got %d", len(snap.CustomModels))
 	}
 	got := snap.CustomModels[0]
-	if got.ID != "9r-gemini-4-neon" {
+	if got.ID != "as-gemini-4-neon" {
 		t.Fatalf("unexpected ID: %q", got.ID)
 	}
 	if got.TargetModel != "aistudio2api/gemini-4-neon" {
@@ -47,7 +47,7 @@ func TestCustomModelCRUD(t *testing.T) {
 	}
 
 	// Toggle disabled (replace existing case-insensitively).
-	got.ID = "9R-GEMINI-4-NEON"
+	got.ID = "AS-GEMINI-4-NEON"
 	got.Enabled = false
 	snap, err = gw.UpsertCustomModel(got)
 	if err != nil {
@@ -68,7 +68,7 @@ func TestCustomModelCRUD(t *testing.T) {
 	}
 
 	// Delete existing succeeds.
-	snap, err = gw.DeleteCustomModel("9r-gemini-4-neon")
+	snap, err = gw.DeleteCustomModel("as-gemini-4-neon")
 	if err != nil {
 		t.Fatalf("DeleteCustomModel: %v", err)
 	}
