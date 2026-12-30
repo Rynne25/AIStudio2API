@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onActivated, onMounted, ref } from 'vue'
-import { EyeOff } from '@lucide/vue'
+import { EyeOff, KeyRound, Shield, SlidersHorizontal, Sparkles } from '@lucide/vue'
 import AntigravityModelsCard from './AntigravityModelsCard.vue'
 import DetailDialog from './DetailDialog.vue'
 import PageHeader from './PageHeader.vue'
@@ -22,6 +22,35 @@ defineOptions({ name: 'AntigravityPanel' })
 const emit = defineEmits<{
   notice: [message: string, tone: 'success' | 'error' | 'info']
 }>()
+
+type AntigravitySubTab = 'gateway' | 'pool' | 'models' | 'saver'
+const SUB_TAB_KEY = 'aistudio2api.antigravity.subTab'
+
+function readInitialSubTab(): AntigravitySubTab {
+  try {
+    const raw = window.localStorage.getItem(SUB_TAB_KEY)
+    if (raw === 'gateway' || raw === 'pool' || raw === 'models' || raw === 'saver') return raw
+  } catch {
+    // ignore storage errors
+  }
+  return 'gateway'
+}
+
+const activeSubTab = ref<AntigravitySubTab>(readInitialSubTab())
+const poolBadge = ref<{ healthy: number; total: number; enabled: boolean } | null>(null)
+
+function setSubTab(tab: AntigravitySubTab): void {
+  activeSubTab.value = tab
+  try {
+    window.localStorage.setItem(SUB_TAB_KEY, tab)
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function handlePoolSummary(summary: { healthy: number; total: number; enabled: boolean }): void {
+  poolBadge.value = summary
+}
 
 const modelsCard = ref<{ reload: () => Promise<void> } | null>(null)
 const showDoctorDialog = ref(false)
@@ -148,63 +177,160 @@ onActivated(() => {
         </div>
 
         <template v-if="status">
-          <AntigravityStatsBar :status="status" />
+          <div
+            role="tablist"
+            aria-label="Mục quản lý Antigravity"
+            class="aurora-enter flex flex-wrap items-center gap-1.5 rounded-xl border border-line bg-panel/80 p-1.5 backdrop-blur-xl"
+          >
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="activeSubTab === 'gateway'"
+              class="flex h-9 items-center gap-2 rounded-lg px-3.5 text-xs font-medium transition"
+              :class="
+                activeSubTab === 'gateway'
+                  ? 'border border-cyan-400/40 bg-gradient-to-r from-indigo-500/30 to-cyan-500/20 text-white shadow-[0_0_16px_rgba(34,211,238,0.18)]'
+                  : 'border border-transparent text-gray-300 hover:bg-white/5 hover:text-white'
+              "
+              @click="setSubTab('gateway')"
+            >
+              <Shield :size="14" aria-hidden="true" />
+              <span>Cổng & Hệ thống</span>
+            </button>
 
-          <section class="grid gap-4 xl:grid-cols-2">
-            <AntigravityMitmCard
-              v-model:mitm-form="mitmForm"
-              :status="status"
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="activeSubTab === 'pool'"
+              class="flex h-9 items-center gap-2 rounded-lg px-3.5 text-xs font-medium transition"
+              :class="
+                activeSubTab === 'pool'
+                  ? 'border border-cyan-400/40 bg-gradient-to-r from-indigo-500/30 to-cyan-500/20 text-white shadow-[0_0_16px_rgba(34,211,238,0.18)]'
+                  : 'border border-transparent text-gray-300 hover:bg-white/5 hover:text-white'
+              "
+              @click="setSubTab('pool')"
+            >
+              <KeyRound :size="14" aria-hidden="true" />
+              <span>Xoay tài khoản</span>
+              <span
+                v-if="poolBadge"
+                class="rounded-full border px-1.5 py-0.5 font-mono text-[10px] tabular-nums"
+                :class="
+                  poolBadge.enabled && poolBadge.healthy > 0
+                    ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                    : poolBadge.total > 0
+                      ? 'border-cyan-400/35 bg-cyan-500/10 text-cyan-200'
+                      : 'border-line bg-raised text-gray-400'
+                "
+              >
+                {{ poolBadge.healthy }}/{{ poolBadge.total }}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="activeSubTab === 'models'"
+              class="flex h-9 items-center gap-2 rounded-lg px-3.5 text-xs font-medium transition"
+              :class="
+                activeSubTab === 'models'
+                  ? 'border border-cyan-400/40 bg-gradient-to-r from-indigo-500/30 to-cyan-500/20 text-white shadow-[0_0_16px_rgba(34,211,238,0.18)]'
+                  : 'border border-transparent text-gray-300 hover:bg-white/5 hover:text-white'
+              "
+              @click="setSubTab('models')"
+            >
+              <Sparkles :size="14" aria-hidden="true" />
+              <span>Model AIStudio</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="activeSubTab === 'saver'"
+              class="flex h-9 items-center gap-2 rounded-lg px-3.5 text-xs font-medium transition"
+              :class="
+                activeSubTab === 'saver'
+                  ? 'border border-cyan-400/40 bg-gradient-to-r from-indigo-500/30 to-cyan-500/20 text-white shadow-[0_0_16px_rgba(34,211,238,0.18)]'
+                  : 'border border-transparent text-gray-300 hover:bg-white/5 hover:text-white'
+              "
+              @click="setSubTab('saver')"
+            >
+              <SlidersHorizontal :size="14" aria-hidden="true" />
+              <span>Token Saver</span>
+            </button>
+          </div>
+
+          <div v-show="activeSubTab === 'gateway'" class="flex flex-col gap-5">
+            <AntigravityStatsBar :status="status" />
+
+            <section class="grid gap-4 xl:grid-cols-2">
+              <AntigravityMitmCard
+                v-model:mitm-form="mitmForm"
+                :status="status"
+                :busy-action="busyAction"
+                :saving-m-i-t-m="savingMITM"
+                @start-m-i-t-m="startMITM"
+                @stop-m-i-t-m="stopMITM"
+                @reload-m-i-t-m="reloadMITM"
+                @clear-m-i-t-m-error="clearMITMError"
+                @trust-c-a="trustCA"
+                @apply-hosts="applyHosts"
+                @remove-hosts="removeHosts"
+                @inject-auth-bypass-confirm="showMockTokenConfirm = true"
+                @remove-auth-bypass="removeAuthBypass"
+                @save-m-i-t-m="saveMITM"
+                @open-doctor="showDoctorDialog = true"
+              />
+
+              <AntigravityTokenSaverStatsCard
+                :stats="status.stats"
+                @open-simulator="showSimulatorDialog = true"
+              />
+            </section>
+
+            <AntigravitySystemCard
+              :auto-update-info="autoUpdateInfo"
+              :auto-start-info="autoStartInfo"
               :busy-action="busyAction"
-              :saving-m-i-t-m="savingMITM"
-              @start-m-i-t-m="startMITM"
-              @stop-m-i-t-m="stopMITM"
-              @reload-m-i-t-m="reloadMITM"
-              @clear-m-i-t-m-error="clearMITMError"
-              @trust-c-a="trustCA"
-              @apply-hosts="applyHosts"
-              @remove-hosts="removeHosts"
-              @inject-auth-bypass-confirm="showMockTokenConfirm = true"
-              @remove-auth-bypass="removeAuthBypass"
-              @save-m-i-t-m="saveMITM"
-              @open-doctor="showDoctorDialog = true"
+              @toggle-auto-update="toggleAutoUpdate"
+              @toggle-auto-start="toggleAutoStart"
             />
 
+            <AntigravityWatchdogCard />
+          </div>
+
+          <div v-show="activeSubTab === 'pool'" class="flex flex-col gap-5">
+            <AntigravityPoolCard
+              @notice="(msg, tone) => emit('notice', msg, tone)"
+              @summary="handlePoolSummary"
+            />
+          </div>
+
+          <div v-show="activeSubTab === 'models'" class="flex flex-col gap-5">
+            <AntigravityModelsCard
+              ref="modelsCard"
+              @notice="(msg, tone) => emit('notice', msg, tone)"
+            />
+          </div>
+
+          <div v-show="activeSubTab === 'saver'" class="flex flex-col gap-5">
             <AntigravityTokenSaverStatsCard
               :stats="status.stats"
               @open-simulator="showSimulatorDialog = true"
             />
-          </section>
 
-          <AntigravityPoolCard
-            @notice="(msg, tone) => emit('notice', msg, tone)"
-          />
+            <AntigravityTokenSaverCard
+              v-model:saver-form="saverForm"
+              :saving-saver="savingSaver"
+              :public-api-enabled="tokenSaverPublicApi"
+              :saving-public-api="savingPublicApi"
+              @save-token-saver="saveTokenSaver"
+              @toggle-public-api="toggleTokenSaverPublicApi"
+              @open-simulator="showSimulatorDialog = true"
+            />
 
-          <AntigravityModelsCard
-            ref="modelsCard"
-            @notice="(msg, tone) => emit('notice', msg, tone)"
-          />
-
-          <AntigravitySystemCard
-            :auto-update-info="autoUpdateInfo"
-            :auto-start-info="autoStartInfo"
-            :busy-action="busyAction"
-            @toggle-auto-update="toggleAutoUpdate"
-            @toggle-auto-start="toggleAutoStart"
-          />
-
-          <AntigravityTokenSaverCard
-            v-model:saver-form="saverForm"
-            :saving-saver="savingSaver"
-            :public-api-enabled="tokenSaverPublicApi"
-            :saving-public-api="savingPublicApi"
-            @save-token-saver="saveTokenSaver"
-            @toggle-public-api="toggleTokenSaverPublicApi"
-            @open-simulator="showSimulatorDialog = true"
-          />
-
-          <AntigravityWatchdogCard />
-
-          <AntigravityEventsCard :events="recentEvents" />
+            <AntigravityEventsCard :events="recentEvents" />
+          </div>
         </template>
       </div>
     </div>
