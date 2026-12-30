@@ -1,9 +1,9 @@
 param(
     [ValidateSet("Bootstrap", "Deploy", "Rollback", "Status")]
     [string]$Mode = "Deploy",
-    [string]$RuntimeDir = "D:\AIStudio2API-runtime",
-    [string]$NewBinary = "D:\AIStudio2API\dist\bin\aistudio2api-antigravity.exe",
-    [string]$SwitcherBinary = "D:\AIStudio2API\dist\bin\aistudio-switch.exe",
+    [string]$RuntimeDir = $(if ($env:AISTUDIO2API_RUNTIME_DIR) { $env:AISTUDIO2API_RUNTIME_DIR } else { Join-Path (Split-Path $PSScriptRoot -Parent) "runtime-bluegreen" }),
+    [string]$NewBinary = $(Join-Path (Split-Path $PSScriptRoot -Parent) "dist\bin\aistudio2api-antigravity.exe"),
+    [string]$SwitcherBinary = $(Join-Path (Split-Path $PSScriptRoot -Parent) "dist\bin\aistudio-switch.exe"),
     [int]$HealthTimeoutSec = 30,
     [int]$DrainTimeoutSec = 120
 )
