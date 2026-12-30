@@ -48,6 +48,9 @@ func localDay(at int64) (int64, int64) {
 
 // bucketStarts 返回覆盖 [from, to) 的对齐分桶起点；按天分桶按时区自然日对齐，其余按查询起点的时区偏移对齐
 func bucketStarts(from, to time.Time, size time.Duration, location *time.Location) []int64 {
+	if location == nil {
+		location = time.UTC
+	}
 	var starts []int64
 	if size >= 24*time.Hour {
 		year, month, day := from.In(location).Date()
