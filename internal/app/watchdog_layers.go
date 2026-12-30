@@ -52,7 +52,7 @@ func (m *runtimeManager) diagnoseRequestsLayer(ctx context.Context, now time.Tim
 	if m.ledger == nil {
 		return nil
 	}
-	report, err := m.ledger.Usage(ctx, api.UsageQuery{From: now.Add(-watchdogWindow), To: now, Location: time.Local})
+	report, err := m.ledger.Usage(ctx, api.UsageQuery{From: now.Add(-watchdogWindow), To: now, Bucket: watchdogWindow, Location: time.Local})
 	if err != nil {
 		return nil
 	}

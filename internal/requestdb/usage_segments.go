@@ -62,6 +62,9 @@ func bucketStarts(from, to time.Time, size time.Duration, location *time.Locatio
 			starts = append(starts, start.UnixMilli())
 		}
 	}
+	if size <= 0 {
+		return nil
+	}
 	_, offset := from.In(location).Zone()
 	step, shift := size.Milliseconds(), int64(offset)*1000
 	for at := floorDiv(from.UnixMilli()+shift, step)*step - shift; at < to.UnixMilli(); at += step {
