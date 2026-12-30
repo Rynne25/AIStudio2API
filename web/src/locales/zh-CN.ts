@@ -271,6 +271,8 @@ export const messages = {
   'accounts.verifyAccount': '验证账户',
   'accounts.refreshFailed': '刷新失败',
   'accounts.saved': '账户已保存',
+  'accounts.importVault': '从 2FA 仓库 / 其他浏览器导入',
+  'accounts.importVaultHelp': '使用 PIN 解密 Camoucat session_state 并检测 Edge/Brave',
   'accounts.remoteAdd': '远程添加',
   'accounts.remoteHttps': '命令需要 HTTPS 地址，请用实例的 HTTPS 地址打开本页',
   'accounts.remoteSource': '账户来源',

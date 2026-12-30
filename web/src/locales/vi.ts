@@ -289,6 +289,8 @@ export const messages: Record<TranslationKey, string> = {
   'accounts.verifyAccount': 'Xác minh tài khoản',
   'accounts.refreshFailed': 'Làm mới thất bại',
   'accounts.saved': 'Đã lưu tài khoản',
+  'accounts.importVault': 'Nhập từ Kho 2FA / trình duyệt khác',
+  'accounts.importVaultHelp': 'Giải mã session_state (Camoucat) bằng PIN & quét Edge/Brave',
   'accounts.remoteAdd': 'Thêm từ xa',
   'accounts.remoteHttps':
     'Lệnh cần một địa chỉ HTTPS. Hãy mở trang này bằng địa chỉ HTTPS của phiên bản dịch vụ',

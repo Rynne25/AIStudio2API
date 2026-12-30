@@ -289,6 +289,8 @@ export const messages: Record<TranslationKey, string> = {
   'accounts.verifyAccount': 'Konto verifizieren',
   'accounts.refreshFailed': 'Fehlgeschlagen',
   'accounts.saved': 'Konto gespeichert',
+  'accounts.importVault': 'Aus 2FA-Vault / anderen Browsern importieren',
+  'accounts.importVaultHelp': 'Camoucat session_state mit PIN entschlüsseln & Edge/Brave erkennen',
   'accounts.remoteAdd': 'Remote hinzufügen',
   'accounts.remoteHttps':
     'Der Befehl braucht eine HTTPS-Adresse. Öffnen Sie diese Seite über die HTTPS-Adresse der Instanz',

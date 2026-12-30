@@ -273,6 +273,8 @@ export const messages: Record<TranslationKey, string> = {
   'accounts.verifyAccount': '驗證帳號',
   'accounts.refreshFailed': '重新整理失敗',
   'accounts.saved': '帳號已儲存',
+  'accounts.importVault': '從 2FA 倉庫 / 其他瀏覽器匯入',
+  'accounts.importVaultHelp': '使用 PIN 解密 Camoucat session_state 並偵測 Edge/Brave',
   'accounts.remoteAdd': '遠端新增',
   'accounts.remoteHttps': '指令需要 HTTPS 位址，請用執行個體的 HTTPS 位址開啟本頁',
   'accounts.remoteSource': '帳號來源',

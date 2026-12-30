@@ -285,6 +285,8 @@ export const messages: Record<TranslationKey, string> = {
   'accounts.verifyAccount': '계정 인증',
   'accounts.refreshFailed': '새로고침 실패',
   'accounts.saved': '계정을 저장했습니다',
+  'accounts.importVault': '2FA Vault / 다른 브라우저에서 가져오기',
+  'accounts.importVaultHelp': 'PIN으로 Camoucat session_state 복호화 및 Edge/Brave 감지',
   'accounts.remoteAdd': '원격으로 추가',
   'accounts.remoteHttps':
     '명령에는 HTTPS 주소가 필요합니다. 인스턴스의 HTTPS 주소로 이 페이지를 여세요',

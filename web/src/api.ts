@@ -31,9 +31,11 @@ import type {
   CamoufoxVersionReport,
   ChromeImportInput,
   ChromeProfileTier,
+  ChromiumBrowserEntry,
   CookieAccountsInput,
   CookieBrowser,
   CookieImportInput,
+  VaultAccountEntry,
   FirstEventLatency,
   ChromeImportProfile,
   MitmDoctorReport,
@@ -248,6 +250,26 @@ export const api = {
         `/api/accounts/import/browsers?${new URLSearchParams({ proxy })}`,
       )
     ).browsers,
+  chromiumBrowsers: async () =>
+    (await requestJSON<{ browsers: ChromiumBrowserEntry[] }>('/api/accounts/import/chromium-browsers'))
+      .browsers,
+  discoverVaultAccounts: (input: { baseUrl: string; pin: string }) =>
+    requestJSON<{ baseUrl: string; accounts: VaultAccountEntry[]; browsers: ChromiumBrowserEntry[] }>(
+      '/api/accounts/import/vault/discover',
+      { method: 'POST', body: jsonBody(input) },
+    ),
+  importVaultAccounts: (input: {
+    baseUrl: string
+    pin: string
+    emails: string[]
+    proxy: string
+    locale: string
+    timezone: string
+  }) =>
+    requestJSON<{ id: string }>('/api/accounts/import/vault', {
+      method: 'POST',
+      body: jsonBody(input),
+    }),
   discoverCookieAccounts: async (input: CookieImportInput) =>
     (
       await requestJSON<{ accounts: CookieBrowser[] }>('/api/accounts/import/cookies/discover', {

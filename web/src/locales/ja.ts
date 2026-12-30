@@ -289,6 +289,8 @@ export const messages: Record<TranslationKey, string> = {
   'accounts.verifyAccount': 'アカウントを認証',
   'accounts.refreshFailed': '更新失敗',
   'accounts.saved': 'アカウントを保存しました',
+  'accounts.importVault': '2FA Vault / 他のブラウザからインポート',
+  'accounts.importVaultHelp': 'PINでCamoucat session_stateを復号・Edge/Braveを検出',
   'accounts.remoteAdd': 'リモートで追加',
   'accounts.remoteHttps':
     'コマンドには HTTPS アドレスが必要です。インスタンスの HTTPS アドレスでこのページを開いてください',

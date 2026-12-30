@@ -37,6 +37,7 @@ import LinkedText from './LinkedText.vue'
 import LoginViewer from './LoginViewer.vue'
 import PageHeader from './PageHeader.vue'
 import RemoteSyncModal from './RemoteSyncModal.vue'
+import VaultImportModal from './accounts/VaultImportModal.vue'
 import StagedRefreshIcon from './StagedRefreshIcon.vue'
 import UiIcon from './UiIcon.vue'
 import UiPager from './UiPager.vue'
@@ -69,6 +70,7 @@ const showBrowserLogin = ref(false)
 const showChromeImport = ref(false)
 const showCookieImport = ref(false)
 const showBrowserImport = ref(false)
+const showVaultImport = ref(false)
 const editingAccountID = ref('')
 const pendingAction = ref('')
 const showPairingDialog = ref(false)
@@ -246,6 +248,7 @@ function anyModalOpen(): boolean {
     showChromeImport.value ||
     showCookieImport.value ||
     showBrowserImport.value ||
+    showVaultImport.value ||
     showPairingDialog.value ||
     showRemoteSyncModal.value
   )
@@ -452,6 +455,17 @@ function closeBrowserImport(): void {
   showBrowserImport.value = false
 }
 
+async function openVaultImport(): Promise<void> {
+  captureAddModalTrigger()
+  await commitDelete()
+  showVaultImport.value = true
+}
+
+function closeVaultImport(): void {
+  if (pendingAction.value === 'vault-import') return
+  showVaultImport.value = false
+}
+
 function switchToCookiePaste(): void {
   closeBrowserImport()
   void openCookieImport()
@@ -491,6 +505,12 @@ const addMethods = computed<
     help: 'accounts.readBrowserHelp',
     icon: 'fingerprint',
     action: () => void openBrowserImport(),
+  },
+  {
+    label: 'accounts.importVault',
+    help: 'accounts.importVaultHelp',
+    icon: 'importAccounts',
+    action: () => void openVaultImport(),
   },
   {
     label: 'accounts.remoteAdd',
@@ -954,6 +974,16 @@ watch(
         @close="showRemoteSyncModal = false"
         @notice="(msg, tone) => emit('notice', msg, tone)"
         @imported="emit('refresh')"
+      />
+      <VaultImportModal
+        :open="showVaultImport"
+        :account-environment="accountEnvironment"
+        :pending-action="pendingAction"
+        :run-action="runAction"
+        :clear-pending-action="() => (pendingAction = '')"
+        :on-action-error="actionError"
+        :restore-modal-focus="restoreModalFocus"
+        @close="closeVaultImport"
       />
     </div>
   </section>

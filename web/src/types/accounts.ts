@@ -190,6 +190,24 @@ export interface CookieBrowser {
   benefit_tier?: string
 }
 
+export interface ChromiumBrowserEntry {
+  id: string
+  name: string
+  root: string
+  exists: boolean
+  profiles: number
+}
+
+export interface VaultAccountEntry {
+  id: string
+  email: string
+  hasSession: boolean
+  canDecrypt: boolean
+  cookies: number
+  imported: boolean
+  note?: string
+}
+
 export interface AccountCounters {
   total: number
   ready: number
