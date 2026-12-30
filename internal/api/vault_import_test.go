@@ -46,8 +46,15 @@ func TestVaultDecryptAndURLValidation(t *testing.T) {
 		t.Fatalf("expected decrypt error for wrong PIN")
 	}
 
-	if u, err := normalizeVaultBaseURL(""); err != nil || u != defaultVaultBaseURL {
-		t.Fatalf("default URL mismatch: %q %v", u, err)
+	if _, err := normalizeVaultBaseURL(""); err == nil {
+		t.Fatalf("expected empty vault URL to be rejected when %s is unset", vaultURLEnv)
+	}
+	t.Setenv(vaultURLEnv, "https://vault.example.com/")
+	if u, err := normalizeVaultBaseURL(""); err != nil || u != "https://vault.example.com" {
+		t.Fatalf("env vault URL mismatch: %q %v", u, err)
+	}
+	if _, err := normalizeVaultBaseURL("https://user:pass@vault.example.com"); err == nil {
+		t.Fatalf("expected credentialed URL to be rejected")
 	}
 	if _, err := normalizeVaultBaseURL("http://example.com"); err == nil {
 		t.Fatalf("expected remote http URL to be rejected")
@@ -115,5 +122,11 @@ func TestVaultDiscoverHandler(t *testing.T) {
 	}
 	if len(parsed.Accounts) != 2 || !parsed.Accounts[0].CanDecrypt || parsed.Accounts[0].Cookies != 4 || parsed.Accounts[1].HasSession {
 		t.Fatalf("unexpected discover result: %+v", parsed.Accounts)
+	}
+	if !vaultLoopbackAllowed(mockVault.URL) {
+		t.Fatalf("expected mock loopback vault to be allowed")
+	}
+	if vaultLoopbackAllowed("https://vault.example.com") {
+		t.Fatalf("expected remote vault to use SSRF-hardened transport")
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -24,11 +25,12 @@ import (
 )
 
 const (
-	defaultVaultBaseURL = "https://vault.example.com"
-	vaultSessionSalt    = "kho_2fa_session_salt_v1"
-	vaultPBKDF2Iters    = 100_000
-	vaultHTTPTimeout    = 15 * time.Second
-	maxVaultBodyBytes   = 16 << 20
+	vaultURLEnv       = "AISTUDIO2API_VAULT_URL"
+	vaultSessionSalt  = "kho_2fa_session_salt_v1"
+	vaultPBKDF2Iters  = 100_000
+	vaultHTTPTimeout  = 15 * time.Second
+	maxVaultBodyBytes = 16 << 20
+	maxVaultAccounts  = 250
 )
 
 type vaultListRequest struct {
@@ -68,7 +70,7 @@ type vaultRawAccount struct {
 type chromiumBrowserEntry struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
-	Root     string `json:"root"`
+	Root     string `json:"-"`
 	Exists   bool   `json:"exists"`
 	Profiles int    `json:"profiles"`
 }
@@ -76,11 +78,17 @@ type chromiumBrowserEntry struct {
 func normalizeVaultBaseURL(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		raw = defaultVaultBaseURL
+		raw = strings.TrimSpace(os.Getenv(vaultURLEnv))
+	}
+	if raw == "" {
+		return "", errors.New("vault URL is required")
 	}
 	u, err := url.Parse(raw)
 	if err != nil {
 		return "", fmt.Errorf("invalid vault URL: %w", err)
+	}
+	if u.User != nil {
+		return "", errors.New("vault URL must not contain credentials")
 	}
 	if !strings.EqualFold(u.Scheme, "https") && !strings.EqualFold(u.Scheme, "http") {
 		return "", errors.New("vault URL must use http or https")
@@ -88,13 +96,18 @@ func normalizeVaultBaseURL(raw string) (string, error) {
 	if u.Host == "" {
 		return "", errors.New("vault URL host is required")
 	}
-	if strings.EqualFold(u.Scheme, "http") && u.Hostname() != "127.0.0.1" && u.Hostname() != "localhost" {
+	host := strings.ToLower(strings.Trim(u.Hostname(), "[]"))
+	if strings.EqualFold(u.Scheme, "http") && host != "127.0.0.1" && host != "localhost" && host != "::1" {
 		return "", errors.New("remote vault URL must use https")
 	}
 	return strings.TrimRight(u.Scheme+"://"+u.Host+u.Path, "/"), nil
 }
 
-func decryptVaultSession(encB64, pin string) (string, error) {
+func deriveVaultKey(pin string) []byte {
+	return pbkdf2.Key([]byte(pin), []byte(vaultSessionSalt), vaultPBKDF2Iters, 32, sha256.New)
+}
+
+func decryptVaultSessionWithKey(encB64 string, key []byte) (string, error) {
 	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(encB64))
 	if err != nil {
 		return "", err
@@ -102,9 +115,7 @@ func decryptVaultSession(encB64, pin string) (string, error) {
 	if len(raw) < 12+16 {
 		return "", errors.New("session payload too short")
 	}
-	key := pbkdf2.Key([]byte(pin), []byte(vaultSessionSalt), vaultPBKDF2Iters, 32, sha256.New)
 	block, err := aes.NewCipher(key)
-	clear(key)
 	if err != nil {
 		return "", err
 	}
@@ -119,14 +130,37 @@ func decryptVaultSession(encB64, pin string) (string, error) {
 	return string(plain), nil
 }
 
+func decryptVaultSession(encB64, pin string) (string, error) {
+	key := deriveVaultKey(pin)
+	defer clear(key)
+	return decryptVaultSessionWithKey(encB64, key)
+}
+
+func vaultLoopbackAllowed(baseURL string) bool {
+	u, err := url.Parse(baseURL)
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(strings.Trim(u.Hostname(), "[]"))
+	return host == "127.0.0.1" || host == "localhost" || host == "::1"
+}
+
 func fetchVaultAccounts(ctx context.Context, baseURL, pin string) ([]vaultRawAccount, error) {
 	jar, err := cookiejar.New(nil)
 	if err != nil {
 		return nil, err
 	}
+	// Remote vaults use the SSRF-hardened transport that blocks RFC1918, loopback, link-local,
+	// and DNS-rebinding targets at connect time. Loopback HTTP is only permitted when explicitly
+	// targeted (e.g. local vault server or test mock).
+	transport := http.DefaultTransport
+	if !vaultLoopbackAllowed(baseURL) {
+		transport = remoteMediaTransport()
+	}
 	client := &http.Client{
-		Jar:     jar,
-		Timeout: vaultHTTPTimeout,
+		Jar:       jar,
+		Timeout:   vaultHTTPTimeout,
+		Transport: transport,
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
@@ -140,7 +174,8 @@ func fetchVaultAccounts(ctx context.Context, baseURL, pin string) ([]vaultRawAcc
 	loginReq.Header.Set("User-Agent", "AIStudio2API-VaultImport/1.0")
 	loginResp, err := client.Do(loginReq)
 	if err != nil {
-		return nil, fmt.Errorf("connect vault: %w", err)
+		slog.Warn("vault login connection failed", "error", err)
+		return nil, errors.New("could not connect to vault server")
 	}
 	rawLogin, _ := io.ReadAll(io.LimitReader(loginResp.Body, 64<<10))
 	_ = loginResp.Body.Close()
@@ -161,12 +196,13 @@ func fetchVaultAccounts(ctx context.Context, baseURL, pin string) ([]vaultRawAcc
 	req.Header.Set("User-Agent", "AIStudio2API-VaultImport/1.0")
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("list vault accounts: %w", err)
+		slog.Warn("vault accounts fetch failed", "error", err)
+		return nil, errors.New("could not list vault accounts")
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxVaultBodyBytes))
 	_ = resp.Body.Close()
 	if err != nil {
-		return nil, err
+		return nil, errors.New("failed to read vault response")
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, fmt.Errorf("vault accounts HTTP %d", resp.StatusCode)
@@ -179,7 +215,7 @@ func fetchVaultAccounts(ctx context.Context, baseURL, pin string) ([]vaultRawAcc
 	}
 	var list []vaultRawAccount
 	if err := json.Unmarshal(raw, &list); err != nil {
-		return nil, fmt.Errorf("parse vault response: %w", err)
+		return nil, errors.New("invalid vault response format")
 	}
 	return list, nil
 }
@@ -231,6 +267,11 @@ func (s *server) handleVaultDiscover(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	existing := s.existingAccountEmails(r.Context())
+	if len(rawAccounts) > maxVaultAccounts {
+		rawAccounts = rawAccounts[:maxVaultAccounts]
+	}
+	vaultKey := deriveVaultKey(input.PIN)
+	defer clear(vaultKey)
 	entries := make([]vaultAccountEntry, 0, len(rawAccounts))
 	for _, acc := range rawAccounts {
 		email := strings.TrimSpace(acc.Email)
@@ -245,7 +286,7 @@ func (s *server) handleVaultDiscover(w http.ResponseWriter, r *http.Request) {
 		}
 		if enc := vaultSessionField(acc); enc != "" {
 			entry.HasSession = true
-			if plain, decErr := decryptVaultSession(enc, input.PIN); decErr == nil {
+			if plain, decErr := decryptVaultSessionWithKey(enc, vaultKey); decErr == nil {
 				if state, parseErr := aistudio.ParseCookieText(plain); parseErr == nil {
 					entry.CanDecrypt = true
 					entry.Cookies = len(state.Cookies)
@@ -295,6 +336,11 @@ func (s *server) handleVaultImport(w http.ResponseWriter, r *http.Request) {
 		email string
 		plain string
 	}
+	if len(rawAccounts) > maxVaultAccounts {
+		rawAccounts = rawAccounts[:maxVaultAccounts]
+	}
+	vaultKey := deriveVaultKey(input.PIN)
+	defer clear(vaultKey)
 	var items []selectedItem
 	for _, acc := range rawAccounts {
 		em := strings.TrimSpace(acc.Email)
@@ -305,7 +351,7 @@ func (s *server) handleVaultImport(w http.ResponseWriter, r *http.Request) {
 		if enc == "" {
 			continue
 		}
-		plain, decErr := decryptVaultSession(enc, input.PIN)
+		plain, decErr := decryptVaultSessionWithKey(enc, vaultKey)
 		if decErr != nil {
 			continue
 		}

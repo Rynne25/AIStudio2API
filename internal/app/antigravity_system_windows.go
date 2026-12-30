@@ -62,7 +62,10 @@ func startupScriptPath() string {
 			return candidate
 		}
 	}
-	return `D:\AIStudio2API-runtime\start-bluegreen.ps1`
+	if exe, err := os.Executable(); err == nil {
+		return filepath.Join(filepath.Dir(exe), "start-bluegreen.ps1")
+	}
+	return "start-bluegreen.ps1"
 }
 
 func psSingleQuote(s string) string {

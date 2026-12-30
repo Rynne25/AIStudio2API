@@ -420,20 +420,15 @@ func readRefreshTokenFromStateDB(dbPath string) string {
 		return ""
 	}
 	tmpPath := tmp.Name()
-	_ = tmp.Close()
 	defer func() { _ = os.Remove(tmpPath) }()
 
 	src, err := os.Open(dbPath)
 	if err != nil {
+		_ = tmp.Close()
 		return ""
 	}
-	dst, err := os.Create(tmpPath)
-	if err != nil {
-		_ = src.Close()
-		return ""
-	}
-	_, copyErr := io.Copy(dst, io.LimitReader(src, 32<<20))
-	_ = dst.Close()
+	_, copyErr := io.Copy(tmp, io.LimitReader(src, 32<<20))
+	_ = tmp.Close()
 	_ = src.Close()
 	if copyErr != nil {
 		return ""

@@ -525,7 +525,10 @@ export const api = {
       },
     ),
   exportAntigravityPool: () =>
-    requestJSON<AntigravityPoolExportAccount[]>('/api/antigravity/pool/export'),
+    requestJSON<AntigravityPoolExportAccount[]>('/api/antigravity/pool/export', {
+      method: 'POST',
+      body: jsonBody({ confirm: true }),
+    }),
   setAntigravityPoolAccountPriority: (id: string, priority: number) =>
     requestJSON<AntigravityPoolStatus>(
       `/api/antigravity/pool/accounts/${encodeURIComponent(id)}/priority`,

@@ -20,7 +20,7 @@ const emit = defineEmits<{
   close: []
 }>()
 
-const baseUrl = ref('https://vault.example.com')
+const baseUrl = ref('')
 const pin = ref('')
 const accounts = ref<VaultAccountEntry[]>([])
 const browsers = ref<ChromiumBrowserEntry[]>([])
@@ -57,6 +57,10 @@ async function loadBrowsers(): Promise<void> {
 }
 
 async function discover(): Promise<void> {
+  if (!baseUrl.value.trim()) {
+    errorText.value = 'Vui lòng nhập địa chỉ Kho 2FA (https://...).'
+    return
+  }
   if (!pin.value.trim()) {
     errorText.value = 'Vui lòng nhập PIN Kho 2FA.'
     return
@@ -162,9 +166,8 @@ watch(
               Nhập từ Kho 2FA (Camoucat)
             </h3>
             <p class="mt-1 text-xs leading-5 text-gray-300">
-              Kết nối Kho 2FA, dùng mã PIN để giải mã
-              <span class="font-mono text-cyan-200">session_state</span> (cookie đã được
-              <span class="font-mono">vault-sync</span> đồng bộ lên kho) và nhập hàng
+              Kết nối Kho 2FA của bạn, dùng mã PIN để giải mã
+              <span class="font-mono text-cyan-200">session_state</span> đã đồng bộ và nhập hàng
               loạt vào AIStudio2API.
             </p>
           </div>
@@ -187,6 +190,8 @@ watch(
                 v-model="baseUrl"
                 type="url"
                 placeholder="https://vault.example.com"
+                autocomplete="off"
+                spellcheck="false"
                 class="glass-sub h-9 rounded-lg border border-line px-3 text-xs text-white placeholder:text-gray-500"
               />
             </label>
@@ -195,6 +200,7 @@ watch(
               <input
                 v-model="pin"
                 type="password"
+                autocomplete="new-password"
                 placeholder="Nhập PIN..."
                 class="glass-sub h-9 rounded-lg border border-line px-3 text-xs text-white placeholder:text-gray-500"
                 @keydown.enter.prevent="discover"
@@ -268,7 +274,7 @@ watch(
                     Có session_state nhưng giải mã lỗi (kiểm tra PIN)
                   </template>
                   <template v-else>
-                    Chưa có session_state (chạy vault-sync để đồng bộ)
+                    Chưa có session_state được đồng bộ
                   </template>
                 </div>
               </div>

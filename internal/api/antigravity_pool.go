@@ -43,6 +43,7 @@ func (s *server) registerAntigravityPool(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/antigravity/pool/check", s.handleAntigravityPoolCheck)
 	mux.HandleFunc("POST /api/antigravity/pool/warmup", s.handleAntigravityPoolWarmup)
 	mux.HandleFunc("GET /api/antigravity/pool/export", s.handleAntigravityPoolExport)
+	mux.HandleFunc("POST /api/antigravity/pool/export", s.handleAntigravityPoolExport)
 	mux.HandleFunc("POST /api/antigravity/pool/accounts/{id}/disabled", s.handleAntigravityPoolAccountDisabled)
 	mux.HandleFunc("POST /api/antigravity/pool/accounts/{id}/priority", s.handleAntigravityPoolAccountPriority)
 	mux.HandleFunc("GET /api/antigravity/pool/autoping", s.handleAntigravityPoolAutoPingGet)
@@ -119,6 +120,10 @@ func (s *server) handleAntigravityPoolAddAccounts(w http.ResponseWriter, r *http
 }
 
 func (s *server) handleAntigravityPoolImportSQLite(w http.ResponseWriter, r *http.Request) {
+	if remoteRequest(r) {
+		writeAdminError(w, http.StatusForbidden, "local_only", "SQLite path import is only available from localhost")
+		return
+	}
 	pa := s.antigravityPoolAdmin(w)
 	if pa == nil {
 		return
@@ -286,6 +291,19 @@ func (s *server) handleAntigravityPoolWarmup(w http.ResponseWriter, r *http.Requ
 }
 
 func (s *server) handleAntigravityPoolExport(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet && remoteRequest(r) {
+		writeAdminError(w, http.StatusMethodNotAllowed, "method_not_allowed", "Use POST with {\"confirm\":true} for remote export")
+		return
+	}
+	if r.Method == http.MethodPost {
+		var body struct {
+			Confirm bool `json:"confirm"`
+		}
+		if err := decodeJSON(r, &body); err != nil || !body.Confirm {
+			writeAdminError(w, http.StatusBadRequest, "confirm_required", "Export confirmation is required")
+			return
+		}
+	}
 	pa := s.antigravityPoolAdmin(w)
 	if pa == nil {
 		return
@@ -297,6 +315,7 @@ func (s *server) handleAntigravityPoolExport(w http.ResponseWriter, r *http.Requ
 	}
 	if r.URL.Query().Get("download") == "true" {
 		w.Header().Set("Content-Disposition", `attachment; filename="antigravity-accounts.json"`)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 	}
 	writeJSON(w, http.StatusOK, items)
 }
@@ -358,6 +377,10 @@ func (s *server) handleAntigravityPoolAutoPingPut(w http.ResponseWriter, r *http
 }
 
 func (s *server) handleAntigravityPoolActiveClients(w http.ResponseWriter, r *http.Request) {
+	if remoteRequest(r) {
+		writeAdminError(w, http.StatusForbidden, "local_only", "Local client inspection is only available from localhost")
+		return
+	}
 	pa := s.antigravityPoolAdmin(w)
 	if pa == nil {
 		return
@@ -371,6 +394,10 @@ func (s *server) handleAntigravityPoolActiveClients(w http.ResponseWriter, r *ht
 }
 
 func (s *server) handleAntigravityPoolSwitch(w http.ResponseWriter, r *http.Request) {
+	if remoteRequest(r) {
+		writeAdminError(w, http.StatusForbidden, "local_only", "Local client switching is only available from localhost")
+		return
+	}
 	pa := s.antigravityPoolAdmin(w)
 	if pa == nil {
 		return
