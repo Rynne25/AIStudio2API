@@ -18,9 +18,11 @@ import type {
   AntigravityModelsSnapshot,
   AntigravityPoolCheckResult,
   AntigravityPoolConfig,
+  AntigravityPoolExportAccount,
   AntigravityPoolImportResult,
   AntigravityPoolOAuthStart,
   AntigravityPoolStatus,
+  AntigravityPoolWarmupResult,
   AntigravityStatus,
   CamoufoxLocalReport,
   CamoufoxVersionReport,
@@ -487,6 +489,24 @@ export const api = {
       {
         method: 'POST',
         body: jsonBody({ id }),
+      },
+    ),
+  warmupAntigravityPool: (id = '', model = '') =>
+    requestJSON<{ result: AntigravityPoolWarmupResult; status: AntigravityPoolStatus }>(
+      '/api/antigravity/pool/warmup',
+      {
+        method: 'POST',
+        body: jsonBody({ id, model }),
+      },
+    ),
+  exportAntigravityPool: () =>
+    requestJSON<AntigravityPoolExportAccount[]>('/api/antigravity/pool/export'),
+  setAntigravityPoolAccountPriority: (id: string, priority: number) =>
+    requestJSON<AntigravityPoolStatus>(
+      `/api/antigravity/pool/accounts/${encodeURIComponent(id)}/priority`,
+      {
+        method: 'POST',
+        body: jsonBody({ priority }),
       },
     ),
   updateTokenSaverConfig: (cfg: TokenSaverConfig) =>

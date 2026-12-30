@@ -335,11 +335,56 @@ export interface RemoteSyncPushResult {
 
 export interface AntigravityPoolConfig {
   enabled: boolean
-  strategy: 'round_robin' | 'priority'
+  strategy: 'round_robin' | 'priority' | 'highest_quota' | 'least_used'
   maxRetries: number
   persistTokens: boolean
   clientId?: string
   clientSecret?: string
+}
+
+export interface AntigravityPoolQuotaGroup {
+  key: string
+  displayName?: string
+  remainingPercentage: number
+  resetAt?: string
+  unlimited?: boolean
+  category?: string
+}
+
+export interface AntigravityPoolQuotaSnapshot {
+  fetchedAt: string
+  groups?: AntigravityPoolQuotaGroup[]
+  minRemaining: number
+  soonestReset?: string
+  error?: string
+}
+
+export interface AntigravityPoolWarmupItem {
+  id: string
+  email: string
+  ok: boolean
+  model?: string
+  statusCode?: number
+  error?: string
+  validationUrl?: string
+  appealUrl?: string
+  disableReason?: string
+}
+
+export interface AntigravityPoolWarmupResult {
+  total: number
+  succeeded: number
+  failed: number
+  items?: AntigravityPoolWarmupItem[]
+}
+
+export interface AntigravityPoolExportAccount {
+  email: string
+  refreshToken: string
+  tier?: string
+  projectId?: string
+  priority?: number
+  sourceActive: boolean
 }
 
 export interface AntigravityPoolImportResult {
@@ -384,6 +429,11 @@ export interface AntigravityPoolAccount {
   modelCooldowns?: Record<string, string>
   globalCooldown?: string
   validationBlock?: boolean
+  validationUrl?: string
+  appealUrl?: string
+  lastWarmupAt?: string
+  lastWarmupModel?: string
+  quota?: AntigravityPoolQuotaSnapshot
 }
 
 export interface AntigravityPoolStatus {

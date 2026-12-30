@@ -57,6 +57,10 @@ const (
 	StrategyRoundRobin = "round_robin"
 	// StrategyPriority prefers lower priority numbers first, skipping unhealthy accounts.
 	StrategyPriority = "priority"
+	// StrategyHighestQuota prefers accounts with the highest remaining quota percentage.
+	StrategyHighestQuota = "highest_quota"
+	// StrategyLeastUsed prefers accounts with the oldest lastUsedAt timestamp.
+	StrategyLeastUsed = "least_used"
 )
 
 var (
@@ -76,9 +80,13 @@ type PoolConfig struct {
 
 // WithDefaults fills omitted PoolConfig fields with safe defaults.
 func (c PoolConfig) WithDefaults() PoolConfig {
-	switch strings.TrimSpace(c.Strategy) {
+	switch strings.ToLower(strings.TrimSpace(c.Strategy)) {
 	case StrategyPriority:
 		c.Strategy = StrategyPriority
+	case StrategyHighestQuota:
+		c.Strategy = StrategyHighestQuota
+	case StrategyLeastUsed:
+		c.Strategy = StrategyLeastUsed
 	default:
 		c.Strategy = StrategyRoundRobin
 	}
@@ -139,6 +147,11 @@ type PoolAccountView struct {
 	ModelCooldowns  map[string]string `json:"modelCooldowns,omitempty"`
 	GlobalCooldown  string            `json:"globalCooldown,omitempty"`
 	ValidationBlock bool              `json:"validationBlock,omitempty"`
+	ValidationURL   string            `json:"validationUrl,omitempty"`
+	AppealURL       string            `json:"appealUrl,omitempty"`
+	LastWarmupAt    string            `json:"lastWarmupAt,omitempty"`
+	LastWarmupModel string            `json:"lastWarmupModel,omitempty"`
+	Quota           *PoolQuotaSnapshot `json:"quota,omitempty"`
 }
 
 // PoolCheckResult summarizes a live refresh + upstream probe across pool accounts.
@@ -188,6 +201,11 @@ type poolEntry struct {
 	disabled        bool
 	disableReason   string
 	validationBlock bool
+	validationURL   string
+	appealURL       string
+	lastWarmupAt    time.Time
+	lastWarmupModel string
+	quota           *PoolQuotaSnapshot
 	lastError       string
 	lastErrorCode   int
 	lastErrorAt     time.Time
@@ -222,6 +240,11 @@ type persistedAccountState struct {
 	Disabled        bool              `json:"disabled,omitempty"`
 	DisableReason   string            `json:"disableReason,omitempty"`
 	ValidationBlock bool              `json:"validationBlock,omitempty"`
+	ValidationURL   string            `json:"validationUrl,omitempty"`
+	AppealURL       string            `json:"appealUrl,omitempty"`
+	LastWarmupAt    string            `json:"lastWarmupAt,omitempty"`
+	LastWarmupModel string            `json:"lastWarmupModel,omitempty"`
+	Quota           *PoolQuotaSnapshot `json:"quota,omitempty"`
 	LastError      string            `json:"lastError,omitempty"`
 	LastErrorCode  int               `json:"lastErrorCode,omitempty"`
 	LastErrorAt    string            `json:"lastErrorAt,omitempty"`
@@ -260,6 +283,9 @@ type AntigravityPool struct {
 	oauthClient      *http.Client
 	checkClient      *http.Client
 	checkURL         string
+	quotaModelsURL   string
+	quotaSummaryURL  string
+	warmupURL        string
 	oauthTokenURL    string
 	oauthAuthURL     string
 	oauthUserInfoURL string
@@ -305,6 +331,7 @@ func NewAntigravityPool(dir string) (*AntigravityPool, error) {
 		p.loadConfig()
 		p.loadAccounts()
 		p.loadState()
+		p.syncInactiveDefaults()
 	}
 	return p, nil
 }
@@ -575,6 +602,18 @@ func (p *AntigravityPool) applySavedStateLocked(e *poolEntry, saved persistedAcc
 	e.disabled = saved.Disabled
 	e.disableReason = saved.DisableReason
 	e.validationBlock = saved.ValidationBlock
+	e.validationURL = saved.ValidationURL
+	e.appealURL = saved.AppealURL
+	if saved.LastWarmupAt != "" {
+		if t, err := time.Parse(time.RFC3339, saved.LastWarmupAt); err == nil {
+			e.lastWarmupAt = t
+		}
+	}
+	e.lastWarmupModel = saved.LastWarmupModel
+	if saved.Quota != nil {
+		qCopy := *saved.Quota
+		e.quota = &qCopy
+	}
 	e.lastError = saved.LastError
 	e.lastErrorCode = saved.LastErrorCode
 	if saved.LastErrorAt != "" {
@@ -658,6 +697,16 @@ func (p *AntigravityPool) persistNow() error {
 		saved.Disabled = e.disabled
 		saved.DisableReason = e.disableReason
 		saved.ValidationBlock = e.validationBlock
+		saved.ValidationURL = e.validationURL
+		saved.AppealURL = e.appealURL
+		if !e.lastWarmupAt.IsZero() {
+			saved.LastWarmupAt = e.lastWarmupAt.UTC().Format(time.RFC3339)
+		}
+		saved.LastWarmupModel = e.lastWarmupModel
+		if e.quota != nil {
+			qCopy := *e.quota
+			saved.Quota = &qCopy
+		}
 		saved.LastError = e.lastError
 		saved.LastErrorCode = e.lastErrorCode
 		if !e.lastErrorAt.IsZero() {
@@ -685,7 +734,7 @@ func (p *AntigravityPool) persistNow() error {
 				saved.ExpiresAt = e.expiresAt.UTC().Format(time.RFC3339)
 			}
 		}
-		if saved.Disabled || saved.ValidationBlock || saved.GlobalCooldown != "" || len(saved.ModelCooldowns) > 0 || saved.LastError != "" || saved.AccessTokenEnc != "" {
+		if saved.Disabled || !e.sourceActive || saved.ValidationBlock || saved.ValidationURL != "" || saved.AppealURL != "" || saved.LastWarmupAt != "" || saved.Quota != nil || saved.GlobalCooldown != "" || len(saved.ModelCooldowns) > 0 || saved.LastError != "" || saved.AccessTokenEnc != "" {
 			st.Accounts[e.id] = saved
 		} else {
 			delete(st.Accounts, e.id)
@@ -809,6 +858,16 @@ func (p *AntigravityPool) Status() PoolStatus {
 			SuccessCount:    e.successCount,
 			FailureCount:    e.failureCount,
 			ValidationBlock: e.validationBlock,
+			ValidationURL:   e.validationURL,
+			AppealURL:       e.appealURL,
+			LastWarmupModel: e.lastWarmupModel,
+		}
+		if !e.lastWarmupAt.IsZero() {
+			v.LastWarmupAt = e.lastWarmupAt.UTC().Format(time.RFC3339)
+		}
+		if e.quota != nil {
+			qCopy := *e.quota
+			v.Quota = &qCopy
 		}
 		if !e.expiresAt.IsZero() {
 			v.ExpiresAt = e.expiresAt.UTC().Format(time.RFC3339)
@@ -1493,6 +1552,8 @@ func (p *AntigravityPool) ResetAccount(id string) int {
 		e.disabled = false
 		e.disableReason = ""
 		e.validationBlock = false
+		e.validationURL = ""
+		e.appealURL = ""
 		e.lastError = ""
 		e.lastErrorCode = 0
 		e.lastErrorAt = time.Time{}
@@ -1657,17 +1718,13 @@ func (p *AntigravityPool) checkSingleAccount(ctx context.Context, client *http.C
 	now := p.now()
 
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		var parsed struct {
-			Project     string `json:"cloudaicompanionProject"`
-			CurrentTier struct {
-				ID string `json:"id"`
-			} `json:"currentTier"`
-		}
-		_ = json.Unmarshal(body, &parsed)
+		proj, tierID := extractLoadCodeAssistMeta(body)
 		p.mu.Lock()
 		entry.disabled = false
 		entry.disableReason = ""
 		entry.validationBlock = false
+		entry.validationURL = ""
+		entry.appealURL = ""
 		entry.lastError = ""
 		entry.lastErrorCode = 0
 		entry.lastErrorAt = time.Time{}
@@ -1675,35 +1732,45 @@ func (p *AntigravityPool) checkSingleAccount(ctx context.Context, client *http.C
 		entry.modelCooldowns = nil
 		entry.successCount++
 		entry.lastUsedAt = now
-		if proj := strings.TrimSpace(parsed.Project); proj != "" {
+		if proj != "" {
 			entry.projectID = proj
 		}
-		if tierID := strings.TrimSpace(parsed.CurrentTier.ID); tierID != "" {
+		if tierID != "" {
 			entry.tier = tierID
 		}
+		finalProj := entry.projectID
 		p.mu.Unlock()
+		// Best-effort quota fetch after healthy loadCodeAssist check.
+		snap := p.fetchAccountQuota(ctx, client, tok, finalProj)
+		if len(snap.Groups) > 0 || snap.Error != "" {
+			p.mu.Lock()
+			entry.quota = &snap
+			p.mu.Unlock()
+		}
 		return "healthy"
 	}
 
-	msg := extractGoogleErrorMessage(body, resp.StatusCode)
-	lower := strings.ToLower(msg)
+	info := parseGoogleErrorInfo(body, resp.StatusCode)
 	p.mu.Lock()
 	entry.failureCount++
-	entry.lastError = truncatePoolError(msg)
+	entry.lastError = truncatePoolError(info.Message)
 	entry.lastErrorCode = resp.StatusCode
 	entry.lastErrorAt = now
+	if info.ValidationURL != "" {
+		entry.validationURL = info.ValidationURL
+	}
+	if info.AppealURL != "" {
+		entry.appealURL = info.AppealURL
+	}
 	status := "error"
 	switch resp.StatusCode {
 	case http.StatusForbidden:
-		if strings.Contains(lower, "verify your account") || strings.Contains(lower, "validation_required") {
+		if info.IsVerify {
 			entry.disabled = true
 			entry.validationBlock = true
 			entry.disableReason = "validation_blocked"
 			status = "disabled"
-		} else if strings.Contains(lower, "terms of service") ||
-			strings.Contains(lower, "account has been disabled") ||
-			strings.Contains(lower, "service has been disabled") ||
-			strings.Contains(lower, "suspended") {
+		} else if info.IsToS {
 			entry.disabled = true
 			entry.disableReason = "tos_disabled"
 			status = "disabled"
@@ -1821,6 +1888,59 @@ func (p *AntigravityPool) pickNext(model string, excluded map[string]bool) (*poo
 	}
 
 	n := len(p.entries)
+	if p.cfg.Strategy == StrategyHighestQuota {
+		idxs := make([]int, n)
+		for i := range idxs {
+			idxs[i] = i
+		}
+		quotaScore := func(e *poolEntry) float64 {
+			if e.quota == nil || len(e.quota.Groups) == 0 {
+				return -1
+			}
+			if modelKey != "" {
+				for _, g := range e.quota.Groups {
+					if strings.EqualFold(g.Key, modelKey) || strings.Contains(strings.ToLower(g.Key), modelKey) {
+						return g.RemainingPercentage
+					}
+				}
+			}
+			return e.quota.MinRemaining
+		}
+		sort.SliceStable(idxs, func(i, j int) bool {
+			si, sj := quotaScore(p.entries[idxs[i]]), quotaScore(p.entries[idxs[j]])
+			if si != sj {
+				return si > sj
+			}
+			return p.entries[idxs[i]].priority < p.entries[idxs[j]].priority
+		})
+		for _, idx := range idxs {
+			if isEligible(p.entries[idx]) {
+				return p.entries[idx], nil
+			}
+		}
+		return nil, errors.New("mitm pool: no eligible healthy accounts available")
+	}
+
+	if p.cfg.Strategy == StrategyLeastUsed {
+		idxs := make([]int, n)
+		for i := range idxs {
+			idxs[i] = i
+		}
+		sort.SliceStable(idxs, func(i, j int) bool {
+			ti, tj := p.entries[idxs[i]].lastUsedAt, p.entries[idxs[j]].lastUsedAt
+			if !ti.Equal(tj) {
+				return ti.Before(tj)
+			}
+			return p.entries[idxs[i]].priority < p.entries[idxs[j]].priority
+		})
+		for _, idx := range idxs {
+			if isEligible(p.entries[idx]) {
+				return p.entries[idx], nil
+			}
+		}
+		return nil, errors.New("mitm pool: no eligible healthy accounts available")
+	}
+
 	if p.cfg.Strategy == StrategyPriority {
 		idxs := make([]int, n)
 		for i := range idxs {

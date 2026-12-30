@@ -21,7 +21,10 @@ type AntigravityPoolAdmin interface {
 	CancelPoolOAuth(ctx context.Context) mitm.PoolStatus
 	ResetPoolAccount(ctx context.Context, id string) (mitm.PoolStatus, error)
 	SetPoolAccountDisabled(ctx context.Context, id string, disabled bool) (mitm.PoolStatus, error)
+	SetPoolAccountPriority(ctx context.Context, id string, priority int) (mitm.PoolStatus, error)
 	CheckPoolAccounts(ctx context.Context, id string) (mitm.PoolCheckResult, mitm.PoolStatus, error)
+	WarmupPoolAccounts(ctx context.Context, id, model string) (mitm.PoolWarmupResult, mitm.PoolStatus, error)
+	ExportPoolAccounts(ctx context.Context) ([]mitm.PoolExportAccount, error)
 }
 
 func (s *server) registerAntigravityPool(mux *http.ServeMux) {
@@ -34,7 +37,10 @@ func (s *server) registerAntigravityPool(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/antigravity/pool/oauth/cancel", s.handleAntigravityPoolOAuthCancel)
 	mux.HandleFunc("POST /api/antigravity/pool/reset", s.handleAntigravityPoolReset)
 	mux.HandleFunc("POST /api/antigravity/pool/check", s.handleAntigravityPoolCheck)
+	mux.HandleFunc("POST /api/antigravity/pool/warmup", s.handleAntigravityPoolWarmup)
+	mux.HandleFunc("GET /api/antigravity/pool/export", s.handleAntigravityPoolExport)
 	mux.HandleFunc("POST /api/antigravity/pool/accounts/{id}/disabled", s.handleAntigravityPoolAccountDisabled)
+	mux.HandleFunc("POST /api/antigravity/pool/accounts/{id}/priority", s.handleAntigravityPoolAccountPriority)
 }
 
 func (s *server) antigravityPoolAdmin(w http.ResponseWriter) AntigravityPoolAdmin {
@@ -243,6 +249,70 @@ func (s *server) handleAntigravityPoolAccountDisabled(w http.ResponseWriter, r *
 			errKey = "pool_unavailable"
 		}
 		writeAdminError(w, code, errKey, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
+}
+
+func (s *server) handleAntigravityPoolWarmup(w http.ResponseWriter, r *http.Request) {
+	pa := s.antigravityPoolAdmin(w)
+	if pa == nil {
+		return
+	}
+	var body struct {
+		ID    string `json:"id"`
+		Model string `json:"model"`
+	}
+	if r.Body != nil && r.ContentLength != 0 {
+		if err := decodeJSON(r, &body); err != nil && !errors.Is(err, io.EOF) {
+			writeAdminError(w, http.StatusBadRequest, "invalid_request", err.Error())
+			return
+		}
+	}
+	res, st, err := pa.WarmupPoolAccounts(r.Context(), strings.TrimSpace(body.ID), strings.TrimSpace(body.Model))
+	if err != nil {
+		writePoolError(w, http.StatusBadRequest, "pool_warmup_failed", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"result": res, "status": st})
+}
+
+func (s *server) handleAntigravityPoolExport(w http.ResponseWriter, r *http.Request) {
+	pa := s.antigravityPoolAdmin(w)
+	if pa == nil {
+		return
+	}
+	items, err := pa.ExportPoolAccounts(r.Context())
+	if err != nil {
+		writePoolError(w, http.StatusBadRequest, "pool_export_failed", err)
+		return
+	}
+	if r.URL.Query().Get("download") == "true" {
+		w.Header().Set("Content-Disposition", `attachment; filename="antigravity-accounts.json"`)
+	}
+	writeJSON(w, http.StatusOK, items)
+}
+
+func (s *server) handleAntigravityPoolAccountPriority(w http.ResponseWriter, r *http.Request) {
+	pa := s.antigravityPoolAdmin(w)
+	if pa == nil {
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		writeAdminError(w, http.StatusBadRequest, "invalid_request", "account id is required")
+		return
+	}
+	var body struct {
+		Priority int `json:"priority"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeAdminError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	st, err := pa.SetPoolAccountPriority(r.Context(), id, body.Priority)
+	if err != nil {
+		writePoolError(w, http.StatusNotFound, "pool_account_not_found", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, st)

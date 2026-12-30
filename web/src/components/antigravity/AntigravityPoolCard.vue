@@ -12,6 +12,9 @@ import {
 import {
   Activity,
   ChevronDown,
+  Download,
+  ExternalLink,
+  Flame,
   LogIn,
   Plus,
   RefreshCw,
@@ -38,7 +41,8 @@ const showSettings = ref(false)
 const showImport = ref(false)
 const importMode = ref<'single' | 'json' | 'sqlite'>('single')
 const filterText = ref('')
-const statusFilter = ref<'all' | 'healthy' | 'cooling' | 'disabled'>('all')
+const statusFilter = ref<'all' | 'healthy' | 'cooling' | 'disabled' | 'verify' | 'tos'>('all')
+const tierFilter = ref<'all' | 'pro' | 'free'>('all')
 const secretInput = ref('')
 const jsonInput = ref('')
 const sqlitePathInput = ref('')
@@ -337,6 +341,91 @@ async function checkOne(acc: AntigravityPoolAccount) {
   }
 }
 
+async function warmupAll() {
+  busy.value = 'warmup'
+  try {
+    const res = await api.warmupAntigravityPool('', '')
+    pool.value = res.status
+    syncForm(res.status)
+    emit(
+      'notice',
+      `Warmup xong ${res.result.total} tài khoản: ${res.result.succeeded} OK, ${res.result.failed} lỗi.`,
+      res.result.succeeded > 0 ? 'success' : 'error',
+    )
+  } catch (err) {
+    emit('notice', err instanceof Error ? err.message : 'Warmup hàng loạt thất bại.', 'error')
+  } finally {
+    busy.value = ''
+  }
+}
+
+async function warmupOne(acc: AntigravityPoolAccount) {
+  busy.value = `warm:${acc.id}`
+  try {
+    const res = await api.warmupAntigravityPool(acc.id, '')
+    pool.value = res.status
+    syncForm(res.status)
+    const item = res.result.items?.[0]
+    emit(
+      'notice',
+      res.result.succeeded > 0
+        ? `Warmup ${acc.email || acc.id} OK (${item?.model || 'default'}).`
+        : `Warmup ${acc.email || acc.id} lỗi: ${item?.error || 'không rõ'}.`,
+      res.result.succeeded > 0 ? 'success' : 'error',
+    )
+  } catch (err) {
+    emit('notice', err instanceof Error ? err.message : 'Warmup thất bại.', 'error')
+  } finally {
+    busy.value = ''
+  }
+}
+
+async function exportPoolJSON() {
+  busy.value = 'export'
+  try {
+    const items = await api.exportAntigravityPool()
+    const blob = new Blob([JSON.stringify(items, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `antigravity-accounts-${new Date().toISOString().slice(0, 10)}.json`
+    a.click()
+    URL.revokeObjectURL(url)
+    emit('notice', `Đã xuất ${items.length} tài khoản ra file JSON.`, 'success')
+  } catch (err) {
+    emit('notice', err instanceof Error ? err.message : 'Xuất JSON thất bại.', 'error')
+  } finally {
+    busy.value = ''
+  }
+}
+
+function quotaBarClass(pct: number): string {
+  if (pct >= 50) return 'bg-emerald-400'
+  if (pct >= 20) return 'bg-amber-400'
+  return 'bg-rose-400'
+}
+
+function formatResetShort(raw?: string): string {
+  if (!raw) return ''
+  const ms = Date.parse(raw) - Date.now()
+  if (!Number.isFinite(ms) || ms <= 0) return 'sắp reset'
+  const mins = Math.floor(ms / 60000)
+  if (mins < 60) return `${mins}m`
+  const hrs = Math.floor(mins / 60)
+  if (hrs < 24) return `${hrs}h${mins % 60 > 0 ? `${mins % 60}m` : ''}`
+  return `${Math.floor(hrs / 24)}d${hrs % 24}h`
+}
+
+function safeExternalURL(raw?: string): string {
+  if (!raw) return ''
+  try {
+    const u = new URL(raw)
+    return u.protocol === 'https:' ? u.toString() : ''
+  } catch {
+    return ''
+  }
+}
+
 async function resetAll() {
   busy.value = 'reset'
   try {
@@ -435,12 +524,30 @@ function accountBadge(acc: AntigravityPoolAccount) {
   }
 }
 
+const verifyCount = computed(
+  () => (pool.value?.accounts ?? []).filter((a) => a.disableReason === 'validation_blocked' || a.validationBlock).length,
+)
+
+const tosCount = computed(
+  () => (pool.value?.accounts ?? []).filter((a) => a.disableReason === 'tos_disabled').length,
+)
+
 const filteredAccounts = computed(() => {
   const list = pool.value?.accounts ?? []
   const q = filterText.value.trim().toLowerCase()
   return list.filter((acc) => {
-    if (statusFilter.value !== 'all' && accountState(acc) !== statusFilter.value) {
+    if (statusFilter.value === 'verify') {
+      if (acc.disableReason !== 'validation_blocked' && !acc.validationBlock) return false
+    } else if (statusFilter.value === 'tos') {
+      if (acc.disableReason !== 'tos_disabled') return false
+    } else if (statusFilter.value !== 'all' && accountState(acc) !== statusFilter.value) {
       return false
+    }
+    if (tierFilter.value !== 'all') {
+      const t = (acc.tier || '').toLowerCase()
+      const isPro = t.includes('pro') || t.includes('ultra') || t.includes('plus') || t.includes('enterprise')
+      if (tierFilter.value === 'pro' && !isPro) return false
+      if (tierFilter.value === 'free' && isPro) return false
     }
     if (!q) return true
     return (
@@ -448,7 +555,8 @@ const filteredAccounts = computed(() => {
       (acc.id || '').toLowerCase().includes(q) ||
       (acc.tier || '').toLowerCase().includes(q) ||
       (acc.projectId || '').toLowerCase().includes(q) ||
-      (acc.lastError || '').toLowerCase().includes(q)
+      (acc.lastError || '').toLowerCase().includes(q) ||
+      (acc.disableReason || '').toLowerCase().includes(q)
     )
   })
 })
@@ -607,12 +715,35 @@ onBeforeUnmount(stopOAuthPoll)
             type="button"
             class="glass-btn flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-emerald-200 disabled:opacity-40"
             :disabled="busy !== '' || !pool?.hasOAuthSecret || (pool?.totalAccounts ?? 0) === 0"
-            title="Refresh token và gọi loadCodeAssist để kiểm tra live toàn bộ tài khoản"
+            title="Refresh token, gọi loadCodeAssist và lấy quota thực tế toàn bộ tài khoản"
             @click="checkAll"
           >
             <UiIcon v-if="busy === 'check'" name="spinner" :size="13" />
             <Activity v-else :size="13" />
             Kiểm tra live
+          </button>
+
+          <button
+            type="button"
+            class="glass-btn flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-amber-200 disabled:opacity-40"
+            :disabled="busy !== '' || !pool?.hasOAuthSecret || (pool?.healthyAccounts ?? 0) === 0"
+            title="Gửi request tối thiểu để kích hoạt đồng hồ reset quota cho các tài khoản đang khỏe"
+            @click="warmupAll"
+          >
+            <UiIcon v-if="busy === 'warmup'" name="spinner" :size="13" />
+            <Flame v-else :size="13" />
+            Warmup
+          </button>
+
+          <button
+            type="button"
+            class="glass-btn flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs text-gray-200 disabled:opacity-40"
+            :disabled="busy !== '' || (pool?.totalAccounts ?? 0) === 0"
+            title="Xuất danh sách tài khoản ra file JSON để sao lưu"
+            @click="exportPoolJSON"
+          >
+            <Download :size="13" />
+            Xuất JSON
           </button>
 
           <button
@@ -673,6 +804,8 @@ onBeforeUnmount(stopOAuthPoll)
               class="glass-sub h-8 w-full rounded-lg border border-line px-2.5 text-xs text-white"
             >
               <option value="round_robin">Round-robin (đều)</option>
+              <option value="highest_quota">Highest quota (ưu tiên còn nhiều %)</option>
+              <option value="least_used">Least used (ít dùng nhất)</option>
               <option value="priority">Priority (ưu tiên số nhỏ)</option>
             </select>
           </label>
@@ -830,13 +963,15 @@ onBeforeUnmount(stopOAuthPoll)
             />
           </div>
 
-          <div class="flex items-center gap-1 rounded-lg border border-line bg-raised p-0.5 text-[11px]">
+          <div class="flex flex-wrap items-center gap-1 rounded-lg border border-line bg-raised p-0.5 text-[11px]">
             <button
               v-for="f in [
                 { id: 'all', label: 'Tất cả', count: pool?.totalAccounts ?? 0 },
                 { id: 'healthy', label: 'Khỏe', count: pool?.healthyAccounts ?? 0 },
                 { id: 'cooling', label: 'Cooldown', count: pool?.coolingAccounts ?? 0 },
                 { id: 'disabled', label: 'Tắt', count: pool?.disabledCount ?? 0 },
+                { id: 'verify', label: 'Xác minh', count: verifyCount },
+                { id: 'tos', label: 'ToS', count: tosCount },
               ] as const"
               :key="f.id"
               type="button"
@@ -849,6 +984,27 @@ onBeforeUnmount(stopOAuthPoll)
               @click="statusFilter = f.id"
             >
               {{ f.label }} {{ f.count }}
+            </button>
+          </div>
+
+          <div class="flex items-center gap-1 rounded-lg border border-line bg-raised p-0.5 text-[11px]">
+            <button
+              v-for="t in [
+                { id: 'all', label: 'Mọi gói' },
+                { id: 'pro', label: 'Pro/Ultra' },
+                { id: 'free', label: 'Free' },
+              ] as const"
+              :key="t.id"
+              type="button"
+              class="rounded-md px-2 py-1 transition"
+              :class="
+                tierFilter === t.id
+                  ? 'bg-cyan-500/20 font-medium text-cyan-100'
+                  : 'text-gray-400 hover:text-gray-200'
+              "
+              @click="tierFilter = t.id"
+            >
+              {{ t.label }}
             </button>
           </div>
         </div>
@@ -867,6 +1023,7 @@ onBeforeUnmount(stopOAuthPoll)
               <th class="px-3 py-2.5 font-medium">Tài khoản</th>
               <th class="px-3 py-2.5 font-medium">Project</th>
               <th class="px-3 py-2.5 font-medium">Trạng thái</th>
+              <th class="px-3 py-2.5 font-medium">Quota</th>
               <th class="px-3 py-2.5 text-right font-medium">OK / Lỗi</th>
               <th class="px-3 py-2.5 font-medium">Ghi chú</th>
               <th class="px-4 py-2.5 text-right font-medium">Thao tác</th>
@@ -883,18 +1040,75 @@ onBeforeUnmount(stopOAuthPoll)
               </td>
               <td class="px-3 py-2">
                 <div class="font-mono text-xs text-gray-100">{{ acc.email || acc.id }}</div>
-                <div v-if="acc.tier" class="mt-0.5 text-[10px] text-gray-500">{{ acc.tier }}</div>
+                <div class="mt-0.5 flex items-center gap-1.5 text-[10px]">
+                  <span
+                    v-if="acc.tier"
+                    class="rounded px-1.5 py-0.2 uppercase"
+                    :class="
+                      acc.tier.toLowerCase().includes('pro') || acc.tier.toLowerCase().includes('ultra')
+                        ? 'bg-indigo-500/20 text-indigo-200'
+                        : 'bg-white/8 text-gray-400'
+                    "
+                  >
+                    {{ acc.tier }}
+                  </span>
+                  <span v-if="acc.lastWarmupAt" class="text-amber-300/80" :title="`Warmup: ${acc.lastWarmupModel || ''}`">
+                    warm {{ formatResetShort(acc.lastWarmupAt) || 'ok' }}
+                  </span>
+                </div>
               </td>
-              <td class="max-w-[160px] truncate px-3 py-2 font-mono text-[11px] text-gray-400" :title="acc.projectId">
+              <td class="max-w-[140px] truncate px-3 py-2 font-mono text-[11px] text-gray-400" :title="acc.projectId">
                 {{ acc.projectId || '—' }}
               </td>
               <td class="px-3 py-2">
-                <span
-                  class="inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium"
-                  :class="accountBadge(acc).cls"
-                >
-                  {{ accountBadge(acc).label }}
-                </span>
+                <div class="flex items-center gap-1">
+                  <span
+                    class="inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-medium whitespace-nowrap"
+                    :class="accountBadge(acc).cls"
+                  >
+                    {{ accountBadge(acc).label }}
+                  </span>
+                  <a
+                    v-if="safeExternalURL(acc.validationUrl)"
+                    :href="safeExternalURL(acc.validationUrl)"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="inline-flex items-center gap-0.5 rounded border border-amber-400/35 bg-amber-500/10 px-1.5 py-0.5 text-[10px] text-amber-200 hover:bg-amber-500/20"
+                    title="Mở trang xác minh Google"
+                  >
+                    Xác minh
+                    <ExternalLink :size="9" />
+                  </a>
+                  <a
+                    v-else-if="safeExternalURL(acc.appealUrl)"
+                    :href="safeExternalURL(acc.appealUrl)"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="inline-flex items-center gap-0.5 rounded border border-rose-400/35 bg-rose-500/10 px-1.5 py-0.5 text-[10px] text-rose-200 hover:bg-rose-500/20"
+                    title="Mở trang kháng nghị Google"
+                  >
+                    Kháng nghị
+                    <ExternalLink :size="9" />
+                  </a>
+                </div>
+              </td>
+              <td class="px-3 py-2">
+                <div v-if="acc.quota && acc.quota.minRemaining >= 0" class="w-28">
+                  <div class="flex items-center justify-between text-[10px] tabular-nums">
+                    <span class="font-mono text-gray-200">{{ acc.quota.minRemaining.toFixed(0) }}%</span>
+                    <span v-if="acc.quota.soonestReset" class="text-gray-500">
+                      ↻ {{ formatResetShort(acc.quota.soonestReset) }}
+                    </span>
+                  </div>
+                  <div class="mt-1 h-1.5 overflow-hidden rounded-full bg-white/10">
+                    <div
+                      class="h-full rounded-full transition-all"
+                      :class="quotaBarClass(acc.quota.minRemaining)"
+                      :style="{ width: `${Math.max(2, Math.min(100, acc.quota.minRemaining))}%` }"
+                    />
+                  </div>
+                </div>
+                <span v-else class="text-[10px] text-gray-600">—</span>
               </td>
               <td class="px-3 py-2 text-right font-mono text-[11px] tabular-nums">
                 <span class="text-emerald-300">{{ acc.successCount }}</span>
@@ -904,21 +1118,30 @@ onBeforeUnmount(stopOAuthPoll)
                 </span>
               </td>
               <td
-                class="max-w-[200px] truncate px-3 py-2 font-mono text-[11px] text-gray-500"
+                class="max-w-[190px] truncate px-3 py-2 font-mono text-[11px] text-gray-500"
                 :title="acc.lastError"
               >
                 {{ acc.lastError || (acc.tokenValid ? 'Token hợp lệ' : 'Chờ làm mới') }}
               </td>
               <td class="px-4 py-2 text-right">
-                <div class="inline-flex items-center gap-1.5">
+                <div class="inline-flex items-center gap-1">
                   <button
                     type="button"
                     class="rounded-md border border-emerald-400/30 px-2 py-0.5 text-[10px] text-emerald-200 hover:bg-emerald-500/12 disabled:opacity-40"
                     :disabled="busy !== '' || !pool?.hasOAuthSecret"
-                    title="Kiểm tra live tài khoản này"
+                    title="Kiểm tra live & lấy quota"
                     @click="checkOne(acc)"
                   >
                     Test
+                  </button>
+                  <button
+                    type="button"
+                    class="rounded-md border border-amber-400/30 px-1.5 py-0.5 text-[10px] text-amber-200 hover:bg-amber-500/12 disabled:opacity-40"
+                    :disabled="busy !== '' || !pool?.hasOAuthSecret || acc.disabled"
+                    title="Warmup tài khoản để kích hoạt đồng hồ reset quota"
+                    @click="warmupOne(acc)"
+                  >
+                    <Flame :size="10" />
                   </button>
                   <button
                     type="button"
@@ -949,7 +1172,7 @@ onBeforeUnmount(stopOAuthPoll)
               </td>
             </tr>
             <tr v-if="filteredAccounts.length === 0">
-              <td colspan="7" class="px-4 py-10 text-center text-xs text-gray-500">
+              <td colspan="8" class="px-4 py-10 text-center text-xs text-gray-500">
                 {{
                   (pool?.totalAccounts ?? 0) === 0
                     ? 'Chưa có tài khoản nào trong kho riêng. Nhấn "Thêm / Nhập" hoặc "OAuth" để thêm.'

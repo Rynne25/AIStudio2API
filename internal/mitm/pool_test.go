@@ -358,11 +358,118 @@ func TestAntigravityPoolSourceInactiveAndCheckAccounts(t *testing.T) {
 	reasons := map[string]string{}
 	for _, a := range st1.Accounts {
 		reasons[a.ID] = a.DisableReason
-		if a.ID == "ok" && (a.ProjectID != "proj-ok" || a.Tier != "free-tier") {
+		if a.ID == "ok" && (a.ProjectID != "proj-ok" || a.Tier != "free") {
 			t.Fatalf("expected project/tier update on healthy account, got %+v", a)
 		}
 	}
 	if reasons["verify"] != "validation_blocked" || reasons["tos"] != "tos_disabled" || reasons["revoked"] != "invalid_grant" {
 		t.Fatalf("unexpected disable reasons: %+v", reasons)
+	}
+}
+
+func TestAntigravityPoolQuotaWarmupVerifyLinksAndExport(t *testing.T) {
+	dir := t.TempDir()
+	tokenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		rt := r.Form.Get("refresh_token")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"access_token":"tok-` + rt + `","expires_in":3600}`))
+	}))
+	defer tokenSrv.Close()
+
+	apiSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/load":
+			if r.Header.Get("Authorization") == "Bearer tok-rt-verify" {
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`{"error":{"message":"Verify your account.","details":[{"reason":"VALIDATION_REQUIRED","metadata":{"validation_url":"https://accounts.google.com/verify/test"}}]}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"cloudaicompanionProject":{"id":"proj-123"},"paidTier":{"id":"g1-pro-tier"}}`))
+		case "/models":
+			_, _ = w.Write([]byte(`{"models":{"gemini-2.5-flash":{"displayName":"Gemini 2.5 Flash","quotaInfo":{"remainingFraction":0.72,"resetTime":"2030-01-01T00:00:00Z"}}}}`))
+		case "/summary":
+			_, _ = w.Write([]byte(`{"groups":[{"displayName":"Gemini","buckets":[{"bucketId":"gem_wk","displayName":"Weekly","remainingFraction":0.45,"resetTime":"2030-01-02T00:00:00Z"}]}]}`))
+		case "/warmup":
+			_, _ = w.Write([]byte(`{"candidates":[]}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer apiSrv.Close()
+
+	pool, err := NewAntigravityPool(dir)
+	if err != nil {
+		t.Fatalf("NewAntigravityPool: %v", err)
+	}
+	defer pool.Close()
+	pool.oauthTokenURL = tokenSrv.URL
+	pool.oauthClient = tokenSrv.Client()
+	pool.checkURL = apiSrv.URL + "/load"
+	pool.checkClient = apiSrv.Client()
+	pool.SetQuotaEndpoints(apiSrv.URL+"/models", apiSrv.URL+"/summary", apiSrv.URL+"/warmup")
+	pool.SetOAuthClientSecret("test-secret")
+
+	if _, err := pool.ImportAccountsJSON([]byte(`[
+		{"id":"pro","email":"pro@example.com","refreshToken":"rt-pro","sourceActive":true},
+		{"id":"ver","email":"ver@example.com","refreshToken":"rt-verify","sourceActive":true},
+		{"id":"low","email":"low@example.com","refreshToken":"rt-low","sourceActive":false}
+	]`)); err != nil {
+		t.Fatalf("ImportAccountsJSON: %v", err)
+	}
+
+	if _, err := pool.CheckAccounts(context.Background(), ""); err != nil {
+		t.Fatalf("CheckAccounts: %v", err)
+	}
+	st := pool.Status()
+	var proFound, verFound bool
+	for _, a := range st.Accounts {
+		if a.ID == "pro" {
+			proFound = true
+			if a.Tier != "pro" || a.ProjectID != "proj-123" || a.Quota == nil || len(a.Quota.Groups) != 2 || a.Quota.MinRemaining != 45 {
+				t.Fatalf("unexpected pro account state: %+v", a)
+			}
+		}
+		if a.ID == "ver" {
+			verFound = true
+			if a.ValidationURL != "https://accounts.google.com/verify/test" || a.DisableReason != "validation_blocked" {
+				t.Fatalf("expected validationUrl to be captured, got %+v", a)
+			}
+		}
+	}
+	if !proFound || !verFound {
+		t.Fatalf("missing test accounts: pro=%v ver=%v", proFound, verFound)
+	}
+
+	// Warmup should run on healthy accounts and stamp lastWarmupAt.
+	warm, err := pool.WarmupAccounts(context.Background(), "pro", "")
+	if err != nil || warm.Total != 1 || warm.Succeeded != 1 {
+		t.Fatalf("unexpected warmup result: %+v err=%v", warm, err)
+	}
+	// Highest-quota strategy must pick the account with quota telemetry.
+	if _, err := pool.UpdateConfig(PoolConfig{Enabled: true, Strategy: StrategyHighestQuota}); err != nil {
+		t.Fatalf("UpdateConfig: %v", err)
+	}
+	acc, err := pool.Acquire(context.Background(), "gemini-2.5-flash", nil)
+	if err != nil || acc.ID != "pro" {
+		t.Fatalf("expected highest_quota to pick pro, got %+v err=%v", acc, err)
+	}
+	// Export should include all 3 accounts.
+	exported := pool.ExportAccounts()
+	if len(exported) != 3 {
+		t.Fatalf("expected 3 exported accounts, got %d", len(exported))
+	}
+	// Reload with empty state file must still keep sourceActive=false disabled.
+	pool.Close()
+	_ = os.Remove(filepath.Join(dir, poolStateFileName))
+	pool2, err := NewAntigravityPool(dir)
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	defer pool2.Close()
+	st2 := pool2.Status()
+	if st2.DisabledCount != 1 {
+		t.Fatalf("expected syncInactiveDefaults to disable sourceActive=false account, got disabled=%d", st2.DisabledCount)
 	}
 }

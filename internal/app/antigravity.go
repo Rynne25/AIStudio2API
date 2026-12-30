@@ -578,3 +578,31 @@ func (c *antigravityController) CheckPoolAccounts(ctx context.Context, id string
 	res, err := pool.CheckAccounts(ctx, id)
 	return res, pool.Status(), err
 }
+
+func (c *antigravityController) SetPoolAccountPriority(_ context.Context, id string, priority int) (mitm.PoolStatus, error) {
+	pool := c.gateway.Pool()
+	if pool == nil {
+		return mitm.PoolStatus{}, fmt.Errorf("mitm pool is not initialized")
+	}
+	if !pool.SetAccountPriority(id, priority) {
+		return pool.Status(), fmt.Errorf("account %q not found", id)
+	}
+	return pool.Status(), nil
+}
+
+func (c *antigravityController) WarmupPoolAccounts(ctx context.Context, id, model string) (mitm.PoolWarmupResult, mitm.PoolStatus, error) {
+	pool := c.gateway.Pool()
+	if pool == nil {
+		return mitm.PoolWarmupResult{}, mitm.PoolStatus{}, fmt.Errorf("mitm pool is not initialized")
+	}
+	res, err := pool.WarmupAccounts(ctx, id, model)
+	return res, pool.Status(), err
+}
+
+func (c *antigravityController) ExportPoolAccounts(_ context.Context) ([]mitm.PoolExportAccount, error) {
+	pool := c.gateway.Pool()
+	if pool == nil {
+		return nil, fmt.Errorf("mitm pool is not initialized")
+	}
+	return pool.ExportAccounts(), nil
+}
