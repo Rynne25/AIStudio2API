@@ -85,7 +85,9 @@ func TrustRootCAWindows(certPath string) error {
 	if strings.TrimSpace(certPath) == "" {
 		return fmt.Errorf("mitm: certificate path is empty")
 	}
-	out, err := exec.Command("certutil", "-addstore", "-f", "Root", certPath).CombinedOutput()
+	cmd := exec.Command("certutil", "-addstore", "-f", "Root", certPath)
+	hideCmdWindow(cmd)
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("mitm: certutil failed: %w: %s", err, strings.TrimSpace(string(out)))
 	}

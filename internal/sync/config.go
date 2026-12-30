@@ -9,9 +9,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -96,31 +94,6 @@ func readHardwareDiscoveryID() string {
 	hwHash := hex.EncodeToString(hwHashBytes[:])
 	discBytes := sha256.Sum256([]byte(hwHash + discoverySalt))
 	return hex.EncodeToString(discBytes[:])[:16]
-}
-
-func readRawHardwareID() string {
-	switch runtime.GOOS {
-	case "windows":
-		out, err := exec.Command("reg", "query", `HKLM\SOFTWARE\Microsoft\Cryptography`, "/v", "MachineGuid").Output()
-		if err != nil {
-			return ""
-		}
-		text := string(out)
-		parts := strings.Split(text, "REG_SZ")
-		if len(parts) < 2 {
-			return ""
-		}
-		return strings.ToLower(strings.TrimSpace(parts[1]))
-	case "linux":
-		for _, p := range []string{"/var/lib/dbus/machine-id", "/etc/machine-id"} {
-			if raw, err := os.ReadFile(p); err == nil {
-				if trimmed := strings.ToLower(strings.TrimSpace(string(raw))); trimmed != "" {
-					return strings.Split(trimmed, "\n")[0]
-				}
-			}
-		}
-	}
-	return ""
 }
 
 // Config persists the remote E2EE synchronization settings on disk.
