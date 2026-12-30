@@ -41,9 +41,12 @@ func DebugAddresses(ctx context.Context) ([]string, error) {
 	return addresses, nil
 }
 
-// debugAddress 从进程命令行提取浏览器远程调试地址（127.0.0.1:<port>），跳过本服务自建的 Camoufox profile
+// debugAddress 从进程命令行提取浏览器远程调试地址（127.0.0.1:<port>），跳过本服务自建的 Camoufox profile 与 Electron/IDE 宿主进程
 // 端口为 0 时，优先读取 Chromium 的 DevToolsActivePort，否则读取 Firefox 的 WebDriverBiDiServer.json
 func debugAddress(args []string) string {
+	if len(args) == 0 || isExcludedDebugHost(args[0]) {
+		return ""
+	}
 	port, dataDirectory, profileDirectory := "", "", ""
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
@@ -98,6 +101,16 @@ func debugAddress(args []string) string {
 func isPortArg(value string) bool {
 	number, err := strconv.Atoi(strings.TrimSpace(value))
 	return err == nil && number >= 0 && number <= 65535
+}
+
+func isExcludedDebugHost(executable string) bool {
+	base := strings.ToLower(strings.TrimSuffix(filepath.Base(strings.Trim(executable, `"`)), ".exe"))
+	switch base {
+	case "antigravity", "code", "cursor", "windsurf", "msedgewebview2":
+		return true
+	default:
+		return false
+	}
 }
 
 func isOwnCamoufoxProfile(directory string) bool {

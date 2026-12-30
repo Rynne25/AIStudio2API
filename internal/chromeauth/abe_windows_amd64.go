@@ -268,12 +268,12 @@ func decryptAppBoundCiphertext(chromePath string, encrypted []byte) ([]byte, err
 	}
 	defer closeChromeProcess(job, process, thread)
 
-	if _, err := windows.ResumeThread(thread); err != nil {
-		return nil, fmt.Errorf("启动临时 Chrome: %w", err)
-	}
+	// 保持主线程挂起，避免 Chrome --headless=new 在 helper 线程完成 COM 解密前自行退出（exit code 0）
+	// worker 线程会在真实的 Chrome 进程上下文内完成 IElevator 解密并写入输出文件，随后由 Job 统一终止
 	if err := injectDLL(process, helperPath); err != nil {
 		return nil, err
 	}
+	const stillActive = 259
 	deadline := time.Now().Add(abeInjectionTimeout)
 	for time.Now().Before(deadline) {
 		data, err := os.ReadFile(outputPath)
@@ -282,6 +282,10 @@ func decryptAppBoundCiphertext(chromePath string, encrypted []byte) ([]byte, err
 				return nil, fmt.Errorf("Chrome ABE helper 返回异常: %s", strings.TrimSpace(string(data)))
 			}
 			return data, nil
+		}
+		var exitCode uint32
+		if err := windows.GetExitCodeProcess(process, &exitCode); err == nil && exitCode != stillActive {
+			return nil, fmt.Errorf("Chrome ABE 进程提前退出 (code=%d)", exitCode)
 		}
 		time.Sleep(abePollInterval)
 	}
