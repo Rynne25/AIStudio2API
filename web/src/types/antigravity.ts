@@ -349,6 +349,13 @@ export interface AntigravityPoolImportResult {
   total: number
 }
 
+export interface AntigravityPoolCheckResult {
+  checked: number
+  healthy: number
+  disabled: number
+  errors: number
+}
+
 export interface AntigravityPoolOAuthStart {
   authUrl: string
   redirectUri: string

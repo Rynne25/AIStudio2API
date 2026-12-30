@@ -38,6 +38,9 @@ const (
 	defaultPool401Cooldown    = 30 * time.Second
 	defaultPoolRefreshSkew    = 2 * time.Minute
 	defaultPoolRefreshTimeout = 15 * time.Second
+	defaultPoolCheckTimeout   = 15 * time.Second
+	defaultPoolCheckURL       = "https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist"
+	defaultPoolCheckWorkers   = 4
 	defaultOAuthTokenURL      = "https://oauth2.googleapis.com/token"
 	defaultOAuthAuthURL       = "https://accounts.google.com/o/oauth2/v2/auth"
 	defaultOAuthUserInfoURL   = "https://www.googleapis.com/oauth2/v2/userinfo"
@@ -136,6 +139,14 @@ type PoolAccountView struct {
 	ModelCooldowns  map[string]string `json:"modelCooldowns,omitempty"`
 	GlobalCooldown  string            `json:"globalCooldown,omitempty"`
 	ValidationBlock bool              `json:"validationBlock,omitempty"`
+}
+
+// PoolCheckResult summarizes a live refresh + upstream probe across pool accounts.
+type PoolCheckResult struct {
+	Checked  int `json:"checked"`
+	Healthy  int `json:"healthy"`
+	Disabled int `json:"disabled"`
+	Errors   int `json:"errors"`
 }
 
 // PoolStatus summarizes the standalone Antigravity native rotation pool for the admin API/UI.
@@ -247,6 +258,8 @@ type AntigravityPool struct {
 	retries         atomic.Int64
 
 	oauthClient      *http.Client
+	checkClient      *http.Client
+	checkURL         string
 	oauthTokenURL    string
 	oauthAuthURL     string
 	oauthUserInfoURL string
@@ -281,6 +294,7 @@ func NewAntigravityPool(dir string) (*AntigravityPool, error) {
 				return http.ErrUseLastResponse
 			},
 		},
+		checkURL:         defaultPoolCheckURL,
 		oauthTokenURL:    defaultOAuthTokenURL,
 		oauthAuthURL:     defaultOAuthAuthURL,
 		oauthUserInfoURL: defaultOAuthUserInfoURL,
@@ -1296,9 +1310,13 @@ func (p *AntigravityPool) upsertInputs(inputs []PoolAccountInput) (PoolImportRes
 			if projectID != "" {
 				existing.projectID = projectID
 			}
-			if in.SourceActive != nil {
-				existing.sourceActive = *in.SourceActive
+		if in.SourceActive != nil {
+			existing.sourceActive = *in.SourceActive
+			if !*in.SourceActive && !existing.disabled {
+				existing.disabled = true
+				existing.disableReason = "source_inactive"
 			}
+		}
 			if accessToken != "" && (!sameRT || exp.After(existing.expiresAt)) {
 				existing.accessToken = accessToken
 				existing.expiresAt = exp
@@ -1306,9 +1324,13 @@ func (p *AntigravityPool) upsertInputs(inputs []PoolAccountInput) (PoolImportRes
 				existing.accessToken = ""
 				existing.expiresAt = time.Time{}
 			}
-			if !sameRT {
+		if !sameRT {
 				existing.disabled = false
 				existing.disableReason = ""
+				if in.SourceActive != nil && !*in.SourceActive {
+					existing.disabled = true
+					existing.disableReason = "source_inactive"
+				}
 				existing.validationBlock = false
 				existing.lastError = ""
 				existing.lastErrorCode = 0
@@ -1331,15 +1353,19 @@ func (p *AntigravityPool) upsertInputs(inputs []PoolAccountInput) (PoolImportRes
 			tier:         tier,
 			projectID:    projectID,
 			sourceActive: active,
+			disabled:     !active,
 			refreshToken: rt,
 			accessToken:  accessToken,
 			expiresAt:    exp,
 		}
+		if !active {
+			entry.disableReason = "source_inactive"
+		}
 		if p.pendingState != nil {
 			if saved, ok := p.pendingState[entry.id]; ok {
-				p.applySavedStateLocked(entry, saved, now, p.cfg.PersistTokens)
-				delete(p.pendingState, entry.id)
-			}
+		p.applySavedStateLocked(entry, saved, now, p.cfg.PersistTokens)
+		delete(p.pendingState, entry.id)
+	}
 		}
 		p.entries = append(p.entries, entry)
 		byID[entry.id] = entry
@@ -1509,6 +1535,198 @@ func (p *AntigravityPool) SetAccountDisabled(id string, disabled bool) bool {
 		p.schedulePersist()
 	}
 	return found
+}
+
+// SetCheckClient overrides the HTTP client used by CheckAccounts (e.g. direct upstream DNS transport).
+func (p *AntigravityPool) SetCheckClient(client *http.Client) {
+	p.mu.Lock()
+	p.checkClient = client
+	p.mu.Unlock()
+}
+
+// CheckAccounts refreshes and probes one account (when id != "") or all accounts against loadCodeAssist.
+func (p *AntigravityPool) CheckAccounts(ctx context.Context, id string) (PoolCheckResult, error) {
+	targetID := strings.TrimSpace(id)
+	p.mu.Lock()
+	if p.resolveClientSecretLocked() == "" {
+		p.mu.Unlock()
+		return PoolCheckResult{}, errors.New("mitm pool: OAuth client secret not configured (set ANTIGRAVITY_OAUTH_CLIENT_SECRET or configure in Pool settings)")
+	}
+	var targets []*poolEntry
+	for _, e := range p.entries {
+		if targetID != "" && e.id != targetID {
+			continue
+		}
+		targets = append(targets, e)
+	}
+	client := p.checkClient
+	if client == nil {
+		client = p.oauthClient
+	}
+	checkURL := p.checkURL
+	if checkURL == "" {
+		checkURL = defaultPoolCheckURL
+	}
+	p.mu.Unlock()
+
+	if targetID != "" && len(targets) == 0 {
+		return PoolCheckResult{}, fmt.Errorf("mitm pool: account %q not found", targetID)
+	}
+	if len(targets) == 0 {
+		return PoolCheckResult{}, nil
+	}
+
+	var (
+		mu  sync.Mutex
+		res PoolCheckResult
+		wg  sync.WaitGroup
+	)
+	sem := make(chan struct{}, defaultPoolCheckWorkers)
+	for _, entry := range targets {
+		select {
+		case <-ctx.Done():
+			wg.Wait()
+			return res, ctx.Err()
+		case sem <- struct{}{}:
+		}
+		wg.Add(1)
+		go func(e *poolEntry) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			status := p.checkSingleAccount(ctx, client, checkURL, e)
+			mu.Lock()
+			res.Checked++
+			switch status {
+			case "healthy":
+				res.Healthy++
+			case "disabled":
+				res.Disabled++
+			default:
+				res.Errors++
+			}
+			mu.Unlock()
+		}(entry)
+	}
+	wg.Wait()
+	p.schedulePersist()
+	return res, nil
+}
+
+func (p *AntigravityPool) checkSingleAccount(ctx context.Context, client *http.Client, checkURL string, entry *poolEntry) string {
+	tok, err := p.ensureToken(ctx, entry, true)
+	if err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "invalid_grant") {
+			p.mu.Lock()
+			entry.disabled = true
+			entry.disableReason = "invalid_grant"
+			entry.lastError = truncatePoolError(err.Error())
+			entry.lastErrorAt = p.now()
+			p.mu.Unlock()
+			return "disabled"
+		}
+		p.mu.Lock()
+		entry.lastError = truncatePoolError(err.Error())
+		entry.lastErrorAt = p.now()
+		p.mu.Unlock()
+		return "error"
+	}
+
+	cctx, cancel := context.WithTimeout(ctx, defaultPoolCheckTimeout)
+	defer cancel()
+	payload := `{"metadata":{"ideType":"ANTIGRAVITY"}}`
+	req, err := http.NewRequestWithContext(cctx, http.MethodPost, checkURL, strings.NewReader(payload))
+	if err != nil {
+		return "error"
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "antigravity/1.0")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		p.mu.Lock()
+		entry.failureCount++
+		entry.lastError = truncatePoolError(err.Error())
+		entry.lastErrorCode = 0
+		entry.lastErrorAt = p.now()
+		p.mu.Unlock()
+		return "error"
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 256<<10))
+	now := p.now()
+
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		var parsed struct {
+			Project     string `json:"cloudaicompanionProject"`
+			CurrentTier struct {
+				ID string `json:"id"`
+			} `json:"currentTier"`
+		}
+		_ = json.Unmarshal(body, &parsed)
+		p.mu.Lock()
+		entry.disabled = false
+		entry.disableReason = ""
+		entry.validationBlock = false
+		entry.lastError = ""
+		entry.lastErrorCode = 0
+		entry.lastErrorAt = time.Time{}
+		entry.globalCooldown = time.Time{}
+		entry.modelCooldowns = nil
+		entry.successCount++
+		entry.lastUsedAt = now
+		if proj := strings.TrimSpace(parsed.Project); proj != "" {
+			entry.projectID = proj
+		}
+		if tierID := strings.TrimSpace(parsed.CurrentTier.ID); tierID != "" {
+			entry.tier = tierID
+		}
+		p.mu.Unlock()
+		return "healthy"
+	}
+
+	msg := extractGoogleErrorMessage(body, resp.StatusCode)
+	lower := strings.ToLower(msg)
+	p.mu.Lock()
+	entry.failureCount++
+	entry.lastError = truncatePoolError(msg)
+	entry.lastErrorCode = resp.StatusCode
+	entry.lastErrorAt = now
+	status := "error"
+	switch resp.StatusCode {
+	case http.StatusForbidden:
+		if strings.Contains(lower, "verify your account") || strings.Contains(lower, "validation_required") {
+			entry.disabled = true
+			entry.validationBlock = true
+			entry.disableReason = "validation_blocked"
+			status = "disabled"
+		} else if strings.Contains(lower, "terms of service") ||
+			strings.Contains(lower, "account has been disabled") ||
+			strings.Contains(lower, "service has been disabled") ||
+			strings.Contains(lower, "suspended") {
+			entry.disabled = true
+			entry.disableReason = "tos_disabled"
+			status = "disabled"
+		}
+	case http.StatusUnauthorized:
+		entry.disabled = true
+		entry.disableReason = "unauthorized"
+		status = "disabled"
+	}
+	p.mu.Unlock()
+	return status
+}
+
+func extractGoogleErrorMessage(body []byte, statusCode int) string {
+	var parsed struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(body, &parsed); err == nil && strings.TrimSpace(parsed.Error.Message) != "" {
+		return fmt.Sprintf("HTTP %d: %s", statusCode, strings.TrimSpace(parsed.Error.Message))
+	}
+	return fmt.Sprintf("HTTP %d", statusCode)
 }
 
 // Acquire picks the next eligible account for model (excluding IDs already attempted in this request)
@@ -1852,6 +2070,12 @@ func (p *AntigravityPool) doRefresh(ctx context.Context, client *http.Client, to
 		return "", time.Time{}, err
 	}
 	if resp.StatusCode != http.StatusOK {
+		var errBody struct {
+			Error string `json:"error"`
+		}
+		if json.Unmarshal(raw, &errBody) == nil && strings.TrimSpace(errBody.Error) != "" {
+			return "", time.Time{}, fmt.Errorf("oauth refresh HTTP %d: %s", resp.StatusCode, truncatePoolError(errBody.Error))
+		}
 		return "", time.Time{}, fmt.Errorf("oauth refresh HTTP %d", resp.StatusCode)
 	}
 	var parsed struct {

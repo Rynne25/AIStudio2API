@@ -286,3 +286,83 @@ func TestGatewayPoolRotationRetryProjectRewriteAndRefresh(t *testing.T) {
 		t.Fatalf("unexpected project rewrite sequence: %v", seenProject)
 	}
 }
+
+func TestAntigravityPoolSourceInactiveAndCheckAccounts(t *testing.T) {
+	dir := t.TempDir()
+	tokenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		rt := r.Form.Get("refresh_token")
+		w.Header().Set("Content-Type", "application/json")
+		if rt == "rt-revoked" {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":"invalid_grant"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"access_token":"tok-` + rt + `","expires_in":3600}`))
+	}))
+	defer tokenSrv.Close()
+
+	checkSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Header.Get("Authorization") {
+		case "Bearer tok-rt-ok":
+			_, _ = w.Write([]byte(`{"cloudaicompanionProject":"proj-ok","currentTier":{"id":"free-tier"}}`))
+		case "Bearer tok-rt-verify":
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":{"message":"Verify your account to continue."}}`))
+		case "Bearer tok-rt-tos":
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":{"message":"This service has been disabled in this account for violation of Terms of Service."}}`))
+		default:
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error":{"message":"Invalid credentials"}}`))
+		}
+	}))
+	defer checkSrv.Close()
+
+	pool, err := NewAntigravityPool(dir)
+	if err != nil {
+		t.Fatalf("NewAntigravityPool: %v", err)
+	}
+	defer pool.Close()
+	pool.oauthTokenURL = tokenSrv.URL
+	pool.oauthClient = tokenSrv.Client()
+	pool.checkURL = checkSrv.URL
+	pool.checkClient = checkSrv.Client()
+	pool.SetOAuthClientSecret("test-secret")
+
+	if _, err := pool.ImportAccountsJSON([]byte(`[
+		{"id":"ok","email":"ok@example.com","refreshToken":"rt-ok","sourceActive":true},
+		{"id":"inactive","email":"inactive@example.com","refreshToken":"rt-ok","sourceActive":false},
+		{"id":"verify","email":"verify@example.com","refreshToken":"rt-verify","sourceActive":true},
+		{"id":"tos","email":"tos@example.com","refreshToken":"rt-tos","sourceActive":true},
+		{"id":"revoked","email":"revoked@example.com","refreshToken":"rt-revoked","sourceActive":true}
+	]`)); err != nil {
+		t.Fatalf("ImportAccountsJSON: %v", err)
+	}
+
+	st0 := pool.Status()
+	if st0.TotalAccounts != 5 || st0.HealthyAccounts != 4 || st0.DisabledCount != 1 {
+		t.Fatalf("expected sourceActive=false to start disabled, got total=%d healthy=%d disabled=%d", st0.TotalAccounts, st0.HealthyAccounts, st0.DisabledCount)
+	}
+
+	res, err := pool.CheckAccounts(context.Background(), "")
+	if err != nil {
+		t.Fatalf("CheckAccounts: %v", err)
+	}
+	if res.Checked != 5 || res.Healthy != 2 || res.Disabled != 3 || res.Errors != 0 {
+		t.Fatalf("unexpected CheckAccounts result: %+v", res)
+	}
+
+	st1 := pool.Status()
+	reasons := map[string]string{}
+	for _, a := range st1.Accounts {
+		reasons[a.ID] = a.DisableReason
+		if a.ID == "ok" && (a.ProjectID != "proj-ok" || a.Tier != "free-tier") {
+			t.Fatalf("expected project/tier update on healthy account, got %+v", a)
+		}
+	}
+	if reasons["verify"] != "validation_blocked" || reasons["tos"] != "tos_disabled" || reasons["revoked"] != "invalid_grant" {
+		t.Fatalf("unexpected disable reasons: %+v", reasons)
+	}
+}

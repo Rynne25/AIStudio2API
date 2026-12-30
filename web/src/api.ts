@@ -16,6 +16,7 @@ import type {
   AntigravityHostsStatus,
   AntigravityMITMConfig,
   AntigravityModelsSnapshot,
+  AntigravityPoolCheckResult,
   AntigravityPoolConfig,
   AntigravityPoolImportResult,
   AntigravityPoolOAuthStart,
@@ -478,6 +479,14 @@ export const api = {
       {
         method: 'POST',
         body: jsonBody({ disabled }),
+      },
+    ),
+  checkAntigravityPool: (id = '') =>
+    requestJSON<{ result: AntigravityPoolCheckResult; status: AntigravityPoolStatus }>(
+      '/api/antigravity/pool/check',
+      {
+        method: 'POST',
+        body: jsonBody({ id }),
       },
     ),
   updateTokenSaverConfig: (cfg: TokenSaverConfig) =>

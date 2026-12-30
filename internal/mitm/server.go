@@ -115,6 +115,15 @@ func NewGateway(cfg Config, geminiHandler GeminiHandler, tokenSaver TokenSaverHo
 			return http.ErrUseLastResponse
 		},
 	}
+	if pool != nil {
+		pool.SetCheckClient(&http.Client{
+			Timeout:   defaultPoolCheckTimeout,
+			Transport: upstream.Transport,
+			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		})
+	}
 	return &Gateway{
 		cfg:           cfg,
 		certs:         certs,

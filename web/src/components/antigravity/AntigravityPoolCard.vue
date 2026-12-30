@@ -10,6 +10,7 @@ import {
   watch,
 } from 'vue'
 import {
+  Activity,
   ChevronDown,
   LogIn,
   Plus,
@@ -290,6 +291,52 @@ async function cancelOAuth() {
   }
 }
 
+async function checkAll() {
+  busy.value = 'check'
+  try {
+    const res = await api.checkAntigravityPool('')
+    pool.value = res.status
+    syncForm(res.status)
+    emit(
+      'notice',
+      `Đã kiểm tra ${res.result.checked} tài khoản: ${res.result.healthy} khỏe, ${res.result.disabled} khóa/tắt, ${res.result.errors} lỗi tạm.`,
+      res.result.healthy > 0 ? 'success' : 'info',
+    )
+  } catch (err) {
+    emit(
+      'notice',
+      err instanceof Error ? err.message : 'Kiểm tra live tài khoản thất bại.',
+      'error',
+    )
+  } finally {
+    busy.value = ''
+  }
+}
+
+async function checkOne(acc: AntigravityPoolAccount) {
+  busy.value = `chk:${acc.id}`
+  try {
+    const res = await api.checkAntigravityPool(acc.id)
+    pool.value = res.status
+    syncForm(res.status)
+    emit(
+      'notice',
+      res.result.healthy > 0
+        ? `Tài khoản ${acc.email || acc.id} đang hoạt động tốt.`
+        : `Tài khoản ${acc.email || acc.id}: ${res.result.disabled > 0 ? 'bị tắt/xác minh' : 'lỗi kiểm tra'}.`,
+      res.result.healthy > 0 ? 'success' : 'error',
+    )
+  } catch (err) {
+    emit(
+      'notice',
+      err instanceof Error ? err.message : 'Kiểm tra tài khoản thất bại.',
+      'error',
+    )
+  } finally {
+    busy.value = ''
+  }
+}
+
 async function resetAll() {
   busy.value = 'reset'
   try {
@@ -354,8 +401,17 @@ function accountState(acc: AntigravityPoolAccount): 'healthy' | 'cooling' | 'dis
 
 function accountBadge(acc: AntigravityPoolAccount) {
   if (acc.disabled) {
+    const reasonLabel: Record<string, string> = {
+      validation_blocked: 'Cần xác minh',
+      tos_disabled: 'Khóa ToS',
+      invalid_grant: 'Hết quyền',
+      unauthorized: 'Lỗi 401',
+      source_inactive: 'Không hoạt động',
+      manual: 'Đã tắt',
+    }
+    const label = (acc.disableReason && reasonLabel[acc.disableReason]) || 'Đã tắt'
     return {
-      label: acc.disableReason === 'validation_blocked' ? 'Cần xác minh' : 'Đã tắt',
+      label,
       cls: 'border-rose-400/35 bg-rose-500/12 text-rose-200',
     }
   }
@@ -545,6 +601,18 @@ onBeforeUnmount(stopOAuthPoll)
             <Settings2 :size="13" />
             Cấu hình
             <ChevronDown :size="12" class="transition-transform" :class="showSettings ? 'rotate-180' : ''" />
+          </button>
+
+          <button
+            type="button"
+            class="glass-btn flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-emerald-200 disabled:opacity-40"
+            :disabled="busy !== '' || !pool?.hasOAuthSecret || (pool?.totalAccounts ?? 0) === 0"
+            title="Refresh token và gọi loadCodeAssist để kiểm tra live toàn bộ tài khoản"
+            @click="checkAll"
+          >
+            <UiIcon v-if="busy === 'check'" name="spinner" :size="13" />
+            <Activity v-else :size="13" />
+            Kiểm tra live
           </button>
 
           <button
@@ -843,6 +911,15 @@ onBeforeUnmount(stopOAuthPoll)
               </td>
               <td class="px-4 py-2 text-right">
                 <div class="inline-flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    class="rounded-md border border-emerald-400/30 px-2 py-0.5 text-[10px] text-emerald-200 hover:bg-emerald-500/12 disabled:opacity-40"
+                    :disabled="busy !== '' || !pool?.hasOAuthSecret"
+                    title="Kiểm tra live tài khoản này"
+                    @click="checkOne(acc)"
+                  >
+                    Test
+                  </button>
                   <button
                     type="button"
                     class="rounded-md border border-line px-2 py-0.5 text-[10px] text-gray-300 hover:bg-white/5 disabled:opacity-40"

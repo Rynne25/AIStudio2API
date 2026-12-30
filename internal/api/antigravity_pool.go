@@ -21,6 +21,7 @@ type AntigravityPoolAdmin interface {
 	CancelPoolOAuth(ctx context.Context) mitm.PoolStatus
 	ResetPoolAccount(ctx context.Context, id string) (mitm.PoolStatus, error)
 	SetPoolAccountDisabled(ctx context.Context, id string, disabled bool) (mitm.PoolStatus, error)
+	CheckPoolAccounts(ctx context.Context, id string) (mitm.PoolCheckResult, mitm.PoolStatus, error)
 }
 
 func (s *server) registerAntigravityPool(mux *http.ServeMux) {
@@ -32,6 +33,7 @@ func (s *server) registerAntigravityPool(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/antigravity/pool/oauth/start", s.handleAntigravityPoolOAuthStart)
 	mux.HandleFunc("POST /api/antigravity/pool/oauth/cancel", s.handleAntigravityPoolOAuthCancel)
 	mux.HandleFunc("POST /api/antigravity/pool/reset", s.handleAntigravityPoolReset)
+	mux.HandleFunc("POST /api/antigravity/pool/check", s.handleAntigravityPoolCheck)
 	mux.HandleFunc("POST /api/antigravity/pool/accounts/{id}/disabled", s.handleAntigravityPoolAccountDisabled)
 }
 
@@ -191,6 +193,28 @@ func (s *server) handleAntigravityPoolReset(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	writeJSON(w, http.StatusOK, st)
+}
+
+func (s *server) handleAntigravityPoolCheck(w http.ResponseWriter, r *http.Request) {
+	pa := s.antigravityPoolAdmin(w)
+	if pa == nil {
+		return
+	}
+	var body struct {
+		ID string `json:"id"`
+	}
+	if r.Body != nil && r.ContentLength != 0 {
+		if err := decodeJSON(r, &body); err != nil && !errors.Is(err, io.EOF) {
+			writeAdminError(w, http.StatusBadRequest, "invalid_request", err.Error())
+			return
+		}
+	}
+	res, st, err := pa.CheckPoolAccounts(r.Context(), strings.TrimSpace(body.ID))
+	if err != nil {
+		writePoolError(w, http.StatusBadRequest, "pool_check_failed", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"result": res, "status": st})
 }
 
 func (s *server) handleAntigravityPoolAccountDisabled(w http.ResponseWriter, r *http.Request) {

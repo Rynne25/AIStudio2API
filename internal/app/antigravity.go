@@ -569,3 +569,12 @@ func (c *antigravityController) SetPoolAccountDisabled(_ context.Context, id str
 	}
 	return pool.Status(), nil
 }
+
+func (c *antigravityController) CheckPoolAccounts(ctx context.Context, id string) (mitm.PoolCheckResult, mitm.PoolStatus, error) {
+	pool := c.gateway.Pool()
+	if pool == nil {
+		return mitm.PoolCheckResult{}, mitm.PoolStatus{}, fmt.Errorf("mitm pool is not initialized")
+	}
+	res, err := pool.CheckAccounts(ctx, id)
+	return res, pool.Status(), err
+}
