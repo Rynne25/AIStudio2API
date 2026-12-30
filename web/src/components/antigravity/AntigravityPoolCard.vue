@@ -11,7 +11,10 @@ import {
 } from 'vue'
 import {
   Activity,
+  ArrowDown,
   ArrowRightLeft,
+  ArrowUp,
+  ArrowUpDown,
   ChevronDown,
   Clock,
   Download,
@@ -61,6 +64,9 @@ const importMode = ref<'single' | 'json' | 'sqlite'>('single')
 const filterText = ref('')
 const statusFilter = ref<'all' | 'healthy' | 'cooling' | 'disabled' | 'verify' | 'tos'>('all')
 const tierFilter = ref<'all' | 'pro' | 'free'>('all')
+type SortField = 'priority' | 'email' | 'tier' | 'status' | 'quota' | 'success'
+const sortField = ref<SortField>('priority')
+const sortDir = ref<'asc' | 'desc'>('asc')
 const secretInput = ref('')
 const jsonInput = ref('')
 const sqlitePathInput = ref('')
@@ -563,6 +569,49 @@ async function removeAccount(acc: AntigravityPoolAccount) {
   }
 }
 
+async function updatePriority(acc: AntigravityPoolAccount, nextPriority: number) {
+  const value = Math.max(1, Math.floor(Number(nextPriority) || 1))
+  if (value === (acc.priority || 1)) return
+  busy.value = `prio:${acc.id}`
+  try {
+    const st = await api.setAntigravityPoolAccountPriority(acc.id, value)
+    pool.value = st
+    syncForm(st)
+    emit('notice', `Đã cập nhật thứ tự #${value} cho ${acc.email || acc.id}.`, 'success')
+  } catch (err) {
+    emit('notice', err instanceof Error ? err.message : 'Đổi thứ tự ưu tiên thất bại.', 'error')
+  } finally {
+    busy.value = ''
+  }
+}
+
+function toggleSort(field: SortField) {
+  if (sortField.value === field) {
+    sortDir.value = sortDir.value === 'asc' ? 'desc' : 'asc'
+  } else {
+    sortField.value = field
+    sortDir.value = field === 'quota' || field === 'success' || field === 'tier' ? 'desc' : 'asc'
+  }
+}
+
+function tierRank(tier?: string): number {
+  const t = (tier || '').toLowerCase()
+  if (t.includes('ultra') || t.includes('enterprise')) return 4
+  if (t.includes('pro')) return 3
+  if (t.includes('plus')) return 2
+  if (t.includes('free')) return 1
+  return 0
+}
+
+function statusRank(acc: AntigravityPoolAccount): number {
+  const s = accountState(acc)
+  if (s === 'healthy') return 0
+  if (s === 'cooling') return 1
+  if (acc.disableReason === 'validation_blocked' || acc.validationBlock) return 2
+  if (acc.disableReason === 'tos_disabled') return 3
+  return 4
+}
+
 function accountState(acc: AntigravityPoolAccount): 'healthy' | 'cooling' | 'disabled' {
   if (acc.disabled) return 'disabled'
   const hasGlobalCD = Boolean(acc.globalCooldown && Date.parse(acc.globalCooldown) > Date.now())
@@ -618,7 +667,7 @@ const tosCount = computed(
 const filteredAccounts = computed(() => {
   const list = pool.value?.accounts ?? []
   const q = filterText.value.trim().toLowerCase()
-  return list.filter((acc) => {
+  const matched = list.filter((acc) => {
     if (statusFilter.value === 'verify') {
       if (acc.disableReason !== 'validation_blocked' && !acc.validationBlock) return false
     } else if (statusFilter.value === 'tos') {
@@ -641,6 +690,37 @@ const filteredAccounts = computed(() => {
       (acc.lastError || '').toLowerCase().includes(q) ||
       (acc.disableReason || '').toLowerCase().includes(q)
     )
+  })
+  const dir = sortDir.value === 'asc' ? 1 : -1
+  return [...matched].sort((a, b) => {
+    let cmp = 0
+    switch (sortField.value) {
+      case 'priority':
+        cmp = (a.priority || 9999) - (b.priority || 9999)
+        break
+      case 'email':
+        cmp = (a.email || a.id).localeCompare(b.email || b.id)
+        break
+      case 'tier':
+        cmp = tierRank(a.tier) - tierRank(b.tier)
+        break
+      case 'status':
+        cmp = statusRank(a) - statusRank(b)
+        break
+      case 'quota': {
+        const qa = a.quota && a.quota.minRemaining >= 0 ? a.quota.minRemaining : -1
+        const qb = b.quota && b.quota.minRemaining >= 0 ? b.quota.minRemaining : -1
+        cmp = qa - qb
+        break
+      }
+      case 'success':
+        cmp = a.successCount - b.successCount
+        break
+    }
+    if (cmp !== 0) return cmp * dir
+    const pDiff = (a.priority || 9999) - (b.priority || 9999)
+    if (pDiff !== 0) return pDiff
+    return (a.email || a.id).localeCompare(b.email || b.id)
   })
 })
 
@@ -1119,7 +1199,7 @@ onBeforeUnmount(stopOAuthPoll)
       <!-- Filter bar -->
       <div class="flex flex-wrap items-center justify-between gap-2 px-5 py-3">
         <div class="flex flex-wrap items-center gap-2">
-          <div class="relative w-64 max-w-full">
+          <div class="relative w-60 max-w-full">
             <Search :size="13" class="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-gray-500" />
             <input
               v-model="filterText"
@@ -1175,23 +1255,114 @@ onBeforeUnmount(stopOAuthPoll)
           </div>
         </div>
 
-        <span class="text-[11px] text-gray-500 tabular-nums">
-          Hiển thị {{ filteredAccounts.length }}/{{ pool?.totalAccounts ?? 0 }} tài khoản
-        </span>
+        <div class="flex items-center gap-2">
+          <select
+            :value="`${sortField}:${sortDir}`"
+            aria-label="Sắp xếp danh sách tài khoản"
+            class="glass-sub h-8 rounded-lg border border-line px-2.5 text-[11px] text-gray-200"
+            @change="
+              (e) => {
+                const [f, d] = (e.target as HTMLSelectElement).value.split(':') as [
+                  SortField,
+                  'asc' | 'desc',
+                ]
+                sortField = f
+                sortDir = d
+              }
+            "
+          >
+            <option value="priority:asc">Thứ tự # tăng (1 → N)</option>
+            <option value="priority:desc">Thứ tự # giảm (N → 1)</option>
+            <option value="status:asc">Trạng thái (Khỏe trước)</option>
+            <option value="tier:desc">Gói (Ultra/Pro/Plus trước)</option>
+            <option value="quota:desc">Quota (cao nhất trước)</option>
+            <option value="email:asc">Email (A → Z)</option>
+            <option value="success:desc">Lượt OK nhiều nhất</option>
+          </select>
+          <span class="text-[11px] text-gray-500 tabular-nums whitespace-nowrap">
+            {{ filteredAccounts.length }}/{{ pool?.totalAccounts ?? 0 }}
+          </span>
+        </div>
       </div>
 
       <!-- Accounts table -->
-      <div class="max-h-[520px] overflow-auto border-t border-line">
+      <div class="max-h-[540px] overflow-auto border-t border-line">
         <table class="w-full text-left text-xs">
-          <thead class="sticky top-0 z-10 bg-raised text-[11px] text-gray-400">
+          <thead class="sticky top-0 z-10 border-b border-line bg-raised text-[11px] text-gray-400">
             <tr>
-              <th class="w-10 px-4 py-2.5 font-medium">#</th>
-              <th class="px-3 py-2.5 font-medium">Tài khoản</th>
-              <th class="px-3 py-2.5 font-medium">Project</th>
-              <th class="px-3 py-2.5 font-medium">Trạng thái</th>
-              <th class="px-3 py-2.5 font-medium">Quota</th>
-              <th class="px-3 py-2.5 text-right font-medium">OK / Lỗi</th>
-              <th class="px-3 py-2.5 font-medium">Ghi chú</th>
+              <th class="w-16 px-4 py-2.5 font-medium">
+                <button
+                  type="button"
+                  class="inline-flex items-center gap-1 transition hover:text-white"
+                  @click="toggleSort('priority')"
+                >
+                  <span>#</span>
+                  <ArrowUp v-if="sortField === 'priority' && sortDir === 'asc'" :size="11" class="text-cyan-300" />
+                  <ArrowDown v-else-if="sortField === 'priority' && sortDir === 'desc'" :size="11" class="text-cyan-300" />
+                  <ArrowUpDown v-else :size="10" class="opacity-40" />
+                </button>
+              </th>
+              <th class="px-3 py-2.5 font-medium">
+                <button
+                  type="button"
+                  class="inline-flex items-center gap-1 transition hover:text-white"
+                  @click="toggleSort('email')"
+                >
+                  <span>Tài khoản</span>
+                  <ArrowUp v-if="sortField === 'email' && sortDir === 'asc'" :size="11" class="text-cyan-300" />
+                  <ArrowDown v-else-if="sortField === 'email' && sortDir === 'desc'" :size="11" class="text-cyan-300" />
+                  <ArrowUpDown v-else :size="10" class="opacity-40" />
+                </button>
+              </th>
+              <th class="px-3 py-2.5 font-medium">
+                <button
+                  type="button"
+                  class="inline-flex items-center gap-1 transition hover:text-white"
+                  @click="toggleSort('tier')"
+                >
+                  <span>Gói</span>
+                  <ArrowUp v-if="sortField === 'tier' && sortDir === 'asc'" :size="11" class="text-cyan-300" />
+                  <ArrowDown v-else-if="sortField === 'tier' && sortDir === 'desc'" :size="11" class="text-cyan-300" />
+                  <ArrowUpDown v-else :size="10" class="opacity-40" />
+                </button>
+              </th>
+              <th class="px-3 py-2.5 font-medium">
+                <button
+                  type="button"
+                  class="inline-flex items-center gap-1 transition hover:text-white"
+                  @click="toggleSort('status')"
+                >
+                  <span>Trạng thái</span>
+                  <ArrowUp v-if="sortField === 'status' && sortDir === 'asc'" :size="11" class="text-cyan-300" />
+                  <ArrowDown v-else-if="sortField === 'status' && sortDir === 'desc'" :size="11" class="text-cyan-300" />
+                  <ArrowUpDown v-else :size="10" class="opacity-40" />
+                </button>
+              </th>
+              <th class="px-3 py-2.5 font-medium">
+                <button
+                  type="button"
+                  class="inline-flex items-center gap-1 transition hover:text-white"
+                  @click="toggleSort('quota')"
+                >
+                  <span>Quota</span>
+                  <ArrowUp v-if="sortField === 'quota' && sortDir === 'asc'" :size="11" class="text-cyan-300" />
+                  <ArrowDown v-else-if="sortField === 'quota' && sortDir === 'desc'" :size="11" class="text-cyan-300" />
+                  <ArrowUpDown v-else :size="10" class="opacity-40" />
+                </button>
+              </th>
+              <th class="px-3 py-2.5 text-right font-medium">
+                <button
+                  type="button"
+                  class="inline-flex items-center gap-1 transition hover:text-white"
+                  @click="toggleSort('success')"
+                >
+                  <span>OK / Lỗi</span>
+                  <ArrowUp v-if="sortField === 'success' && sortDir === 'asc'" :size="11" class="text-cyan-300" />
+                  <ArrowDown v-else-if="sortField === 'success' && sortDir === 'desc'" :size="11" class="text-cyan-300" />
+                  <ArrowUpDown v-else :size="10" class="opacity-40" />
+                </button>
+              </th>
+              <th class="px-3 py-2.5 font-medium">Project / Ghi chú</th>
               <th class="px-4 py-2.5 text-right font-medium">Thao tác</th>
             </tr>
           </thead>
@@ -1199,25 +1370,27 @@ onBeforeUnmount(stopOAuthPoll)
             <tr
               v-for="(acc, idx) in filteredAccounts"
               :key="acc.id"
-              class="transition-colors hover:bg-white/[0.025]"
+              class="transition-colors hover:bg-white/[0.03]"
+              :class="acc.disabled ? 'opacity-80' : ''"
             >
-              <td class="px-4 py-2 font-mono text-[11px] text-gray-500 tabular-nums">
-                {{ acc.priority || idx + 1 }}
+              <td class="px-4 py-2">
+                <input
+                  type="number"
+                  min="1"
+                  max="9999"
+                  :value="acc.priority || idx + 1"
+                  :disabled="busy !== ''"
+                  aria-label="Thứ tự ưu tiên"
+                  class="h-6 w-12 rounded border border-transparent bg-transparent px-1 font-mono text-[11px] text-gray-400 tabular-nums transition hover:border-line hover:bg-white/5 focus:border-cyan-400/50 focus:bg-canvas focus:text-white focus:outline-none"
+                  @change="(e) => updatePriority(acc, Number((e.target as HTMLInputElement).value))"
+                />
               </td>
               <td class="px-3 py-2">
                 <div class="font-mono text-xs text-gray-100">{{ acc.email || acc.id }}</div>
-                <div class="mt-0.5 flex items-center gap-1.5 text-[10px]">
-                  <span
-                    v-if="acc.tier"
-                    class="rounded px-1.5 py-0.2 uppercase"
-                    :class="
-                      acc.tier.toLowerCase().includes('pro') || acc.tier.toLowerCase().includes('ultra')
-                        ? 'bg-indigo-500/20 text-indigo-200'
-                        : 'bg-white/8 text-gray-400'
-                    "
-                  >
-                    {{ acc.tier }}
-                  </span>
+                <div
+                  v-if="activeTargetsForAccount(acc.id).length > 0 || acc.lastWarmupAt"
+                  class="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px]"
+                >
                   <span
                     v-for="tag in activeTargetsForAccount(acc.id)"
                     :key="tag"
@@ -1225,13 +1398,32 @@ onBeforeUnmount(stopOAuthPoll)
                   >
                     Đang dùng: {{ tag }}
                   </span>
-                  <span v-if="acc.lastWarmupAt" class="text-amber-300/80" :title="`Warmup: ${acc.lastWarmupModel || ''}`">
+                  <span
+                    v-if="acc.lastWarmupAt"
+                    class="text-amber-300/80"
+                    :title="`Warmup: ${acc.lastWarmupModel || ''}`"
+                  >
                     warm {{ formatResetShort(acc.lastWarmupAt) || 'ok' }}
                   </span>
                 </div>
               </td>
-              <td class="max-w-[140px] truncate px-3 py-2 font-mono text-[11px] text-gray-400" :title="acc.projectId">
-                {{ acc.projectId || '—' }}
+              <td class="px-3 py-2">
+                <span
+                  v-if="acc.tier"
+                  class="inline-flex rounded-md border px-1.5 py-0.5 text-[10px] font-medium uppercase whitespace-nowrap"
+                  :class="
+                    acc.tier.toLowerCase().includes('ultra')
+                      ? 'border-amber-400/35 bg-amber-500/15 text-amber-200'
+                      : acc.tier.toLowerCase().includes('pro')
+                        ? 'border-indigo-400/35 bg-indigo-500/18 text-indigo-200'
+                        : acc.tier.toLowerCase().includes('plus')
+                          ? 'border-cyan-400/35 bg-cyan-500/14 text-cyan-200'
+                          : 'border-white/10 bg-white/6 text-gray-400'
+                  "
+                >
+                  {{ acc.tier }}
+                </span>
+                <span v-else class="text-[10px] text-gray-600">—</span>
               </td>
               <td class="px-3 py-2">
                 <div class="flex items-center gap-1">
@@ -1291,10 +1483,11 @@ onBeforeUnmount(stopOAuthPoll)
                 </span>
               </td>
               <td
-                class="max-w-[190px] truncate px-3 py-2 font-mono text-[11px] text-gray-500"
-                :title="acc.lastError"
+                class="max-w-[190px] truncate px-3 py-2 font-mono text-[11px]"
+                :class="acc.lastError ? 'text-rose-300/90' : 'text-gray-400'"
+                :title="acc.lastError || acc.projectId"
               >
-                {{ acc.lastError || (acc.tokenValid ? 'Token hợp lệ' : 'Chờ làm mới') }}
+                {{ acc.lastError || (acc.tokenValid ? 'Token hợp lệ' : acc.projectId || 'Chờ làm mới') }}
               </td>
               <td class="px-4 py-2 text-right">
                 <div class="inline-flex items-center gap-1">
