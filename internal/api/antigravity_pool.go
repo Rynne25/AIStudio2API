@@ -25,6 +25,10 @@ type AntigravityPoolAdmin interface {
 	CheckPoolAccounts(ctx context.Context, id string) (mitm.PoolCheckResult, mitm.PoolStatus, error)
 	WarmupPoolAccounts(ctx context.Context, id, model string) (mitm.PoolWarmupResult, mitm.PoolStatus, error)
 	ExportPoolAccounts(ctx context.Context) ([]mitm.PoolExportAccount, error)
+	PoolAutoPingStatus(ctx context.Context) (mitm.PoolAutoPingView, error)
+	UpdatePoolAutoPing(ctx context.Context, cfg mitm.PoolAutoPingConfig) (mitm.PoolAutoPingView, error)
+	PoolActiveClients(ctx context.Context) (mitm.ActiveClientsStatus, error)
+	SwitchPoolLocalAccount(ctx context.Context, id, target string) (mitm.SwitchAccountResult, error)
 }
 
 func (s *server) registerAntigravityPool(mux *http.ServeMux) {
@@ -41,6 +45,10 @@ func (s *server) registerAntigravityPool(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/antigravity/pool/export", s.handleAntigravityPoolExport)
 	mux.HandleFunc("POST /api/antigravity/pool/accounts/{id}/disabled", s.handleAntigravityPoolAccountDisabled)
 	mux.HandleFunc("POST /api/antigravity/pool/accounts/{id}/priority", s.handleAntigravityPoolAccountPriority)
+	mux.HandleFunc("GET /api/antigravity/pool/autoping", s.handleAntigravityPoolAutoPingGet)
+	mux.HandleFunc("PUT /api/antigravity/pool/autoping", s.handleAntigravityPoolAutoPingPut)
+	mux.HandleFunc("GET /api/antigravity/pool/active-clients", s.handleAntigravityPoolActiveClients)
+	mux.HandleFunc("POST /api/antigravity/pool/switch", s.handleAntigravityPoolSwitch)
 }
 
 func (s *server) antigravityPoolAdmin(w http.ResponseWriter) AntigravityPoolAdmin {
@@ -316,6 +324,71 @@ func (s *server) handleAntigravityPoolAccountPriority(w http.ResponseWriter, r *
 		return
 	}
 	writeJSON(w, http.StatusOK, st)
+}
+
+func (s *server) handleAntigravityPoolAutoPingGet(w http.ResponseWriter, r *http.Request) {
+	pa := s.antigravityPoolAdmin(w)
+	if pa == nil {
+		return
+	}
+	v, err := pa.PoolAutoPingStatus(r.Context())
+	if err != nil {
+		writePoolError(w, http.StatusServiceUnavailable, "pool_unavailable", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+func (s *server) handleAntigravityPoolAutoPingPut(w http.ResponseWriter, r *http.Request) {
+	pa := s.antigravityPoolAdmin(w)
+	if pa == nil {
+		return
+	}
+	var cfg mitm.PoolAutoPingConfig
+	if err := decodeJSON(r, &cfg); err != nil {
+		writeAdminError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	v, err := pa.UpdatePoolAutoPing(r.Context(), cfg)
+	if err != nil {
+		writePoolError(w, http.StatusBadRequest, "pool_autoping_failed", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+func (s *server) handleAntigravityPoolActiveClients(w http.ResponseWriter, r *http.Request) {
+	pa := s.antigravityPoolAdmin(w)
+	if pa == nil {
+		return
+	}
+	st, err := pa.PoolActiveClients(r.Context())
+	if err != nil {
+		writePoolError(w, http.StatusServiceUnavailable, "pool_unavailable", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
+}
+
+func (s *server) handleAntigravityPoolSwitch(w http.ResponseWriter, r *http.Request) {
+	pa := s.antigravityPoolAdmin(w)
+	if pa == nil {
+		return
+	}
+	var body struct {
+		ID     string `json:"id"`
+		Target string `json:"target"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeAdminError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	res, err := pa.SwitchPoolLocalAccount(r.Context(), strings.TrimSpace(body.ID), strings.TrimSpace(body.Target))
+	if err != nil {
+		writePoolError(w, http.StatusBadRequest, "pool_switch_failed", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 func writePoolError(w http.ResponseWriter, fallbackCode int, errKey string, err error) {

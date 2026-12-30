@@ -11,7 +11,9 @@ import {
 } from 'vue'
 import {
   Activity,
+  ArrowRightLeft,
   ChevronDown,
+  Clock,
   Download,
   ExternalLink,
   Flame,
@@ -25,7 +27,13 @@ import {
   Upload,
 } from '@lucide/vue'
 import { api } from '@/api'
-import type { AntigravityPoolAccount, AntigravityPoolConfig, AntigravityPoolStatus } from '@/types'
+import type {
+  AntigravityActiveClientsStatus,
+  AntigravityPoolAccount,
+  AntigravityPoolAutoPing,
+  AntigravityPoolConfig,
+  AntigravityPoolStatus,
+} from '@/types'
 import UiIcon from '../UiIcon.vue'
 import UiSwitch from '../UiSwitch.vue'
 
@@ -39,6 +47,16 @@ const loading = ref(false)
 const busy = ref('')
 const showSettings = ref(false)
 const showImport = ref(false)
+const showAutoPing = ref(false)
+const autoPing = ref<AntigravityPoolAutoPing | null>(null)
+const activeClients = ref<AntigravityActiveClientsStatus | null>(null)
+const autoPingForm = reactive({
+  enabled: false,
+  anchor: '09:30',
+  windowHours: 5,
+  slotsPerDay: 3,
+  model: '',
+})
 const importMode = ref<'single' | 'json' | 'sqlite'>('single')
 const filterText = ref('')
 const statusFilter = ref<'all' | 'healthy' | 'cooling' | 'disabled' | 'verify' | 'tos'>('all')
@@ -108,9 +126,24 @@ function syncForm(st: AntigravityPoolStatus) {
 async function load() {
   loading.value = true
   try {
-    const st = await api.antigravityPoolStatus()
+    const [st, ap, ac] = await Promise.all([
+      api.antigravityPoolStatus(),
+      api.antigravityPoolAutoPing().catch(() => null),
+      api.antigravityPoolActiveClients().catch(() => null),
+    ])
     pool.value = st
     syncForm(st)
+    if (ap) {
+      autoPing.value = ap
+      autoPingForm.enabled = ap.enabled
+      autoPingForm.anchor = ap.anchor
+      autoPingForm.windowHours = ap.windowHours
+      autoPingForm.slotsPerDay = ap.slotsPerDay
+      autoPingForm.model = ap.model || ''
+    }
+    if (ac) {
+      activeClients.value = ac
+    }
   } catch (err) {
     emit(
       'notice',
@@ -119,6 +152,56 @@ async function load() {
     )
   } finally {
     loading.value = false
+  }
+}
+
+async function saveAutoPing() {
+  busy.value = 'autoping'
+  try {
+    const ap = await api.updateAntigravityPoolAutoPing({
+      enabled: autoPingForm.enabled,
+      anchor: autoPingForm.anchor,
+      windowHours: Number(autoPingForm.windowHours) || 5,
+      slotsPerDay: Number(autoPingForm.slotsPerDay) || 3,
+      model: autoPingForm.model.trim(),
+    })
+    autoPing.value = ap
+    emit(
+      'notice',
+      ap.enabled
+        ? `Đã bật Auto-Ping (${ap.slots.join(' / ')}).`
+        : 'Đã tắt lịch Auto-Ping.',
+      'success',
+    )
+  } catch (err) {
+    emit('notice', err instanceof Error ? err.message : 'Lưu lịch Auto-Ping thất bại.', 'error')
+  } finally {
+    busy.value = ''
+  }
+}
+
+function activeTargetsForAccount(id: string): string[] {
+  const list = activeClients.value?.clients ?? []
+  return list.filter((c) => c.matchedId === id).map((c) => c.target.toUpperCase())
+}
+
+async function switchToLocal(acc: AntigravityPoolAccount, target: 'ide' | '2.0' | 'cli' | 'all') {
+  if (!confirm(`Chuyển tài khoản ${acc.email || acc.id} sang ${target.toUpperCase()}? (File state.vscdb sẽ được tự backup .bak-aistudio)`)) {
+    return
+  }
+  busy.value = `switch:${acc.id}`
+  try {
+    const res = await api.switchAntigravityPoolAccount(acc.id, target)
+    activeClients.value = await api.antigravityPoolActiveClients().catch(() => activeClients.value)
+    emit(
+      'notice',
+      `Đã chuyển ${res.email || res.accountId} → ${res.target.toUpperCase()} (${res.updated.length} đích). Khởi động lại Antigravity để áp dụng.`,
+      'success',
+    )
+  } catch (err) {
+    emit('notice', err instanceof Error ? err.message : 'Chuyển tài khoản thất bại.', 'error')
+  } finally {
+    busy.value = ''
   }
 }
 
@@ -738,6 +821,21 @@ onBeforeUnmount(stopOAuthPoll)
           <button
             type="button"
             class="glass-btn flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs text-gray-200 disabled:opacity-40"
+            :class="showAutoPing ? 'border-amber-400/40 bg-amber-500/12 text-amber-100' : ''"
+            title="Lịch tự động ping warmup cố định theo giờ địa phương"
+            @click="showAutoPing = !showAutoPing"
+          >
+            <Clock :size="13" />
+            Auto-Ping
+            <span
+              v-if="autoPing?.enabled"
+              class="h-1.5 w-1.5 rounded-full bg-emerald-400"
+            />
+          </button>
+
+          <button
+            type="button"
+            class="glass-btn flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs text-gray-200 disabled:opacity-40"
             :disabled="busy !== '' || (pool?.totalAccounts ?? 0) === 0"
             title="Xuất danh sách tài khoản ra file JSON để sao lưu"
             @click="exportPoolJSON"
@@ -792,6 +890,74 @@ onBeforeUnmount(stopOAuthPoll)
           Cấu hình
         </button>
         để tự gia hạn <span class="font-mono">refreshToken</span> hoặc dùng nút đăng nhập OAuth.
+      </div>
+
+      <!-- Collapsible Auto-Ping drawer -->
+      <div
+        v-if="showAutoPing"
+        class="grid gap-3 border-b border-line bg-black/15 px-5 py-4 sm:grid-cols-2 lg:grid-cols-6 lg:items-end"
+      >
+        <label class="flex h-8 cursor-pointer items-center gap-2 rounded-lg border border-line bg-raised px-2.5 text-xs text-gray-200">
+          <UiSwitch
+            id="ag-autoping-enabled"
+            :model-value="autoPingForm.enabled"
+            @update:model-value="autoPingForm.enabled = $event"
+          />
+          <span>Bật Auto-Ping</span>
+        </label>
+        <label class="block space-y-1 text-[11px] text-gray-400">
+          <span>Mốc giờ (HH:MM)</span>
+          <input
+            v-model="autoPingForm.anchor"
+            type="text"
+            placeholder="09:30"
+            class="glass-sub h-8 w-full rounded-lg border border-line px-2.5 font-mono text-xs text-white"
+          />
+        </label>
+        <label class="block space-y-1 text-[11px] text-gray-400">
+          <span>Chu kỳ (giờ)</span>
+          <input
+            v-model.number="autoPingForm.windowHours"
+            type="number"
+            min="1"
+            max="24"
+            class="glass-sub h-8 w-full rounded-lg border border-line px-2.5 text-xs text-white"
+          />
+        </label>
+        <label class="block space-y-1 text-[11px] text-gray-400">
+          <span>Số lượt / ngày</span>
+          <input
+            v-model.number="autoPingForm.slotsPerDay"
+            type="number"
+            min="1"
+            max="8"
+            class="glass-sub h-8 w-full rounded-lg border border-line px-2.5 text-xs text-white"
+          />
+        </label>
+        <label class="block space-y-1 text-[11px] text-gray-400">
+          <span>Model (tùy chọn)</span>
+          <input
+            v-model="autoPingForm.model"
+            type="text"
+            placeholder="gemini-2.5-flash"
+            class="glass-sub h-8 w-full rounded-lg border border-line px-2.5 font-mono text-xs text-white"
+          />
+        </label>
+        <div class="flex flex-col gap-1">
+          <button
+            type="button"
+            class="glass-btn-primary flex h-8 items-center justify-center rounded-lg px-3.5 text-xs font-semibold text-white disabled:opacity-40"
+            :disabled="busy !== ''"
+            @click="saveAutoPing"
+          >
+            Lưu lịch
+          </button>
+        </div>
+        <div v-if="autoPing" class="sm:col-span-2 lg:col-span-6 flex flex-wrap items-center gap-3 text-[11px] text-gray-400">
+          <span>Khung giờ: <strong class="font-mono text-gray-200">{{ autoPing.slots.join(' · ') }}</strong></span>
+          <span v-if="autoPing.nextRun">Lượt tới: <strong class="font-mono text-cyan-200">{{ new Date(autoPing.nextRun).toLocaleString('vi-VN') }}</strong></span>
+          <span v-if="autoPing.lastResult">Gần nhất: <strong class="font-mono text-emerald-200">{{ autoPing.lastResult }}</strong></span>
+        </div>
       </div>
 
       <!-- Collapsible Settings drawer -->
@@ -1052,6 +1218,13 @@ onBeforeUnmount(stopOAuthPoll)
                   >
                     {{ acc.tier }}
                   </span>
+                  <span
+                    v-for="tag in activeTargetsForAccount(acc.id)"
+                    :key="tag"
+                    class="rounded border border-cyan-400/35 bg-cyan-500/12 px-1 py-0 text-[9px] font-semibold text-cyan-200"
+                  >
+                    Đang dùng: {{ tag }}
+                  </span>
                   <span v-if="acc.lastWarmupAt" class="text-amber-300/80" :title="`Warmup: ${acc.lastWarmupModel || ''}`">
                     warm {{ formatResetShort(acc.lastWarmupAt) || 'ok' }}
                   </span>
@@ -1142,6 +1315,15 @@ onBeforeUnmount(stopOAuthPoll)
                     @click="warmupOne(acc)"
                   >
                     <Flame :size="10" />
+                  </button>
+                  <button
+                    type="button"
+                    class="rounded-md border border-cyan-400/30 px-1.5 py-0.5 text-[10px] text-cyan-200 hover:bg-cyan-500/12 disabled:opacity-40"
+                    :disabled="busy !== '' || acc.disabled"
+                    title="Chuyển tài khoản này vào Antigravity IDE/2.0 (có tự backup state.vscdb)"
+                    @click="switchToLocal(acc, 'all')"
+                  >
+                    <ArrowRightLeft :size="10" />
                   </button>
                   <button
                     type="button"

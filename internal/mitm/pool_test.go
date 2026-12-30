@@ -473,3 +473,66 @@ func TestAntigravityPoolQuotaWarmupVerifyLinksAndExport(t *testing.T) {
 		t.Fatalf("expected syncInactiveDefaults to disable sourceActive=false account, got disabled=%d", st2.DisabledCount)
 	}
 }
+
+func TestAntigravityPoolAutoPingAndStateDBHelpers(t *testing.T) {
+	dir := t.TempDir()
+	pool, err := NewAntigravityPool(dir)
+	if err != nil {
+		t.Fatalf("NewAntigravityPool: %v", err)
+	}
+	defer pool.Close()
+
+	// Schedule math: 09:30, 5h, 3 slots -> 09:30, 14:30, 19:30
+	v, err := pool.UpdateAutoPingConfig(PoolAutoPingConfig{
+		Enabled:     true,
+		Anchor:      "09:30",
+		WindowHours: 5,
+		SlotsPerDay: 3,
+		Model:       "gemini-2.5-flash",
+	})
+	if err != nil {
+		t.Fatalf("UpdateAutoPingConfig: %v", err)
+	}
+	want := []string{"09:30", "14:30", "19:30"}
+	if len(v.Slots) != 3 || v.Slots[0] != want[0] || v.Slots[1] != want[1] || v.Slots[2] != want[2] {
+		t.Fatalf("unexpected auto-ping slots: %+v", v.Slots)
+	}
+	if v.NextRun == "" {
+		t.Fatalf("expected NextRun to be populated when enabled")
+	}
+
+	// Reload from disk preserves schedule.
+	pool.Close()
+	pool2, err := NewAntigravityPool(dir)
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	defer pool2.Close()
+	if got := pool2.AutoPingStatus(); !got.Enabled || got.Anchor != "09:30" || got.Model != "gemini-2.5-flash" {
+		t.Fatalf("unexpected reloaded auto-ping: %+v", got)
+	}
+
+	// Protobuf unified OAuth payload round-trip + SQLite ItemTable inject/read.
+	rt := "1//test-refresh-token-abc123"
+	payload := buildOAuthUnifiedTokenPayload("ya29.test", rt, pool2.now().Add(time.Hour), false)
+	if gotRT := extractRTFromUnifiedVal(payload); gotRT != rt {
+		t.Fatalf("extractRTFromUnifiedVal mismatch: got %q want %q", gotRT, rt)
+	}
+	dbPath := filepath.Join(dir, "state.vscdb")
+	db, err := sql.Open("sqlite3", dbPath)
+	if err != nil {
+		t.Fatalf("open temp state.vscdb: %v", err)
+	}
+	if _, err := db.Exec(`CREATE TABLE ItemTable (key TEXT PRIMARY KEY, value TEXT)`); err != nil {
+		_ = db.Close()
+		t.Fatalf("create ItemTable: %v", err)
+	}
+	_ = db.Close()
+
+	if err := injectStateDB(dbPath, payload, buildUserStatusPayload("u@example.com"), "u@example.com"); err != nil {
+		t.Fatalf("injectStateDB: %v", err)
+	}
+	if gotRT := readRefreshTokenFromStateDB(dbPath); gotRT != rt {
+		t.Fatalf("readRefreshTokenFromStateDB mismatch: got %q want %q", gotRT, rt)
+	}
+}

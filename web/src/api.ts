@@ -16,6 +16,8 @@ import type {
   AntigravityHostsStatus,
   AntigravityMITMConfig,
   AntigravityModelsSnapshot,
+  AntigravityActiveClientsStatus,
+  AntigravityPoolAutoPing,
   AntigravityPoolCheckResult,
   AntigravityPoolConfig,
   AntigravityPoolExportAccount,
@@ -23,6 +25,7 @@ import type {
   AntigravityPoolOAuthStart,
   AntigravityPoolStatus,
   AntigravityPoolWarmupResult,
+  AntigravitySwitchAccountResult,
   AntigravityStatus,
   CamoufoxLocalReport,
   CamoufoxVersionReport,
@@ -509,6 +512,20 @@ export const api = {
         body: jsonBody({ priority }),
       },
     ),
+  antigravityPoolAutoPing: () =>
+    requestJSON<AntigravityPoolAutoPing>('/api/antigravity/pool/autoping'),
+  updateAntigravityPoolAutoPing: (cfg: Partial<AntigravityPoolAutoPing>) =>
+    requestJSON<AntigravityPoolAutoPing>('/api/antigravity/pool/autoping', {
+      method: 'PUT',
+      body: jsonBody(cfg),
+    }),
+  antigravityPoolActiveClients: () =>
+    requestJSON<AntigravityActiveClientsStatus>('/api/antigravity/pool/active-clients'),
+  switchAntigravityPoolAccount: (id: string, target: 'ide' | '2.0' | 'cli' | 'all') =>
+    requestJSON<AntigravitySwitchAccountResult>('/api/antigravity/pool/switch', {
+      method: 'POST',
+      body: jsonBody({ id, target }),
+    }),
   updateTokenSaverConfig: (cfg: TokenSaverConfig) =>
     requestJSON<TokenSaverConfig>('/api/antigravity/tokensaver', {
       method: 'PUT',

@@ -387,6 +387,41 @@ export interface AntigravityPoolExportAccount {
   sourceActive: boolean
 }
 
+export interface AntigravityPoolAutoPing {
+  enabled: boolean
+  anchor: string
+  windowHours: number
+  slotsPerDay: number
+  model?: string
+  accountIds?: string[]
+  lastSlotKey?: string
+  lastRunAt?: string
+  lastResult?: string
+  slots: string[]
+  nextRun?: string
+}
+
+export interface AntigravityActiveClientTarget {
+  target: string
+  path?: string
+  exists: boolean
+  matchedId?: string
+  matchedEmail?: string
+  hasRefreshToken: boolean
+}
+
+export interface AntigravityActiveClientsStatus {
+  clients: AntigravityActiveClientTarget[]
+}
+
+export interface AntigravitySwitchAccountResult {
+  accountId: string
+  email: string
+  target: string
+  updated: string[]
+  backedUp?: string[]
+}
+
 export interface AntigravityPoolImportResult {
   added: number
   updated: number

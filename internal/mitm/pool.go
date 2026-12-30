@@ -297,6 +297,9 @@ type AntigravityPool struct {
 	oauthLoginMu sync.Mutex
 	oauthLogin   *pendingOAuthLogin
 
+	autoPing       PoolAutoPingConfig
+	autoPingCancel context.CancelFunc
+
 	persistTimer *time.Timer
 	persistMu    sync.Mutex
 	closed       bool
@@ -332,12 +335,15 @@ func NewAntigravityPool(dir string) (*AntigravityPool, error) {
 		p.loadAccounts()
 		p.loadState()
 		p.syncInactiveDefaults()
+		p.loadSchedule()
+		p.startAutoPingLoop()
 	}
 	return p, nil
 }
 
 // Close cancels any pending OAuth login and debounce timer, then flushes current pool state to disk.
 func (p *AntigravityPool) Close() {
+	p.stopAutoPingLoop()
 	p.CancelOAuthLogin()
 	p.persistMu.Lock()
 	p.closed = true

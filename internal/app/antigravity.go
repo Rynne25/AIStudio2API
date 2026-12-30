@@ -606,3 +606,35 @@ func (c *antigravityController) ExportPoolAccounts(_ context.Context) ([]mitm.Po
 	}
 	return pool.ExportAccounts(), nil
 }
+
+func (c *antigravityController) PoolAutoPingStatus(_ context.Context) (mitm.PoolAutoPingView, error) {
+	pool := c.gateway.Pool()
+	if pool == nil {
+		return mitm.PoolAutoPingView{}, fmt.Errorf("mitm pool is not initialized")
+	}
+	return pool.AutoPingStatus(), nil
+}
+
+func (c *antigravityController) UpdatePoolAutoPing(_ context.Context, cfg mitm.PoolAutoPingConfig) (mitm.PoolAutoPingView, error) {
+	pool := c.gateway.Pool()
+	if pool == nil {
+		return mitm.PoolAutoPingView{}, fmt.Errorf("mitm pool is not initialized")
+	}
+	return pool.UpdateAutoPingConfig(cfg)
+}
+
+func (c *antigravityController) PoolActiveClients(_ context.Context) (mitm.ActiveClientsStatus, error) {
+	pool := c.gateway.Pool()
+	if pool == nil {
+		return mitm.ActiveClientsStatus{}, fmt.Errorf("mitm pool is not initialized")
+	}
+	return pool.DetectActiveClients(), nil
+}
+
+func (c *antigravityController) SwitchPoolLocalAccount(ctx context.Context, id, target string) (mitm.SwitchAccountResult, error) {
+	pool := c.gateway.Pool()
+	if pool == nil {
+		return mitm.SwitchAccountResult{}, fmt.Errorf("mitm pool is not initialized")
+	}
+	return pool.SwitchLocalAccount(ctx, id, target)
+}
