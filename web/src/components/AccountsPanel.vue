@@ -853,7 +853,7 @@ watch(
         />
         <div
           ref="accountList"
-          class="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] lg:grid lg:grid-cols-[minmax(0,1fr)_auto_auto_auto] lg:content-start"
+          class="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] @5xl:grid @5xl:grid-cols-[minmax(18rem,1fr)_auto_auto_auto] @5xl:content-start"
         >
           <AccountRow
             v-for="account in pagedAccounts"

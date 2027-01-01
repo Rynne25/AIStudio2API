@@ -20,6 +20,7 @@ type RequestOptions struct {
 	BuildNativeNonstream   bool
 	BuildChatProtocol      string
 	YouTubeLinks           bool
+	YouTubeLinksAgentic    bool
 	DiscoverHiddenModels   bool
 	StripThoughtSignatures bool
 	ContinuationRewrite    bool

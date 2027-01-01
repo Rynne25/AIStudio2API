@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -459,6 +460,31 @@ func (p *AccountPool) fileReferenceMetadata(ctx context.Context, fileID, targetI
 		ID: fileID, Name: binding.Name, MIME: binding.MIME, Purpose: binding.Purpose,
 		Size: binding.Size, CreatedAt: binding.CreatedAt, ExpiresAt: binding.ExpiresAt,
 	}, nil
+}
+
+// withFileMIME 返回为没有写 MIME 的文件引用补上上传时 MIME 的 contents
+// 补写的引用是副本：显式缓存与续接历史的 FileRef 由多个请求共用
+func (p *AccountPool) withFileMIME(ctx context.Context, contents []Content) []Content {
+	missing := func(part Part) bool { return part.File != nil && part.File.MIME == "" }
+	contents = slices.Clone(contents)
+	for index := range contents {
+		if !slices.ContainsFunc(contents[index].Parts, missing) {
+			continue
+		}
+		parts := slices.Clone(contents[index].Parts)
+		for number, part := range parts {
+			if !missing(part) {
+				continue
+			}
+			if _, metadata, err := p.fileReferenceMetadata(ctx, strings.TrimSpace(part.File.ID), ""); err == nil {
+				file := *part.File
+				file.MIME = metadata.MIME
+				parts[number].File = &file
+			}
+		}
+		contents[index].Parts = parts
+	}
+	return contents
 }
 
 // UploadDrive 通过账户固定出口上传 Drive 文件：Size < 0 走 resumable 分块，其余走 gapi multipart

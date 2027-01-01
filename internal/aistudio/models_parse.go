@@ -35,6 +35,10 @@ type GenerationDefaults struct {
 	PartMediaResolution bool
 	// AutoMediaProcessing 表示视频处理方式可取 AUTO（能力码 107）
 	AutoMediaProcessing bool
+	// AgenticVideo 表示视频处理方式可取 AGENTIC（能力码 69）
+	AgenticVideo bool
+	// DefaultMediaProcessing 是官网未改动视频设置时发送的视频处理方式，官网不发送时为空
+	DefaultMediaProcessing string
 	// EnhancedCivicAnswers 表示 ListModels 能力码含 18（官网 GenerateContent 在非音频模态下写 config[13]=1）
 	EnhancedCivicAnswers bool
 	// InteractionStream 表示官网经 CreateInteractionStream 生成的模型

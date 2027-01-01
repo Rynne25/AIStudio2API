@@ -141,6 +141,7 @@ const sections: {
       'fake_stream',
       'output_continuation_step',
       'youtube_links',
+      'youtube_links_processing',
       'search_model_aliases',
       'discover_hidden_models',
       'google_search',

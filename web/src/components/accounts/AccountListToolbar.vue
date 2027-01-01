@@ -106,11 +106,13 @@ const { t } = useI18n()
         </DropdownMenuContent>
       </DropdownMenuPortal>
     </DropdownMenuRoot>
-    <div class="ml-auto flex flex-wrap items-center gap-x-3 gap-y-1">
+    <div
+      class="ml-auto flex min-w-0 max-w-full flex-wrap items-center gap-x-3 gap-y-1 @max-sm:ml-0"
+    >
       <span id="account-sort-label" class="whitespace-nowrap text-gray-500">{{
         t('accounts.sort')
       }}</span>
-      <span class="h-3 w-px bg-line" aria-hidden="true" />
+      <span class="h-3 w-px shrink-0 bg-line @max-sm:hidden" aria-hidden="true" />
       <div
         role="group"
         aria-labelledby="account-sort-label"

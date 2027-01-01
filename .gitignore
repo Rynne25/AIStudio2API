@@ -28,5 +28,6 @@ go.work.sum
 # 编辑器与系统文件
 .vscode/
 .idea/
+.impeccable/
 .DS_Store
 Thumbs.db

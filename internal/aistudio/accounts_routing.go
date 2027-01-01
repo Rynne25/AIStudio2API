@@ -744,6 +744,20 @@ func (p *AccountPool) EnabledAccounts() []string {
 	return ids
 }
 
+// UnusableAccounts 返回 accountIDs 中停用、需要重新登录或服务受限的账户，保持原顺序
+func (p *AccountPool) UnusableAccounts(accountIDs []string) []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var unusable []string
+	for _, accountID := range accountIDs {
+		account := p.byID[accountID]
+		if account != nil && (!account.Config.Enabled || account.State == AccountAuthRequired || account.State == AccountRestricted) {
+			unusable = append(unusable, accountID)
+		}
+	}
+	return unusable
+}
+
 // MarkLoginExpiring 标记账户当前认证的续签材料已被 Google 拒绝，写入新认证后标记失效
 func (p *AccountPool) MarkLoginExpiring(accountID string) {
 	p.mu.Lock()

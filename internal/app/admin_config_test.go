@@ -87,6 +87,7 @@ func TestAdminConfig(t *testing.T) {
 	value.APIKey = "new-hot-api-key"
 	value.BuildNativeNonstream = false
 	value.YouTubeLinks = false
+	value.YouTubeLinksProcessing = config.YouTubeLinksProcessingAgentic
 	value.StripThoughtSignatures = true
 	value.ContinuationRewrite = false
 	value.ContinuationPrompt = "custom prompt"

@@ -95,16 +95,13 @@ const operationLabel = computed(() =>
 )
 const operationText = computed(() => [operation.value, elapsed.value].filter(Boolean).join(' · '))
 
-// 占位文字让各行的状态列与说明列同宽，操作与按钮出现时宽度不变，各种文字各占一行，列宽取最长的一行
+// 占位文字让各行的状态列同宽，操作与按钮出现时宽度不变，各种文字各占一行，列宽取最长的一行
 const stateSizer = computed(() =>
   Object.values(stateKeys)
     .map((key) => t(key))
     .join('\n'),
 )
-const reasonSizer = computed(() =>
-  [t('accounts.reason'), t('accounts.refreshFailed'), t('accounts.syncFailed')].join('\n'),
-)
-// transitionSizer 是停用时等待在途请求的文字，宽屏下状态列按它留出位置（上限 18rem），更长的文字截断
+// transitionSizer 是停用时等待在途请求的文字，仅在有过渡状态时按它留出位置（上限 18rem），更长的文字截断
 const transitionSizer = computed(
   () =>
     `${t('accounts.stageDisabling')} · ${t('accounts.waitingRequests').replace('{count}', '88')}`,
@@ -180,11 +177,11 @@ function toggleRow(event: MouseEvent): void {
 
 <template>
   <div
-    class="flex cursor-pointer flex-wrap items-center gap-x-4 gap-y-2 border-b border-line/60 px-4 py-2.5 transition-colors lg:col-span-4 lg:grid lg:grid-cols-subgrid"
+    class="flex cursor-pointer flex-wrap items-center gap-x-4 gap-y-2 border-b border-line/60 px-4 py-2.5 transition-colors @5xl:col-span-4 @5xl:grid @5xl:grid-cols-subgrid"
     :class="selected ? 'bg-blue-500/[0.06]' : 'hover:bg-raised/50'"
     @click="toggleRow($event)"
   >
-    <div class="flex min-w-0 flex-1 basis-72 items-center gap-3">
+    <div class="flex min-w-0 flex-1 basis-full items-center gap-3 @5xl:basis-auto">
       <input
         class="h-4 w-4 shrink-0 accent-blue-600"
         type="checkbox"
@@ -208,7 +205,7 @@ function toggleRow(event: MouseEvent): void {
         </div>
         <div
           class="flex min-w-0 items-center gap-1.5"
-          :class="{ 'max-lg:hidden': account.transition }"
+          :class="{ '@max-5xl:hidden': account.transition }"
         >
           <span v-tooltip.overflow="summary" class="min-w-0 truncate text-xs text-gray-500">{{
             summary
@@ -228,7 +225,7 @@ function toggleRow(event: MouseEvent): void {
             >{{ t('accounts.loginExpiringShort') }}</span
           >
         </div>
-        <span v-if="account.transition" class="block truncate text-xs text-gray-400 lg:hidden">{{
+        <span v-if="account.transition" class="block truncate text-xs text-gray-400 @5xl:hidden">{{
           operation
         }}</span>
         <template v-if="download">
@@ -253,23 +250,26 @@ function toggleRow(event: MouseEvent): void {
     <button
       v-if="account.models.length > 0"
       type="button"
-      class="shrink-0 rounded text-left text-xs text-gray-500 underline decoration-gray-600 decoration-dotted underline-offset-4 transition hover:text-gray-200 md:w-20"
+      class="shrink-0 rounded text-left text-xs text-gray-500 underline decoration-gray-600 decoration-dotted underline-offset-4 transition hover:text-gray-200 @max-5xl:ml-7 @xl:w-20"
       @click="emit('models', $event)"
     >
       {{ t('accounts.models') }} {{ account.models.length }}
     </button>
-    <span v-else class="shrink-0 text-xs text-gray-500 md:w-20">{{ t('accounts.models') }} —</span>
+    <span v-else class="shrink-0 text-xs text-gray-500 @max-5xl:ml-7 @xl:w-20"
+      >{{ t('accounts.models') }} —</span
+    >
     <div
-      class="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 max-md:min-w-0 max-md:flex-1 max-md:basis-0 md:w-36 lg:w-auto lg:min-w-36 lg:flex-nowrap lg:whitespace-nowrap"
+      class="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 @max-xl:min-w-0 @max-xl:flex-1 @max-xl:basis-0 @xl:w-auto @xl:min-w-36 @5xl:flex-nowrap @5xl:whitespace-nowrap"
     >
       <span class="grid min-w-0 grid-cols-[minmax(0,1fr)] text-xs">
         <span
-          class="invisible h-4.5 overflow-hidden border pr-5 pl-1.5 whitespace-pre [grid-area:1/1] max-md:hidden"
+          class="invisible h-4.5 overflow-hidden border pr-5 pl-1.5 whitespace-pre [grid-area:1/1] @max-xl:hidden"
           aria-hidden="true"
           >{{ stateSizer }}</span
         >
         <span
-          class="invisible max-w-72 overflow-hidden pr-4 pl-[18px] whitespace-nowrap [grid-area:1/1] max-lg:hidden"
+          v-if="account.transition"
+          class="invisible max-w-72 overflow-hidden pr-4 pl-[18px] whitespace-nowrap [grid-area:1/1] @max-5xl:hidden"
           aria-hidden="true"
           >{{ transitionSizer }} · {{ elapsedSizer }}</span
         >
@@ -293,13 +293,13 @@ function toggleRow(event: MouseEvent): void {
           >
             <template v-if="account.transition">
               <UiIcon name="spinner" :size="13" />
-              <span class="truncate max-lg:hidden">{{ operationLabel }}</span>
+              <span class="truncate @max-5xl:hidden">{{ operationLabel }}</span>
               <span v-if="account.transition_since" class="grid shrink-0 tabular-nums">
                 <span class="invisible [grid-area:1/1]" aria-hidden="true"
-                  ><span class="max-lg:hidden">· </span>{{ elapsedSizer }}</span
+                  ><span class="@max-5xl:hidden">· </span>{{ elapsedSizer }}</span
                 >
                 <span class="[grid-area:1/1]"
-                  ><span class="max-lg:hidden">· </span>{{ elapsed }}</span
+                  ><span class="@max-5xl:hidden">· </span>{{ elapsed }}</span
                 >
               </span>
             </template>
@@ -335,24 +335,17 @@ function toggleRow(event: MouseEvent): void {
           </DropdownMenuPortal>
         </DropdownMenuRoot>
       </span>
-      <span class="grid text-xs">
-        <span
-          class="invisible h-4 overflow-hidden whitespace-pre [grid-area:1/1] max-lg:hidden"
-          aria-hidden="true"
-          >{{ reasonSizer }}</span
-        >
-        <button
-          v-if="problem"
-          type="button"
-          class="[grid-area:1/1]"
-          :class="reasonClass"
-          @click="emit('reason', problem.reason)"
-        >
-          {{ t(problem.label) }}
-        </button>
-      </span>
+      <button
+        v-if="problem"
+        type="button"
+        class="whitespace-nowrap"
+        :class="reasonClass"
+        @click="emit('reason', problem.reason)"
+      >
+        {{ t(problem.label) }}
+      </button>
     </div>
-    <div class="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1 lg:flex-nowrap">
+    <div class="ml-auto flex max-w-full flex-wrap items-center justify-end gap-1 @5xl:flex-nowrap">
       <button
         v-if="account.state === 'auth_required'"
         class="glass-btn-primary rounded-lg px-3 py-1 text-xs font-medium text-white transition disabled:opacity-50"

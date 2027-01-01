@@ -31,9 +31,9 @@ const dotClasses: Record<string, string> = {
 <template>
   <div class="page-x shrink-0 pt-5 pb-3 md:pt-6">
     <header
-      class="aurora-enter page-header-glass flex flex-wrap items-center justify-between gap-x-4 gap-y-3 rounded-xl border border-line bg-panel px-5 py-4 backdrop-blur-xl lg:flex-nowrap"
+      class="aurora-enter page-header-glass flex flex-wrap items-center justify-between gap-x-4 gap-y-3 rounded-xl border border-line bg-panel px-5 py-4 backdrop-blur-xl @4xl:flex-nowrap"
     >
-      <div class="flex min-w-0 flex-1 items-center gap-3.5">
+      <div class="flex min-w-[min(100%,18rem)] flex-1 items-center gap-3.5">
         <div
           v-if="icon"
           class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-indigo-300/25 bg-gradient-to-br from-indigo-500/24 to-cyan-500/14 text-cyan-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_0_18px_-6px_rgba(99,102,241,0.5)]"
@@ -62,7 +62,10 @@ const dotClasses: Record<string, string> = {
           </p>
         </div>
       </div>
-      <div v-if="$slots.actions" class="flex shrink-0 flex-wrap items-center gap-2 lg:flex-nowrap">
+      <div
+        v-if="$slots.actions"
+        class="flex min-w-0 max-w-full flex-wrap items-center gap-2 @4xl:shrink-0 @4xl:flex-nowrap"
+      >
         <slot name="actions" />
       </div>
     </header>

@@ -71,6 +71,7 @@ var configFields = []configField{
 	boolField("NONSTREAM_KEEPALIVE", func(c *Config) *bool { return &c.NonstreamKeepalive }),
 	boolField("FAKE_STREAM", func(c *Config) *bool { return &c.FakeStream }),
 	boolField("YOUTUBE_LINKS", func(c *Config) *bool { return &c.YouTubeLinks }),
+	textField("YOUTUBE_LINKS_PROCESSING", func(c *Config) *string { return &c.YouTubeLinksProcessing }, lowerTrim),
 	boolField("FILE_SHARING", func(c *Config) *bool { return &c.FileSharing }),
 	boolField("FILE_SHARING_UPLOADS", func(c *Config) *bool { return &c.FileSharingUploads }),
 	boolField("FILE_SHARING_VIDEOS", func(c *Config) *bool { return &c.FileSharingVideos }),
@@ -328,6 +329,12 @@ var configChecks = []configCheck{
 	{[]string{"MEDIA_OUTPUT"}, func(c Config) error {
 		if c.MediaOutput != MediaOutputInline && c.MediaOutput != MediaOutputURL {
 			return fmt.Errorf("MEDIA_OUTPUT 必须是 inline 或 url")
+		}
+		return nil
+	}},
+	{[]string{"YOUTUBE_LINKS_PROCESSING"}, func(c Config) error {
+		if c.YouTubeLinksProcessing != YouTubeLinksProcessingDefault && c.YouTubeLinksProcessing != YouTubeLinksProcessingAgentic {
+			return fmt.Errorf("YOUTUBE_LINKS_PROCESSING 必须是 default 或 agentic")
 		}
 		return nil
 	}},

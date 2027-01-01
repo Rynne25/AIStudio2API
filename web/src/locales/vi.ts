@@ -2356,6 +2356,11 @@ export const messages: Record<TranslationKey, string> = {
   'settings.outputContinuationStepPresets': 'Chọn mức đặt sẵn',
   'settings.youtubeLinksHelp':
     'Gửi liên kết YouTube trong tin nhắn người dùng tới Model dưới dạng video',
+  'settings.youtubeLinksProcessing': 'Cách xử lý video',
+  'settings.youtubeLinksProcessingHelp':
+    '"Giống AI Studio" đọc video theo cách mặc định của Model đang chọn trên AI Studio. "Agentic" để Model tự chọn đoạn cần xem theo câu hỏi, tốn ít Token hơn với video dài nhưng có thể trả lời chậm hơn',
+  'settings.youtubeLinksProcessingDefault': 'Giống AI Studio',
+  'settings.youtubeLinksProcessingAgentic': 'Agentic (khi Model hỗ trợ)',
   'settings.initTimeoutHelp': 'Thời gian khởi tạo WAA tối đa cho mỗi tài khoản.',
   'settings.requestTimeoutHelp':
     'Thời gian tối đa phía nguồn được phép không gửi dữ liệu, tính cả từ lúc bắt đầu yêu cầu tới dữ liệu đầu tiên. Yêu cầu đang được Streaming liên tục sẽ không bị giới hạn tổng thời gian.',
