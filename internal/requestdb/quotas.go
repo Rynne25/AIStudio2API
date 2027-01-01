@@ -25,8 +25,8 @@ const (
 	quotaLimitAge  = 30 * 24 * time.Hour
 )
 
-// quotaRowsWhere 选出额度统计要逐条读取的请求：报文写明每日指标（名称均以 _per_user 结尾）的撞限请求、声明了 Google 搜索的请求与不消耗额度的 CountTokens，索引 requests_quota 以它为条件
-const quotaRowsWhere = `(instr(attempts, '_per_user') OR instr(error, '_per_user') OR instr(upstream_calls, '"search":true')
+// quotaRowsWhere 选出额度统计要逐条读取的请求：报文写明每日指标（名称均以 _per_user 结尾）或套餐用量上限的撞限请求、声明了 Google 搜索的请求与不消耗额度的 CountTokens，索引 requests_quota 以它为条件
+const quotaRowsWhere = `(instr(attempts, '_per_user') OR instr(error, '_per_user') OR instr(attempts, 'reached your usage limit') OR instr(error, 'reached your usage limit') OR instr(upstream_calls, '"search":true')
  OR path GLOB '*:countTokens' OR path GLOB '*/count_tokens' OR path GLOB '*/input_tokens')`
 
 // quotaArchiveKey 标识历史配额日扫描缓存：当前配额日的起点、最早一条记录的时刻，以及起点前一小时的记录数（零点前完成的请求可能在零点后才写入）

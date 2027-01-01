@@ -174,11 +174,17 @@ func quotaLimit(text string) int64 {
 	return limit
 }
 
-// ClassifyDailyQuotaErrorText 复用 QuotaCooldownForError 判断已记录的 429 错误文本属于 TPD、RPD 或其他限额
-// 仅每日限额返回 "tpd" 或 "rpd"（RPD 同时从报文提取单日次数上限），分钟限额、搜索限额等返回 "other"
+// ClassifyDailyQuotaErrorText 复用 QuotaCooldownForError 判断已记录的 429 错误文本属于 TPD（含套餐限额）、RPD 或其他限额
+// 每日限额与套餐限额返回 "tpd" 或 "rpd"（RPD 同时从报文提取单日次数上限），分钟限额、搜索限额等返回 "other"
 func ClassifyDailyQuotaErrorText(errText string) (kind string, limit int64) {
 	cooldown, ok := QuotaCooldownForError(&RPCError{StatusCode: http.StatusTooManyRequests, Message: errText}, time.Unix(0, 0).UTC())
-	if !ok || cooldown.Kind != DailyLimitKind {
+	if !ok {
+		return "other", 0
+	}
+	if cooldown.Kind == PlanLimitKind {
+		return "tpd", 0
+	}
+	if cooldown.Kind != DailyLimitKind {
 		return "other", 0
 	}
 	low := strings.ToLower(errText)

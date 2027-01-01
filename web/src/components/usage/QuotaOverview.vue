@@ -106,13 +106,17 @@ function sameQuota(left: Account, right: Account | undefined): boolean {
   )
 }
 
+// enabledAccounts keeps only enabled accounts so disabled accounts are omitted from quota bars and columns
+const enabledAccounts = computed(() => props.accounts.filter((account) => account.enabled))
+
 // quotaAccounts 是账户列表，额度没有差别时沿用原列表，状态推送不引起整个号池重算
-const quotaAccounts = computed<Account[]>((previous) =>
-  previous?.length === props.accounts.length &&
-  props.accounts.every((account, index) => sameQuota(account, previous[index]))
+const quotaAccounts = computed<Account[]>((previous) => {
+  const active = enabledAccounts.value
+  return previous?.length === active.length &&
+    active.every((account, index) => sameQuota(account, previous[index]))
     ? previous
-    : props.accounts,
-)
+    : active
+})
 
 const { config } = useConsole()
 const pool = computed(() =>
@@ -370,7 +374,7 @@ const errors = computed(() =>
       </h3>
       <span
         class="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-0.5 font-mono text-[11px] text-slate-300 tabular-nums @max-xl:order-1"
-        >{{ fill(t('quota.usableAccounts'), { usable, total: accounts.length }) }}</span
+        >{{ fill(t('quota.usableAccounts'), { usable, total: quotaAccounts.length }) }}</span
       >
       <div
         class="ml-auto inline-flex rounded-xl border border-indigo-200/15 bg-[rgba(8,10,22,0.75)] p-0.5 shadow-inner"
